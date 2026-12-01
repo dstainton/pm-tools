@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pm changes` is the catch-up since you last ran it: decisions still open,
+  issues added to or removed from the sprint, new Epics and backlog demand,
+  and new or status-changed risks, decision notes, and ADRs. It writes a
+  Markdown file and does not ask the model to summarise. The first run uses
+  `comments.report_days`. `--since` and `--sprint` do not move the memory,
+  which stays on this machine next to `today.json`.
 - `pm ready --deep` no longer fails an item on the model's view of its
   title or acceptance criteria. Those reviews are listed under "Model
   suggestions (not part of the verdict)", so the pass or fail, and

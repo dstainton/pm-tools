@@ -69,7 +69,7 @@ What they need:
 
 A week, with the commands that exist today:
 
-1. Morning. `pm today` shows the Sprint Goal, what needs a decision, what moved, and what has stalled. `pm do 2` carries out item 2 after showing the change. `pm schedule add today --at 08:30` can print that screen on weekday mornings.
+1. Morning. `pm today` shows the Sprint Goal, what needs a decision, what moved, and what has stalled. `pm do 2` carries out item 2 after showing the change. `pm changes` is what changed since you last caught up: open decisions, the sprint, new demand, and decision, risk, and ADR pages. `pm schedule add today --at 08:30` can print the morning screen on weekday mornings. `pm changes` is not on that timer, so a scheduled run does not consume the window before you read it.
 2. During the day. `pm note "customer wants an SSO audit export"` catches a thought. `pm inbox` files it as a ticket later. `pm show APS-30` is one ticket. `pm triage` is the queue of mentions, blocked work, and new bugs.
 3. Daily Scrum. `pm daily` is what moved since yesterday, comments from that window, and work in progress.
 4. Before planning. `pm assess` reads every open issue in the project, including issues no workstream claims, when you need the whole picture. `pm lint` lists missing estimates, parents, and dates. `pm ready` is a pass or fail against the team's rules. `pm refine --workstream SDX` drafts titles, acceptance criteria, and estimates into a file. Edit the file, then `pm refine --apply --workstream SDX` sends back what you kept.
@@ -77,7 +77,7 @@ A week, with the commands that exist today:
 6. End of the week, or end of the Sprint. `pm report` is the full weekly file. `pm report --sprint --audience leadership` is the open Sprint for leadership. `pm publish` sends a file to Confluence or Teams after you confirm.
 7. When someone asks how delivery is going. `pm metrics` is the full table. `pm metrics --audience leadership` is the headline. `pm release-notes --since 2026-08-01` is what finished.
 
-A named window (`--since`, `--sprint`) does not move the memory of the last run. The next plain `pm report` or `pm brief` still starts from the last time you ran it for that audience.
+A named window (`--since`, `--sprint`) does not move the memory of the last run. The next plain `pm report`, `pm brief`, or `pm changes` still starts from the last time you ran that command.
 
 ## Leadership
 

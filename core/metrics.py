@@ -226,6 +226,64 @@ def sprint_scope_change(issues, sprint):
     return {"added": len(keys), "keys": keys}
 
 
+def _removed_from_sprint(transition, sprint):
+    """True when this changelog row took `sprint` off the issue."""
+    sprint_id = str((sprint or {}).get("id") or "").strip()
+    to_ids = _sprint_tokens(transition.get("to_id"))
+    from_ids = _sprint_tokens(transition.get("from_id"))
+    if sprint_id and (to_ids or from_ids):
+        return sprint_id in from_ids and sprint_id not in to_ids
+    name = ((sprint or {}).get("name") or "").strip().lower()
+    if not name:
+        return False
+    to_names = [part.lower() for part in _sprint_tokens(transition.get("to"))]
+    from_names = [part.lower() for part in _sprint_tokens(transition.get("from"))]
+    return name in from_names and name not in to_names
+
+
+def _in_window(when, start, end):
+    if not when or not start:
+        return False
+    if when < start:
+        return False
+    if end and when > end:
+        return False
+    return True
+
+
+def sprint_window_changes(issues, sprint, start, end):
+    """Sprint-field adds and removals whose changelog date is inside the window.
+
+    `created` is an add for an issue created inside the window. `pulled` is
+    an add for an issue that already existed. A status change is not a removal.
+    """
+    start = _when_date(start)
+    end = _when_date(end)
+    created, pulled, left = [], [], []
+    if not sprint or not start:
+        return {"created": created, "pulled": pulled, "left": left}
+    for issue in issues or []:
+        added_on = None
+        removed_on = None
+        for tr in issue.get("transitions") or []:
+            if tr.get("field") != "sprint":
+                continue
+            when = _when_date(tr.get("when"))
+            if not _in_window(when, start, end):
+                continue
+            if _added_to_sprint(tr, sprint):
+                added_on = when
+            if _removed_from_sprint(tr, sprint):
+                removed_on = when
+        if added_on:
+            born = _when_date(issue.get("created"))
+            bucket = created if born and _in_window(born, start, end) else pulled
+            bucket.append(issue.get("key"))
+        if removed_on:
+            left.append(issue.get("key"))
+    return {"created": created, "pulled": pulled, "left": left}
+
+
 def sprint_snapshot(issues, sprint, epic_types=("Epic",)):
     """Open-sprint numbers from the changelog the metrics fetch already has.
 

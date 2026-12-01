@@ -25,6 +25,7 @@ machine.
 | When | Command | What you get |
 |---|---|---|
 | Every morning | `pm today` | One screen: the Sprint Goal, what needs you, what moved yesterday, and what has stalled. Each item has a number. |
+| Catching up | `pm changes` | What changed since you last ran it: decisions, the sprint, new demand, and decision, risk, and ADR pages. |
 | Straight after | `pm do 2` | Carries out item 2 from this morning's list. It shows you the change first and asks before it touches Jira. |
 | During the day | `pm note "..."` | Jots down an idea in a second. File it as a Jira ticket later with `pm inbox`. |
 | Daily Scrum | `pm daily` | What moved since yesterday, and who is working on what now. |
@@ -380,6 +381,7 @@ pm schedule add warm --at 07:00
 | Command | What it does |
 |---|---|
 | `pm today` | Your morning screen. `--all` also includes mentions and new bugs. |
+| `pm changes` | What changed since you last caught up. `--since` and `--sprint` do not move that memory. |
 | `pm do N` | Carries out item N from `pm today`, after showing you the change. |
 | `pm show KEY` | One ticket on screen. |
 | `pm note "..."` | Saves a quick note for later. |

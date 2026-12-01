@@ -1149,3 +1149,12 @@ class McpServerTests(CliTestCase):
         self.assertTrue(replies[2]["result"]["isError"])
         puts = [c for c in self.jira.calls if c[0] in ("PUT", "POST") and "/search" not in c[1]]
         self.assertEqual(puts, [])
+
+
+class ChangesCommandTests(CliTestCase):
+    def test_changes_writes_a_file(self):
+        out = self.run_pm("changes", "-w", "SDX")
+        self.assertIn("Done. Changes written to:", out)
+        text = self.read_output(r"changes_.*\.md")
+        self.assertIn("# Changes", text)
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "changes.json")))
