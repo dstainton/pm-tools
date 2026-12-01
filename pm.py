@@ -43,6 +43,9 @@ Commands:
     pm warm              Fill the model cache ahead of time (read-only).
                          Order: review, page summaries, report, inbox.
     pm ready             Team working agreement: pass/fail per ticket.
+    pm changes           What changed since you last caught up. Facts only.
+                         The first run covers report_days. --since and
+                         --sprint do not move that memory.
     pm daily             Daily Scrum movement, comments from that window,
                          and work in progress (no inference model used).
     pm update            Upgrade pm-tools, then migrate the config with
@@ -105,7 +108,7 @@ from core.config import load_config, filter_workstreams        # noqa: E402
 from core.paths import config_file                          # noqa: E402
 from core.products import filter_by_product                    # noqa: E402
 from commands import (report, lint, ready, init, setup, show,   # noqa: E402
-                      daily, workstreams, products, doctor, today,
+                      changes, daily, workstreams, products, doctor, today,
                       triage, refine, inbox, metrics, brief, publish,
                       schedule, update, coverage, release_notes, warm,
                       mcp_server, me, assess, discover)
@@ -654,6 +657,21 @@ def build_parser():
                          help="Exit non-zero when fewer than N percent of "
                               "items are ready")
     p_ready.set_defaults(func=ready.run, needs_config=True)
+
+    p_changes = sub.add_parser(
+        "changes", parents=[help_opts, common],
+        help="What changed since you last caught up",
+        description="What changed since you last ran this: open decisions, "
+                    "sprint membership, new backlog work, and decision, "
+                    "risk, and ADR pages. Facts only, no model summary. "
+                    "The first run uses comments.report_days. "
+                    "--since and --sprint do not move that memory.")
+    p_changes.add_argument("--since", metavar="YYYY-MM-DD",
+                           help="Start of the window. Does not move the memory.")
+    p_changes.add_argument("--sprint", nargs="?", const="open", default=None,
+                           help="Use a Sprint as the window (open, a number, "
+                                "or last). Does not move the memory.")
+    p_changes.set_defaults(func=changes.run, needs_config=True)
 
     p_daily = sub.add_parser("daily", parents=[help_opts, common],
                              help="Daily Scrum movement, comments from that "

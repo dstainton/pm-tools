@@ -2,7 +2,7 @@
 
 Once `pm setup` has run, these are the commands that fill a week.
 
-- `pm today` each morning. `pm do N` for the number on the screen.
+- `pm today` each morning. `pm do N` for the number on the screen. `pm changes` is what changed since you last caught up. `--since` and `--sprint` do not move that memory.
 - `pm lint` prints the findings, then writes the file. Severity is a word (`Error`, `Warn`, `Review`).
 - `pm ready` is the team's working agreement, as a pass or a fail.
 - `pm refine` is the queue for titles, criteria, and estimates.

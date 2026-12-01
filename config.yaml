@@ -160,6 +160,8 @@ jira:
 #    pm report         since the last report; the first run uses report_days
 #    pm brief          since that audience was last briefed; first run uses
 #                      report_days
+#    pm changes        the first run uses report_days; later runs start from
+#                      the day you last caught up
 #    pm daily          the same window as movement (daily.lookback_days or --days)
 #    pm me             from the start of its window
 #    pm release-notes  on or after --since; with only --version, the newest

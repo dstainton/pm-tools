@@ -46,6 +46,12 @@ CATALOGUE = {
         "related": ("today", "ready"),
         "common": ("workstream",),
     },
+    "changes": {
+        "summary": "What changed since you last caught up. Facts only.",
+        "examples": ("pm changes", "pm changes --since 2026-11-01"),
+        "related": ("today", "daily", "report"),
+        "common": ("since", "sprint", "product", "workstream", "out"),
+    },
     "daily": {
         "summary": "What moved since yesterday, and who has what.",
         "examples": ("pm daily",),
@@ -199,13 +205,13 @@ CATALOGUE = {
 }
 
 INTENTS = (
-    ("Start the day", ("today", "do", "daily", "me", "note")),
+    ("Start the day", ("today", "changes", "do", "daily", "me", "note")),
     ("Shape the backlog", ("discover", "assess", "ready", "refine", "lint", "show", "inbox", "triage")),
     ("Report", ("report", "brief", "metrics", "release-notes")),
 )
 
 ROLE_COMMANDS = {
-    "pm": ("today", "do", "assess", "ready", "refine", "show", "report", "brief", "me"),
+    "pm": ("today", "changes", "do", "assess", "ready", "refine", "show", "report", "brief", "me"),
     "developer": ("daily", "me", "show", "ready", "release-notes"),
     "service-designer": ("report", "brief", "show", "release-notes", "me"),
     "analyst": ("ready", "refine", "lint", "show", "inbox", "report", "me"),

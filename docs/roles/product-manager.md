@@ -15,6 +15,20 @@ pm do 2
 `pm do 2` carries out item 2 after showing you the change. It asks before
 it writes to Jira.
 
+What changed since you last looked:
+
+```text
+pm changes
+pm changes --since 2026-11-01
+```
+
+`pm changes` lists open decisions, issues added to or removed from the
+sprint, new Epics and backlog demand, and new or status-changed risks,
+decision notes, and ADRs. It does not ask the model to write a summary.
+The first run covers `comments.report_days`. A date or a Sprint is a read
+and does not move the memory of the last catch-up. That memory stays on
+this machine.
+
 Catch a thought without leaving what you were doing:
 
 ```text

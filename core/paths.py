@@ -1,9 +1,11 @@
 """Where local and shared state files live.
 
-Personal files (config, cache, write log, today's numbered list) stay in
-`~/.pm-tools`. Decisions and the inbox follow `state.shared_path` when that
-is set, so the PM and the BA see the same queues on a synced folder. An
-empty or missing path keeps those files in `~/.pm-tools` too.
+Personal files (config, cache, write log, today's numbered list, and the
+`pm changes` memory) stay in `~/.pm-tools`. Decisions and the inbox follow
+`state.shared_path` when that is set, so the PM and the BA see the same
+queues on a synced folder. An empty or missing path keeps those files in
+`~/.pm-tools` too. Two people who share decisions do not share the date
+they last caught up.
 """
 
 import os
@@ -53,6 +55,11 @@ def inbox_path(cfg):
 
 def write_log_path(cfg):
     return _join(local_dir(cfg), "write-log.jsonl")
+
+
+def changes_path(cfg):
+    """When you last ran `pm changes`. Local, like `today.json`."""
+    return _join(local_dir(cfg), "changes.json")
 
 
 def today_path(cfg):
