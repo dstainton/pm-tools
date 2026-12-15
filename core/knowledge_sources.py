@@ -90,6 +90,7 @@ class Feed:
             # Applies to inherited epic/parent lookups as well as the final JQL.
             cfg = dict(cfg, jira=dict(cfg["jira"], _require_complete_keys=True))
         self.previous = previous
+        self.reused = {}
         self.limitations = []
         self.cfg, self.source, self.note = cfg, source, note
         self.block = cfg[source]
@@ -121,7 +122,8 @@ class Feed:
                         content_digest=knowledge.digest(raw))
         return dict(source=self.source, instance=self.base, kind=kind, key=key, raw=raw,
                     title=title, url=url, metadata=metadata, scopes=scopes, structure=structure,
-                    text=text.strip(), retrieved=knowledge.now())
+                    text=text.strip(), retrieved=knowledge.now(),
+                    reused=self.reused.get((kind, key)))
 
     def _scope(self, product="", stream=""):
         if stream:
@@ -153,7 +155,7 @@ class Feed:
         clause = f"project = {queries.quote(project)}"
         rows, following = discovery_jira_checkpoint.issue_page(
             self.block, clause + " ORDER BY key ASC",
-            ["updated", "project"] if self.previous else fields, token, PAGE)
+            discovery_jira_inventory.FIELDS if self.previous else fields, token, PAGE)
         if not self.previous:
             return rows, following
         hydrated = {}
@@ -162,10 +164,12 @@ class Feed:
             key = row["key"]
             old = self.previous("issue", str(row.get("id") or key))
             stamp = row["fields"].get("updated")
-            if "summary" in row["fields"]:
+            if "description" in row["fields"]:
                 hydrated[key] = row
-            elif old and old["key"] == key and stamp and stamp == old["fields"].get("updated"):
-                hydrated[key] = old
+            elif (old and old["key"] == key and isinstance(stamp, str) and stamp.strip()
+                  and stamp == old["fields"].get("updated") and "description" in old["fields"]):
+                hydrated[key] = dict(row, fields=dict(row["fields"], description=old["fields"]["description"]))
+                self.reused[("issue", str(row.get("id") or key))] = "description by updated timestamp"
             else:
                 changed.append(queries.quote(key))
         if changed:
@@ -351,12 +355,14 @@ class Feed:
             if pid not in self.seen:
                 raw = self.roots.get(pid)
                 version = (row.get("version") or {}).get("number")
-                if not raw and self.previous and version and not root:
+                if (not raw and self.previous and type(version) is int and version > 0
+                        and not root and "body" not in row and (row.get("space") or {}).get("key")):
                     old = self.previous(row["type"], pid)
-                    if old and version == (old.get("version") or {}).get("number"):
-                        # Labels and location may change independently of the body.
-                        raw = dict(old, **row)
-                        raw["body"] = old.get("body")
+                    if (old and version == (old.get("version") or {}).get("number")
+                            and _blocks(old)[0] == "storage"):
+                        # Rendered macros and permissions can change without a page edit.
+                        raw = dict(row, body={"storage": old["body"]["storage"]})
+                        self.reused[(row["type"], pid)] = "storage by page version"
                 if not raw:
                     raw = sources.fetch_confluence_page(self.cfg, pid)
                 if not raw or _id(raw) != pid or raw.get("type") != row["type"]:

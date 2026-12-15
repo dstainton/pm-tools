@@ -88,6 +88,8 @@ def _print(data):
         meta = row["metadata"]
         when = meta.get("event_at") or meta.get("updated_at") or meta.get("created_at") or "date unknown"
         print(_safe(f"\n{row['source']} {row['kind']} | {when} | {row['title']}").strip())
+        if meta.get("reused_content"):
+            print("Reused " + meta["reused_content"] + ". Visibility rechecked.")
         if meta.get("historical"):
             print("Historical event")
         if "structure" in row:

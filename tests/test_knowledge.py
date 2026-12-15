@@ -158,7 +158,9 @@ class EvidenceTests(unittest.TestCase):
 
     def test_refresh_hydrates_only_new_issues_and_rechecks_comments(self):
         self.sync()
-        rows = [dict(key=key, id=key, fields={"updated": "2025-02-01"}) for key in ("APP-1", "APP-2")]
+        rows = [issue(key) for key in ("APP-1", "APP-2")]
+        for row in rows:
+            del row["fields"]["description"]
         self.comments.clear()
         with patch.object(feed.discovery_jira_checkpoint, "issue_page", return_value=(rows, None)), \
                 patch("core.sources.search_issues", return_value=dict(
@@ -173,12 +175,49 @@ class EvidenceTests(unittest.TestCase):
         self.sync("confluence")
         rows = [{key: v for key, v in raw.items() if key != "body"} for raw in self.pages.values()]
         with patch("core.sources.list_confluence_inventory", return_value=(rows, False)), \
-                patch("core.sources.fetch_confluence_page") as fetch, \
+                patch("core.sources.fetch_confluence_page", return_value=self.pages["14"]) as fetch, \
                 patch("core.sources.list_confluence_comments", return_value=([], False)):
             self.assertEqual(self.sync("confluence")["removed"], 1)
-            fetch.assert_not_called()
+            fetch.assert_called_once_with(self.cfg, "14")
         self.assertTrue(self.hits("replacement"))
         self.assertFalse(self.hits("reply"))
+
+    def test_same_timestamp_uses_only_previous_description(self):
+        self.sync()
+        row = issue(title="Revised")
+        del row["fields"]["description"], row["fields"]["labels"], row["fields"]["status"]
+        with patch.object(feed.discovery_jira_checkpoint, "issue_page", return_value=([row], None)):
+            self.assertEqual(self.sync()["status"], "complete")
+        hit = self.hits("Revised")[0]
+        detail = self.hits(reference=hit["reference"])[0]
+        self.assertIn("description", detail["metadata"]["reused_content"])
+        self.assertNotIn("labels", detail["raw"]["fields"])
+        self.assertFalse(self.hits("legacy"))
+        self.assertFalse(self.hits("Open"))
+        self.assertTrue(self.hits("rules"))
+
+    def test_same_version_drops_omitted_metadata_and_refreshes_rendered_text(self):
+        self.pages["11"]["metadata"] = {"labels": {"results": [{"name": "obsolete"}]}}
+        self.pages["11"]["body"]["view"] = {"value": "obsolete render"}
+        self.pages["14"]["body"]["view"] = {"value": "oldmacro"}
+        self.sync("confluence")
+        self.assertTrue(self.hits("obsolete"))
+        self.pages["14"]["body"]["view"]["value"] = "newmacro"
+        rows = [{k: v for k, v in raw.items() if k not in ("metadata", "body", "ancestors")}
+                for raw in self.pages.values()]
+        with patch("core.sources.list_confluence_inventory", return_value=(rows, False)):
+            self.assertEqual(self.sync("confluence")["status"], "complete")
+            self.assertTrue(self.hits("newmacro"))
+            self.assertFalse(self.hits("oldmacro"))
+            self.assertFalse(self.hits("obsolete"))
+            match = self.hits("Keep")[0]
+            detail = self.hits(reference=match["reference"])[0]
+            self.assertNotIn("view", detail["raw"]["body"])
+            self.assertIn("storage", detail["metadata"]["reused_content"])
+            self.assertFalse(self.hits("Keep", workstream="W"))
+            with patch("core.sources.fetch_confluence_page", side_effect=ConnectionError()):
+                self.assertEqual(self.sync("confluence")["status"], "unavailable")
+            self.assertFalse(self.hits("newmacro"))
 
     def test_checkpoint_write_failure_rolls_back_the_page(self):
         self.db.execute("""CREATE TRIGGER fail BEFORE INSERT ON scans

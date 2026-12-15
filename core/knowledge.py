@@ -136,6 +136,8 @@ def _put(db, state, item):
     meta = item["metadata"]
     raw = item["raw"]
     ref = digest([identity, raw, meta, item["url"]])
+    # How we acquired this revision can change without changing its identity.
+    stored = dict(meta, reused_content=item["reused"])
     text = item["text"]
     if not prior or prior["reference"] != ref:
         if text:
@@ -149,12 +151,12 @@ def _put(db, state, item):
     elif prior["generation"] != state["generation"]:
         state["unchanged"] += 1
         if prior["scopes"] == encode(sorted(scopes)):
-            db.execute("UPDATE evidence SET generation=?,retrieved=? WHERE doc_id=?",
-                       (state["generation"], item["retrieved"], identity))
+            db.execute("UPDATE evidence SET generation=?,retrieved=?,metadata=? WHERE doc_id=?",
+                       (state["generation"], item["retrieved"], encode(stored), identity))
             return
     db.execute("INSERT OR REPLACE INTO evidence VALUES(?,?,?,?,?,?,?,?,?)",
                (identity, source, state["generation"], ref, item["retrieved"], encode(raw),
-                encode(meta), encode(sorted(scopes)), "organizational"))
+                encode(stored), encode(sorted(scopes)), "organizational"))
     db.execute("DELETE FROM memberships WHERE doc_id=?", (identity,))
     db.executemany("INSERT INTO memberships VALUES(?,?,?,?)", [(identity, *s) for s in scopes])
 
