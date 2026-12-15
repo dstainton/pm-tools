@@ -118,6 +118,7 @@ class Feed:
         self.signature = knowledge.digest([self.plan, self.logs])
 
     def _record(self, kind, key, raw, title, url, metadata, scopes, structure, text):
+        metadata.setdefault("body_empty", not text.strip())
         metadata.update(instance=self.base, revision=metadata.get("revision") or metadata.get("updated_at"),
                         content_digest=knowledge.digest(raw))
         return dict(source=self.source, instance=self.base, kind=kind, key=key, raw=raw,
@@ -310,8 +311,8 @@ class Feed:
         props = registers.properties(((raw.get("body") or {}).get("storage") or {}).get("value"), wanted)
         meta.update(properties=props, revision=(raw.get("version") or {}).get("number"),
                     body_format=fmt, status=raw.get("status"), parent=next(iter(meta["ancestor_ids"][-1:]), None))
-        if text or props:
-            text = "\n".join([text, _lines(props), " ".join(meta["labels"])])
+        meta["body_empty"] = not text.strip()
+        text = "\n".join([text, _lines(props), " ".join(meta["labels"])])
         url = self.base + "/pages/viewpage.action?pageId=" + quote(pid, safe="")
         yield self._record(raw.get("type") or "page", pid, raw, title, url, meta, scopes, blocks, text)
         for item in _wiki_comments(self.cfg, pid):

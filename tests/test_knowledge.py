@@ -96,7 +96,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(stats["status"], "complete")
         self.assertEqual(stats["scanned"], stats["retrieved"] + stats["duplicates"] + stats["excluded"])
         self.assertEqual((stats["indexed"], stats["empty"], stats["duplicates"], stats["excluded"]),
-                         (6, 1, 2, 1))
+                         (7, 1, 2, 1))
         hits = self.hits()
         self.assertEqual(len(hits), 8)
         self.assertEqual({row["kind"] for row in hits}, {"issue", "event", "comment", "page", "blogpost"})
@@ -117,6 +117,30 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(detail["raw"], self.pages["11"])
         self.assertFalse(self.hits("hidden"))
         self.assertEqual(self.hits(reference=event["reference"], source="confluence"), [])
+
+    def test_empty_bodies_searchable_by_title_or_metadata_and_exact_lookup(self):
+        self.pages["14"]["title"] = "Titleonly"
+        self.pages["16"] = page("16", "", title="", metadata={"labels": {"results": [{"name": "Tagonly"}]}})
+        self.pages["17"] = page("17", "<script>unreadable</script>", title="")
+        stats = self.sync("confluence")
+        self.assertEqual((stats["empty"], stats["metadata_only"], stats["unindexed"]), (3, 2, 1))
+        self.assertEqual(stats["committed"], stats["indexed"] + stats["unindexed"])
+        for term in ("Titleonly", "Tagonly"):
+            hit, = self.hits(term)
+            self.assertTrue(hit["metadata"]["body_empty"])
+            detail, = self.hits(reference=hit["reference"])
+            self.assertEqual(detail["passage"], "")
+            self.assertEqual(detail["structure"], [])
+        self.assertFalse(self.hits("unreadable"))
+        ref, = self.db.execute("""SELECT reference FROM evidence
+            LEFT JOIN discovery_fts_documents USING(doc_id) WHERE kind IS NULL""").fetchone()
+        detail, = self.hits(reference=ref)
+        self.assertEqual(detail["raw"], self.pages["17"])
+        self.assertIn("pageId=17", detail["url"])
+        self.assertFalse(self.hits(reference=ref, project="OTHER"))
+        self.assertEqual(self.sync("confluence")["empty"], 3)
+        self.cfg["confluence"]["api_token"] = "changed"
+        self.assertFalse(self.hits(reference=ref))
 
     def test_membership_failures_withhold_scoped_results(self):
         self.sync()

@@ -42,7 +42,8 @@ def boundary(cfg, source):
     keys = [source, "products", "workstreams", "membership", "queries", "_queries"]
     if source == "confluence":
         keys += ["registers", "jira"]
-    return digest({key: cfg.get(key) for key in keys})
+    # Pre-review scans lack complete membership and payload verification.
+    return digest([2, {key: cfg.get(key) for key in keys}])
 
 
 @contextmanager
@@ -125,10 +126,11 @@ def _save(db, source, signature, state):
 def _put(db, state, item):
     source, kind, key = item["source"], item["kind"], item["key"]
     identity = digest([source, item["instance"], kind, key])
-    prior = db.execute("SELECT reference, generation, scopes FROM evidence WHERE doc_id=?", (identity,)).fetchone()
+    prior = db.execute("SELECT reference, generation, scopes, metadata FROM evidence WHERE doc_id=?", (identity,)).fetchone()
     scopes = set(item["scopes"])
     if prior and prior["generation"] == state["generation"]:
         state["duplicates"] += 1
+        state["empty"] -= int(json.loads(prior["metadata"])["body_empty"])
         scopes.update(tuple(x) for x in json.loads(prior["scopes"]))
     else:
         state["retrieved"] += 1
@@ -137,17 +139,19 @@ def _put(db, state, item):
     raw = item["raw"]
     ref = digest([identity, raw, meta, item["url"]])
     # How we acquired this revision can change without changing its identity.
-    stored = dict(meta, reused_content=item["reused"])
+    state["empty"] += int(meta["body_empty"])
+    stored = dict(meta, reused_content=item["reused"], locator=dict(
+        kind=kind, source_key=key, title=item["title"], url=item["url"]))
     text = item["text"]
     if not prior or prior["reference"] != ref:
-        if text:
+        if text or item["title"].strip():
             fts._put(db, identity, key, meta.get("project"), kind, meta.get("event_at"),
                      meta.get("updated_at"), item["title"], text, item["url"], source)
-            fts._structure(db, identity, meta, item["structure"])
         elif prior:
             for table in ("discovery_fts", "discovery_labels_fts", "discovery_fts_documents",
                           "discovery_source_structure"):
                 db.execute(f"DELETE FROM {table} WHERE doc_id=?", (identity,))
+        fts._structure(db, identity, meta, item["structure"])
     elif prior["generation"] != state["generation"]:
         state["unchanged"] += 1
         if prior["scopes"] == encode(sorted(scopes)):
@@ -165,7 +169,8 @@ def _counts(db, state):
     indexed, total = db.execute("""SELECT count(d.doc_id),count(*) FROM evidence e
         LEFT JOIN discovery_fts_documents d USING(doc_id) WHERE generation=?""",
                                 (state["generation"],)).fetchone()
-    state.update(indexed=indexed, committed=total, empty=total-indexed)
+    state.update(indexed=indexed, committed=total, unindexed=total-indexed,
+                 metadata_only=state["empty"] - (total-indexed))
 
 
 def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
@@ -182,7 +187,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
             state = dict(generation=uuid.uuid4().hex, started=now(), cursor=None, visited=[],
                          prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
-                         scanned=0, retrieved=0, indexed=0, committed=0, empty=0,
+                         scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
                          duplicates=0, unchanged=0, excluded=0, pages=0, removed=0)
         state.update(status="interrupted", failed=0, uncommitted=0, reason="")
         _save(db, source, signature, state)
@@ -269,7 +274,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
         where.append("e.reference=?")
         params.append(reference)
         fields = "d.body AS passage, st.structure_json AS structure, e.raw"
-        join = "JOIN discovery_source_structure st USING(doc_id)"
+        join = "LEFT JOIN discovery_source_structure st USING(doc_id)"
         order = "e.doc_id"
     else:
         terms = re.findall(r"[^\W_]+", query or "", re.UNICODE)
@@ -297,12 +302,16 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
         where.append("e.source IN (" + ",".join("?" for s in allowed) + ")")
         sql = f"""SELECT e.source,e.reference,e.retrieved,e.metadata,e.scopes,d.kind,
                   d.source_key,d.title,d.citation AS url,{fields}
-                  FROM evidence e JOIN discovery_fts_documents d USING(doc_id) {join}
+                  FROM evidence e LEFT JOIN discovery_fts_documents d USING(doc_id) {join}
                   WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ? OFFSET ?"""
         rows = [dict(r) for r in db.execute(sql, params + allowed + [limit+1, offset])]
     for row in rows:
         for key in ("metadata", "scopes", "structure", "raw"):
-            if key in row:
+            if key in row and row[key] is not None:
                 row[key] = json.loads(row[key])
+        row.update(row["metadata"].pop("locator"))
+        if row["metadata"]["body_empty"] and reference is not None:
+            row["passage"] = ""
+        row["passage"] = row["passage"] or ""
         row["verified_since"] = coverage[row["source"]]["started"]
     return dict(coverage=coverage, results=rows[:limit], more=len(rows) > limit)

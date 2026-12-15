@@ -76,7 +76,7 @@ def _print(data):
         print(f"{source}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
         if "scanned" in state:
             print("  " + ", ".join(f"{state[k]} {k}" for k in (
-                "scanned", "retrieved", "committed", "indexed", "unchanged", "empty",
+                "scanned", "retrieved", "committed", "indexed", "unchanged", "empty", "metadata_only", "unindexed",
                 "duplicates", "excluded", "removed", "uncommitted", "failed")))
         for limitation in state.get("limitations", []):
             print("  " + limitation)
@@ -88,6 +88,10 @@ def _print(data):
         meta = row["metadata"]
         when = meta.get("event_at") or meta.get("updated_at") or meta.get("created_at") or "date unknown"
         print(_safe(f"\n{row['source']} {row['kind']} | {when} | {row['title']}").strip())
+        if meta.get("body_empty"):
+            print("No extractable body. Only title or metadata available.")
+            if meta.get("labels"):
+                print("Labels: " + _safe(", ".join(meta["labels"])))
         if meta.get("reused_content"):
             print("Reused " + meta["reused_content"] + ". Visibility rechecked.")
         if meta.get("historical"):
