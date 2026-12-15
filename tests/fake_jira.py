@@ -462,7 +462,7 @@ class _Handler(BaseHTTPRequestHandler):
         if match:
             issue = next((i for i in self.backlog
                           if i["key"] == match.group(1)), None)
-            return self._send({"values": (issue or {}).get("changelog") or []})
+            return self._send({"values": (issue or {}).get("changelog") or [], "isLast": True})
 
         match = re.match(r"/rest/api/3/issue/([^/]+)/comment", path)
         if match:
@@ -764,7 +764,10 @@ class _Handler(BaseHTTPRequestHandler):
         return [i for i in self.backlog if evaluate(node, i)]
 
     def _search(self, body):
-        hits = self._hits(body["jql"])
+        query = body["jql"]
+        hits = self._hits(query.removesuffix(" ORDER BY key ASC"))
+        if query.endswith(" ORDER BY key ASC"):
+            hits.sort(key=lambda row: row["key"])
         page_size = int(body.get("maxResults") or 50)
         start = int(body.get("nextPageToken") or 0)
         page = hits[start:start + page_size]

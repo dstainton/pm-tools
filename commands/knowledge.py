@@ -1,0 +1,119 @@
+"""Local, source-cited evidence without semantic discovery or inference."""
+import json
+import sqlite3
+import sys
+import unicodedata
+from contextlib import redirect_stdout
+
+from core import knowledge, knowledge_sources, progress
+
+
+def _safe(value):
+    return "".join(" " if unicodedata.category(c) in ("Cc", "Cf") else c for c in str(value))
+
+
+def _scope(rows, value):
+    if value is None:
+        return None
+    matches = [r["abbrev"] for r in rows or [] if value.casefold() in
+               (r["abbrev"].casefold(), (r.get("name") or "").casefold())]
+    if len(matches) != 1:
+        raise ValueError("Choose one configured scope by name or abbreviation")
+    return matches[0]
+
+
+def _run(db, cfg, args):
+    action = args.action
+    if action in ("sync", "purge", "status") and any((args.project, args.product, args.workstream)):
+        raise ValueError("Use --source here. Project, product and workstream filters apply to search and show.")
+    if action == "purge":
+        if not args.yes:
+            raise ValueError("This deletes local knowledge and checkpoints. Add --yes to confirm.")
+        return {"removed": knowledge.purge(db, [args.source] if args.source else knowledge.SOURCES)}
+    configured = knowledge_sources.configured(cfg)
+    selected = [args.source] if args.source else configured
+    if action == "status":
+        return {"coverage": knowledge.status(db, cfg, selected)}
+    if action == "sync":
+        if not selected or any(s not in configured for s in selected):
+            raise ValueError("Configure a project or documentation source with pm setup --guided")
+        coverage = {}
+        for source in selected:
+            progress.start(f"Collecting {source} evidence and indexing locally")
+            coverage[source] = knowledge.sync(db, cfg, source, args.pages, args.restart, progress.note)
+        return {"coverage": coverage}
+    if not args.value:
+        raise ValueError("Enter search words or a reference from pm knowledge search")
+    if args.project and args.project.upper() not in {p.upper() for p in knowledge_sources.projects(cfg)}:
+        raise ValueError("Choose a configured Jira project")
+    lookup = action == "show"
+    data = knowledge.retrieve(db, cfg, None if lookup else args.value,
+                              reference=args.value if lookup else None, source=args.source,
+                              project=args.project, product=_scope(cfg.get("products"), args.product),
+                              workstream=_scope(cfg.get("workstreams"), args.workstream),
+                              limit=args.limit, offset=args.offset)
+    data["coverage"] = {s: v for s, v in data["coverage"].items()
+                        if s in selected or v["status"] != "not collected"}
+    if not data["results"]:
+        data["message"] = ("Revision unavailable, restricted or outside this scope." if lookup else
+                           "No matching evidence in the available scope.")
+    return data
+
+
+def _print(data):
+    if "removed" in data:
+        print(f"Removed {data['removed']} local records. Source systems unchanged.")
+        return
+    coverage = data["coverage"]
+    for source, state in coverage.items():
+        print(f"{source}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
+        if "scanned" in state:
+            print("  " + ", ".join(f"{state[k]} {k}" for k in (
+                "scanned", "retrieved", "committed", "indexed", "unchanged", "empty",
+                "duplicates", "excluded", "removed", "failed")))
+        if state.get("reason"):
+            print("  " + state["reason"])
+    if not coverage or any(s["status"] != "complete" for s in coverage.values()):
+        print("Coverage incomplete. Unverified sources withheld. Check settings and run pm knowledge sync.")
+    for row in data.get("results", []):
+        meta = row["metadata"]
+        when = meta.get("event_at") or meta.get("updated_at") or meta.get("created_at") or "date unknown"
+        print(_safe(f"\n{row['source']} {row['kind']} | {when} | {row['title']}").strip())
+        if meta.get("historical"):
+            print("Historical event")
+        print(_safe(row["passage"]))
+        print(_safe(row["url"]))
+        print("Reference " + row["reference"])
+    if data.get("message"):
+        print(data["message"])
+    if data.get("more"):
+        print("More matches available. Increase --offset by the number shown.")
+    if data.get("results"):
+        print("Inspect a revision with pm knowledge show REFERENCE.")
+
+
+def run(cfg, args):
+    code = 0
+    with redirect_stdout(sys.stderr):
+        try:
+            progress.start("Checking local knowledge and source scope")
+            with knowledge.connect(cfg) as db:
+                data = _run(db, cfg, args)
+            if args.action == "sync" and any(s["status"] != "complete" for s in data["coverage"].values()):
+                code = 1
+        except KeyboardInterrupt:
+            data, code = {"error": "Cancelled. Run pm knowledge sync to resume."}, 130
+        except ValueError as exc:
+            data, code = {"error": _safe(exc)}, 2
+        except (sqlite3.Error, OSError, KeyError, TypeError):
+            data, code = {"error": "Cannot read or update knowledge. Check settings and local storage."}, 1
+        finally:
+            progress.finish()
+    if args.json:
+        print(json.dumps(data, ensure_ascii=True))
+    elif "error" in data:
+        print(data["error"], file=sys.stderr)
+    else:
+        _print(data)
+    if code:
+        sys.exit(code)

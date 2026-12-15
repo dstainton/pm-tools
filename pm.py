@@ -24,6 +24,7 @@ Commands:
     pm review            Without --apply, the old model judgement. With --apply,
                          the refine worksheet. Deprecated.
     pm note              Capture a thought offline; file it later.
+    pm knowledge         Sync and search local Jira and Confluence evidence.
     pm discover          Review configured product and workstream knowledge.\n    pm coverage          Open issues no workstream claims, and unused components.
     pm inbox             List, edit, create or drop captured notes.
     pm metrics           Delivery numbers per product and workstream.
@@ -111,7 +112,7 @@ from commands import (report, lint, ready, init, setup, show,   # noqa: E402
                       changes, daily, workstreams, products, doctor, today,
                       triage, refine, inbox, metrics, brief, publish,
                       schedule, update, coverage, release_notes, warm,
-                      mcp_server, me, assess, discover)
+                      mcp_server, me, assess, discover, knowledge)
 
 
 def resolve_config_path(explicit):
@@ -723,6 +724,24 @@ def build_parser():
                                "Default: configured project(s).")
     p_assess.set_defaults(func=assess.run, needs_config=True)
 
+    p_knowledge = sub.add_parser(
+        "knowledge", parents=[help_opts], help="Sync and search local Jira and Confluence evidence")
+    p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "purge"))
+    p_knowledge.add_argument("value", nargs="?", help="Quoted search words or exact revision reference")
+    p_knowledge.add_argument("--config", help="Settings file")
+    p_knowledge.add_argument("--source", choices=("jira", "confluence"))
+    p_knowledge.add_argument("--project", help="Filter results by Jira project")
+    p_knowledge.add_argument("--product", "-p", help="Filter results by product")
+    p_knowledge.add_argument("--workstream", "-w", help="Filter results by workstream")
+    p_knowledge.add_argument("--pages", type=int, default=20, help="Inventory page budget per source for sync")
+    p_knowledge.add_argument("--restart", action="store_true", help="Restart an unfinished sync")
+    p_knowledge.add_argument("--limit", type=int, default=5, help="Show 1 to 50 results")
+    p_knowledge.add_argument("--offset", type=int, default=0, help="Number of matches to skip")
+    p_knowledge.add_argument("--json", action="store_true", help="Output structured JSON")
+    p_knowledge.add_argument("--plain", action="store_true", help="Use plain text (default)")
+    p_knowledge.add_argument("--yes", action="store_true", help="Confirm local knowledge removal")
+    p_knowledge.set_defaults(func=knowledge.run, needs_config=True)
+
     p_discover = sub.add_parser(
         "discover", parents=[help_opts, common],
         help="Review configured product and workstream knowledge",
@@ -914,6 +933,11 @@ def main():
 
     config_path = resolve_config_path(chosen)
     cfg = load_config(config_path)
+    # Knowledge verifies source permissions without the operational fetch/model caches.
+    if command == "knowledge":
+        with progress.running():
+            knowledge.run(cfg, args)
+        return
     if not cfg["workstreams"] and command not in (
             "assess", "doctor", "workstreams", "products", "note", "inbox"):
         sys.exit("This command needs a workstream. Use pm assess for the project "
