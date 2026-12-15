@@ -90,6 +90,8 @@ def _print(data):
         print(_safe(f"\n{row['source']} {row['kind']} | {when} | {row['title']}").strip())
         if meta.get("body_empty"):
             print("No extractable body. Only title or metadata available.")
+            if row.get("metadata_match"):
+                print("Match: " + _safe(row["metadata_match"]))
             if meta.get("labels"):
                 print("Labels: " + _safe(", ".join(meta["labels"])))
         if meta.get("reused_content"):

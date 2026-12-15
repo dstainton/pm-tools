@@ -128,6 +128,8 @@ class EvidenceTests(unittest.TestCase):
         for term in ("Titleonly", "Tagonly"):
             hit, = self.hits(term)
             self.assertTrue(hit["metadata"]["body_empty"])
+            self.assertIn(term, hit["metadata_match"])
+            self.assertEqual(hit["passage"], "")
             detail, = self.hits(reference=hit["reference"])
             self.assertEqual(detail["passage"], "")
             self.assertEqual(detail["structure"], [])

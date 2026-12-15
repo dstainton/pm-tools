@@ -274,7 +274,8 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
         where.append("e.reference=?")
         params.append(reference)
         fields = "d.body AS passage, st.structure_json AS structure, e.raw"
-        join = "LEFT JOIN discovery_source_structure st USING(doc_id)"
+        join = """LEFT JOIN discovery_fts_documents d USING(doc_id)
+                  LEFT JOIN discovery_source_structure st USING(doc_id)"""
         order = "e.doc_id"
     else:
         terms = re.findall(r"[^\W_]+", query or "", re.UNICODE)
@@ -300,9 +301,8 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
         coverage = status(db, cfg, sources)
         allowed = [s for s in sources if coverage[s]["status"] == "complete"]
         where.append("e.source IN (" + ",".join("?" for s in allowed) + ")")
-        sql = f"""SELECT e.source,e.reference,e.retrieved,e.metadata,e.scopes,d.kind,
-                  d.source_key,d.title,d.citation AS url,{fields}
-                  FROM evidence e LEFT JOIN discovery_fts_documents d USING(doc_id) {join}
+        sql = f"""SELECT e.source,e.reference,e.retrieved,e.metadata,e.scopes,{fields}
+                  FROM evidence e {join}
                   WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ? OFFSET ?"""
         rows = [dict(r) for r in db.execute(sql, params + allowed + [limit+1, offset])]
     for row in rows:
@@ -310,7 +310,9 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
             if key in row and row[key] is not None:
                 row[key] = json.loads(row[key])
         row.update(row["metadata"].pop("locator"))
-        if row["metadata"]["body_empty"] and reference is not None:
+        if row["metadata"]["body_empty"]:
+            if reference is None:
+                row["metadata_match"] = row["passage"]
             row["passage"] = ""
         row["passage"] = row["passage"] or ""
         row["verified_since"] = coverage[row["source"]]["started"]
