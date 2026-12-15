@@ -29,18 +29,27 @@ class GuidedTests(unittest.TestCase):
             self.addCleanup(context.__exit__, None, None, None)
 
     def test_urls(self):
-        for path in ("projects/ABC", "browse/ABC", "jira/software/c/projects/abc/boards/2?view=x",
+        for path in ("projects/ABC", "browse/ABC", "browse/abc-123?view=x", "jira/software/c/projects/abc/boards/2?view=x",
                      "jira/core/projects/ABC/list", "jira/servicedesk/projects/ABC/queues"):
             self.assertEqual(guided.project_url("https://SITE.atlassian.net/" + path),
                              ("https://site.atlassian.net", "ABC"))
         for url in ("http://site.atlassian.net/projects/A", "https://site.atlassian.net.evil/projects/A",
                     "https://user@site.atlassian.net/projects/A", "https://site.atlassian.net/boards/2",
-                    "https://site.atlassian.net/projects/../other"):
+                    "https://site.atlassian.net/browse/ABC-bad", "https://site.atlassian.net/projects/../other"):
             self.args.project_url = url
             with patch("core.sources.fetch_myself") as login, self.assertRaises(SystemExit):
                 setup.run(self.args)
             login.assert_not_called()
         self.assertFalse(self.path.exists())
+
+    def test_issue_link_verifies_and_saves_only_the_project(self):
+        self.args.project_url = "https://site.atlassian.net/browse/abc-123"
+        with patch("core.sources.fetch_myself", return_value={"accountId": "1"}), \
+                patch("core.sources.fetch_project", return_value={"key": "ABC"}) as fetch:
+            setup.run(self.args)
+        self.assertEqual(fetch.call_args.args[1], "ABC")
+        self.assertEqual(config.load_config(self.path)["jira"]["project"], "ABC")
+        self.assertNotIn("abc-123", self.out.getvalue().lower())
 
     @patch("core.sources.fetch_myself", return_value={"accountId": "1"})
     @patch("core.sources.fetch_project", return_value={"key": "ABC"})

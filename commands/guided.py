@@ -27,11 +27,14 @@ def cloud_url(url):
 
 def project_url(url):
     site, path = cloud_url(url)
+    browse = re.fullmatch(r"/browse/([A-Za-z][A-Za-z0-9_]*)(?:-[0-9]+)?/?", path)
+    if browse:
+        return site, browse[1].upper()
     match = re.fullmatch(
-        r"/(?:(?:jira/(?:software|core|servicedesk)/(?:c/)?)?projects|browse)"
+        r"/(?:jira/(?:software|core|servicedesk)/(?:c/)?)?projects"
         r"/([A-Za-z][A-Za-z0-9_]*)(?:/.*)?", path)
     if not match:
-        sys.exit("Open the project in Jira and copy its link. Look for /projects/KEY or /browse/KEY.")
+        sys.exit("Open the project in Jira and copy its link. Use /projects/KEY or an issue link like /browse/KEY-123.")
     return site, match[1].upper()
 
 
