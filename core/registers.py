@@ -124,9 +124,12 @@ def resolve_root(cfg, reg):
     """
     if reg.get("page_id"):
         raw = sources.fetch_confluence_page(cfg, reg["page_id"])
-        if not raw:
+        if not raw or str(raw.get("id")) != str(reg["page_id"]):
             return None
-        return _normalise_root(cfg, raw)
+        root = _normalise_root(cfg, raw)
+        if reg.get("space") and root.get("space") != reg["space"]:
+            return None
+        return root
     space, title = _register_space(cfg, reg), reg.get("title")
     if not space or not title:
         return None

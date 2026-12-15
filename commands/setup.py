@@ -511,6 +511,8 @@ def _register_lines(entry, indent="  "):
 
     lines = [f"{indent}- type: {entry['type']}",
              f"{indent}  name: {quoted(entry['name'])}"]
+    if entry.get("space"):
+        lines.append(f"{indent}  space: {quoted(entry['space'])}")
     if entry.get("page_id"):
         lines.append(f"{indent}  page_id: {quoted(entry['page_id'])}")
     if entry.get("title"):

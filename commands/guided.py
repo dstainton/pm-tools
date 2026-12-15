@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from commands import setup
-from core import config, config_edit, migrations, progress, sources
+from core import config, config_edit, migrations, progress, registers, sources
 
 
 def cloud_url(url):
@@ -238,7 +238,8 @@ def _documentation(text, cfg, kind):
         block = dict(cfg["jira"], base_url=wiki)
     progress.start(f"Checking Confluence page access in {space}")
     try:
-        page = sources.fetch_confluence_page({"confluence": block}, page_id)
+        probe = dict(cfg, confluence=block)
+        page = sources.fetch_confluence_page(probe, page_id)
         if (not page or str(page.get("id")) != page_id
                 or (page.get("space") or {}).get("key") != space):
             raise ValueError
@@ -255,7 +256,16 @@ def _documentation(text, cfg, kind):
         name = _field("Register name: ")
         if any(row["name"].casefold() == name.casefold() for row in cfg.get("registers") or []):
             sys.exit("That register name already exists. Nothing saved.")
-        entry = {"name": name, "type": category, "page_id": page_id}
+        entry = {"name": name, "type": category, "page_id": page_id, "space": space}
+        progress.start("Checking access to register entries")
+        try:
+            entries = registers.list_entries(probe, entry, page_id)
+        except Exception:
+            sys.exit("Cannot read register entries. Check Confluence search access. Nothing saved.")
+        finally:
+            progress.finish()
+        if not entries:
+            preview.append("No visible entries. Check the parent page and permissions.")
         if scope:
             entry[scope] = code
         text = _list_block(text, "registers")
