@@ -35,7 +35,27 @@ def _database(path):
     return db
 
 
-def crawl(cfg, projects, db_path, page_limit=20, page_size=100):
+def issue_page(jira, jql, fields, token, page_size):
+    """One bounded read. The caller commits the continuation with its records."""
+    request = {"jql": jql, "fields": fields, "maxResults": page_size}
+    if token:
+        request["nextPageToken"] = token
+    response = sources.send(
+        "POST", jira["base_url"].rstrip("/") + "/rest/api/3/search/jql",
+        json=request, auth=(jira["email"], jira["api_token"]),
+        headers={"Accept": "application/json"}, timeout=60)
+    response.raise_for_status()
+    payload = response.json()
+    issues = payload.get("issues")
+    following = payload.get("nextPageToken") or None
+    if not isinstance(issues, list) or (payload.get("isLast") is False and not following):
+        raise ValueError("Incomplete Jira search response")
+    if following and (not issues or following == token):
+        raise ValueError("Jira pagination did not advance")
+    return issues, None if payload.get("isLast") is True else following
+
+
+def crawl(cfg, projects, db_path, page_limit=20, page_size=100, on_progress=None):
     """Persist at most page_limit Jira pages per project and report coverage.
 
     A failed request leaves the last committed continuation untouched. A
@@ -73,27 +93,12 @@ def crawl(cfg, projects, db_path, page_limit=20, page_size=100):
             # Prevent a backend returning the same cursor indefinitely.
             tokens_seen = {token} if token else set()
             for _ in range(page_limit):
-                request = {"jql": jql, "fields": discovery_jira_inventory.FIELDS,
-                           "maxResults": page_size}
-                if token:
-                    request["nextPageToken"] = token
                 try:
-                    response = sources.send(
-                        "POST", jira["base_url"].rstrip("/") + "/rest/api/3/search/jql",
-                        json=request,
-                        auth=(jira["email"], jira["api_token"]),
-                        headers={"Accept": "application/json"}, timeout=60)
-                    response.raise_for_status()
-                    payload = response.json()
-                    issues = payload.get("issues")
-                    if not isinstance(issues, list):
-                        raise ValueError("Jira search did not return an issues list")
-                    next_token = payload.get("nextPageToken") or None
-                    if next_token and (not issues or next_token == token or next_token in tokens_seen):
+                    issues, next_token = issue_page(jira, jql, discovery_jira_inventory.FIELDS,
+                                                    token, page_size)
+                    if next_token and next_token in tokens_seen:
                         raise ValueError("Jira pagination did not advance")
-                    # No cursor means completion. For Jira APIs exposing
-                    # isLast, accept that signal as well.
-                    done = not next_token or payload.get("isLast") is True
+                    done = not next_token
                     with db:
                         for issue in issues:
                             key = issue.get("key")
@@ -111,6 +116,10 @@ def crawl(cfg, projects, db_path, page_limit=20, page_size=100):
                             (project, None if done else next_token, int(done), total_pages + 1,
                              canonical_source))
                     total_pages += 1
+                    if on_progress:
+                        stored = db.execute("SELECT COUNT(*) FROM jira_raw_issues WHERE project=?",
+                                            (project,)).fetchone()[0]
+                        on_progress(project, stored, total_pages, done)
                     state["fetched_pages"] += 1
                     token = next_token
                     if token:

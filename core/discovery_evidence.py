@@ -55,6 +55,21 @@ class _Sections(HTMLParser):
         self.current = ""
 
 
+def readable_blocks(body):
+    """Full ordered blocks for indexing. Only the experimental preview is bounded."""
+    for fmt in ("storage", "view"):
+        parser = _Sections()
+        parser.SKIP = parser.SKIP | {"ac:parameter", "ac:placeholder", "ac:plain-text-link-body"}
+        parser.HEADINGS = parser.HEADINGS | {"h5", "h6"}
+        parser.BLOCKS = parser.BLOCKS | {"th", "pre", "div", "br"}
+        parser.feed(((body or {}).get(fmt) or {}).get("value") or "")
+        parser.close()
+        parser._flush()
+        if parser.blocks:
+            return fmt, parser.blocks
+    return None, []
+
+
 def _sections(raw):
     """Retain bounded content sections beyond the first page paragraph."""
     parser = _Sections()
@@ -65,7 +80,7 @@ def _sections(raw):
     for kind, value in parser.blocks:
         if kind in parser.HEADINGS:
             heading = value[:120]
-        elif kind in parser.BLOCKS and len(value) >= 35:
+        elif kind in parser.BLOCKS and value.strip():
             sections.append({"heading": heading or "Page content",
                              "text": value[:900]})
     # Reserve slots for later sections, not only the introductory paragraph.
@@ -103,11 +118,13 @@ def _page(cfg, entity):
             return {"kind": "Confluence", "state": "unavailable",
                     "detail": "Configured page not found or not accessible",
                     "reference": reference}
-        body = ((raw.get("body") or {}).get("storage") or {}).get("value") or ""
+        fmt, blocks = readable_blocks(raw.get("body"))
+        body = raw["body"][fmt]["value"] if fmt else ""
         return {"kind": "Confluence", "state": "retrieved",
                 "title": raw.get("title") or "Untitled",
                 "reference": str(raw.get("id") or reference),
                 "updated": ((raw.get("version") or {}).get("when") or "unknown"),
+                "body_format": fmt, "detail": "" if blocks else "Page retrieved but no readable inline text",
                 "excerpt": _excerpt(body), "sections": _sections(body)}
     except Exception as exc:
         return {"kind": "Confluence", "state": "unavailable",

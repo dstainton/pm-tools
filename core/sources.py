@@ -1249,7 +1249,7 @@ def fetch_confluence_page(cfg, page_id):
         url = f"{block['base_url'].rstrip('/')}/rest/api/content/{page_id}"
         resp = send(
             "GET", url,
-            params={"expand": "version,space,history,body.storage,metadata.labels,ancestors"},
+            params={"expand": "version,space,history,body.storage,body.view,metadata.labels,ancestors"},
             auth=(block["email"], block["api_token"]),
             headers={"Accept": "application/json"},
             timeout=60,
