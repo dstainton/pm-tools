@@ -642,7 +642,7 @@ def _memory(payload, previous):
 
 def run(cfg, args):
     path = paths.changes_path(cfg)
-    previous = state.load_state(path)
+    previous = state.load_checkpoint(path)
     if not isinstance(previous, dict):
         previous = {}
     last = _date(previous.get("_through"))
@@ -663,13 +663,13 @@ def run(cfg, args):
         progress.finish()
         sys.exit(f"pm changes failed while reading: {exc}")
     progress.finish()
-    if not resolved.get("explicit") and not payload.get("errors"):
-        state.save_state(path, _memory(payload, previous))
     text = render(payload)
     out_path = output.place(
         cfg, f"changes_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with open(out_path, "w", encoding="utf-8") as fh:
+    with output.required_file(out_path, path) as fh:
         fh.write(text)
+    if not resolved.get("explicit") and not payload.get("errors"):
+        state.save_state(path, _memory(payload, previous))
     terminal.show(text, args)
     print(f"\nDone. Changes written to: {out_path}")

@@ -2,7 +2,7 @@
 
 **Before you start**
 
-- A failed `pm report` or `pm changes` run can still advance memory. Retry with an explicit `--since` date covering the missed period. Check the original register for older unresolved items outside that period.
+- `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Check the original register for older unresolved items outside that period.
 - Viewing `pm inbox` requests model suggestions for active notes. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
 Once `pm setup` has run, these are the commands that fill a week.

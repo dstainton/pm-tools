@@ -681,7 +681,7 @@ def run(cfg, args):
         sys.exit("Read a partner report before it leaves. "
                  "Publish it with: pm publish <file>")
     state_path = audience.state_path(cfg, who, args)
-    previous = state.load_state(state_path)
+    previous = state.load_checkpoint(state_path)
     new_state = dict(previous)   # keep untouched workstreams' memory intact
 
     from core import window as window_core
@@ -763,7 +763,6 @@ def run(cfg, args):
     else:
         # `_registers` is not a workstream abbrev; state walks abbrevs only.
         new_state["_registers"] = registers.saved_memory(cfg, found_registers)
-        state.save_state(state_path, new_state)
 
     scope_note = ""
     if len(selected) < len(cfg["workstreams"]):
@@ -814,7 +813,7 @@ def run(cfg, args):
     out_path = output.place(
         cfg, audience.output_name(cfg, who, dt.date.today().isoformat()),
         getattr(args, "out", None))
-    with open(out_path, "w", encoding="utf-8") as fh:
+    with output.required_file(out_path, state_path) as fh:
         fh.write(report)
 
     if getattr(args, "json", False):
@@ -838,8 +837,10 @@ def run(cfg, args):
         json_path = out_path.replace(".md", ".json")
         if json_path == out_path:
             json_path = out_path + ".json"
-        with open(json_path, "w", encoding="utf-8") as fh:
+        with output.required_file(json_path, state_path) as fh:
             json.dump(payload, fh, default=str, indent=2)
+    if not window.get("explicit"):
+        state.save_state(state_path, new_state)
     calls = int((cfg.get("model") or {}).get("_calls") or 0)
     hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
     print(f"{calls} model call(s), {hits} already cached.")
@@ -851,5 +852,6 @@ def run(cfg, args):
         print(f"\n({rest} more lines in the file.)")
     if getattr(args, "publish", False):
         from commands import publish as pub
+        print("Local report complete. Starting external publishing.")
         pub.publish_file(cfg, args, out_path,
                          labels=["pm-report", f"pm-audience-{who}"])
