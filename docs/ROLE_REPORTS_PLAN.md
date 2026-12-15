@@ -1,5 +1,7 @@
 # Role reports and a personal snapshot
 
+> **Historical planning record.** Shipped behaviour may differ. See [current commands](../README.md), [accessibility requirements](ACCESSIBILITY.md) and the [roadmap](../ROADMAP.md). This record grants no implementation authority.
+
 Shipped in 0.13.0, then revised in 0.14.0.
 
 0.13.0 gave the analyst, the developer, and the service designer one shared

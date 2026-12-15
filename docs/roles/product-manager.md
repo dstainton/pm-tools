@@ -22,7 +22,8 @@ pm changes
 pm changes --since 2026-11-01
 ```
 
-`pm changes` lists open decisions, issues added to or removed from the
+Check the [current limits](../EVERYDAY.md) before relying on a catch-up.
+`pm changes` lists open decisions visible in the period, issues added to or removed from the
 sprint, new Epics and backlog demand, and new or status-changed risks,
 decision notes, and ADRs. It does not ask the model to write a summary.
 The first run covers `comments.report_days`. A date or a Sprint is a read

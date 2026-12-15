@@ -1,6 +1,6 @@
 # Phase 2C: Source evidence contract
 
-**Status:** First implementation increment. The collectors, FTS5 index, time-series taxonomy, and optional model stage are NOT implemented by this document or the initial evidence normalization module. Later increments added checkpointed Jira and Confluence collectors and the FTS5 index; see [Discover](DISCOVER.md).
+**Historical evidence contract.** See [current requirements](KNOWLEDGE-INTEGRITY.md). The collectors, FTS5 index, time-series taxonomy, and optional model stage are NOT implemented by this document or the initial evidence normalization module. Later increments added checkpointed Jira and Confluence collectors and the FTS5 index; see [Discover](DISCOVER.md).
 
 ## Separation of concerns
 

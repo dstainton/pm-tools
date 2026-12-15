@@ -1,5 +1,7 @@
 # Tranche 5 — reports by Epic, Confluence as a source, and three audiences
 
+> **Historical planning record.** Shipped behaviour may differ. See [current commands](../README.md), [accessibility requirements](ACCESSIBILITY.md) and the [roadmap](../ROADMAP.md). This record grants no implementation authority.
+
 A plan for making every narrative report more useful to the person reading
 it: a product manager, leadership, or a partner outside the company. It
 also moves the prompts, the Jira and Confluence queries, and one team's

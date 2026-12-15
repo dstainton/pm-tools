@@ -1,5 +1,7 @@
 # Review: where the rules guess, and what inference really costs
 
+> **Historical planning record.** Shipped behaviour may differ. See [current commands](../README.md), [accessibility requirements](ACCESSIBILITY.md) and the [roadmap](../ROADMAP.md). This record grants no implementation authority.
+
 Written against 0.8.0 (`config_version` 2). Two questions were asked:
 
 1. Where does pm-tools make a judgement with a **string comparison** instead of

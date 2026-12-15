@@ -69,7 +69,7 @@ What they need:
 
 A week, with the commands that exist today:
 
-1. Morning. `pm today` shows the Sprint Goal, what needs a decision, what moved, and what has stalled. `pm do 2` carries out item 2 after showing the change. `pm changes` is what changed since you last caught up: open decisions, the sprint, new demand, and decision, risk, and ADR pages. `pm schedule add today --at 08:30` can print the morning screen on weekday mornings. `pm changes` is not on that timer, so a scheduled run does not consume the window before you read it.
+1. Morning. `pm today` shows the Sprint Goal, what needs a decision, what moved, and what has stalled. `pm do 2` carries out item 2 after showing the change. `pm changes` is what changed since you last caught up: decisions visible in the period, the sprint, new demand, and decision, risk, and ADR pages. `pm schedule add today --at 08:30` can print the morning screen on weekday mornings. `pm changes` is not on that timer, so a scheduled run does not consume the window before you read it.
 2. During the day. `pm note "customer wants an SSO audit export"` catches a thought. `pm inbox` files it as a ticket later. `pm show APS-30` is one ticket. `pm triage` is the queue of mentions, blocked work, and new bugs.
 3. Daily Scrum. `pm daily` is what moved since yesterday, comments from that window, and work in progress.
 4. Before planning. `pm assess` reads every open issue in the project, including issues no workstream claims, when you need the whole picture. `pm lint` lists missing estimates, parents, and dates. `pm ready` is a pass or fail against the team's rules. `pm refine --workstream SDX` drafts titles, acceptance criteria, and estimates into a file. Edit the file, then `pm refine --apply --workstream SDX` sends back what you kept.
@@ -157,7 +157,7 @@ A session:
 If the analyst is a second person:
 
 - They can edit the refine worksheet if they can open the file. Applying it still uses the Jira token of whoever runs `pm refine --apply`.
-- `state.shared_path` on a synced folder shares snooze decisions and the inbox. `today.json`, the cache, and the write log stay on each machine. The settings file describes this as the way the product manager and the analyst see the same queues.
+- Only with explicit approval for all affected personal and meeting information, use a shared folder. Setting `state.shared_path` on a synced folder shares snooze decisions and the inbox. `today.json`, the cache, and the write log stay on each machine. The settings file describes this as the way the product manager and the analyst see the same queues.
 - Their own `pm today` needs their own config. That screen is the open Sprint and the decisions in it. It is the product manager's morning list, aimed at whoever's token is in the file.
 
 What this journey does not change:

@@ -1,6 +1,6 @@
 # ADR 0001: Shared PM knowledge graph foundation
 
-**Status:** Accepted as the strategic architecture direction only. The graph technology stack is not selected.
+**Status:** Superseded on 2026-12-14 by [ADR 0002](0002-evidence-first-knowledge.md). Originally accepted as strategic direction only. The following record is historical.
 
 **Date:** 2026-10-16 (proposed); 2026-11-24 (accepted)
 

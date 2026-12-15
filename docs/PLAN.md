@@ -1,5 +1,7 @@
 # Plan: pm-tools rename, install, update, and the next tool work
 
+> **Historical planning record.** Shipped behaviour may differ. See [current commands](../README.md), [accessibility requirements](ACCESSIBILITY.md) and the [roadmap](../ROADMAP.md). This record grants no implementation authority.
+
 Written after reading the repo at 0.6.0 (`pm-helper` on GitHub as
 `dstainton/pm-tools`). This is the plan for the next body of work. It does
 not replace `docs/PORTFOLIO_PROPOSALS.md` or `docs/FEATURE_PROPOSALS.md`;

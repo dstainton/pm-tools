@@ -1,6 +1,6 @@
 # Installing pm-tools
 
-Python 3.9+ is the only prerequisite. You do not clone the repo to use the tool.
+Use Python 3.9+ and the installation tools for your platform. You do not clone the repo to use the tool.
 
 ## Windows
 
@@ -28,6 +28,8 @@ pm init
 ```
 
 ## Fill in the config
+
+In 0.16.0, keep at least one valid workstream. A project key alone is insufficient. [Setup](README.md) helps with individual settings and may save before checking access. Use an approved credential reference and review source scope before running checks.
 
 `pm init` copies a template to `~/.pm-tools/config.yaml` and stops. Open that file
 and replace the placeholders:

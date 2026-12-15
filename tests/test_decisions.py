@@ -61,23 +61,26 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(decisions.assigned_to(store, "APS-20"), "dana")
 
     def test_star_rule_covers_every_rule_on_the_key(self):
+        today = dt.date(2026, 9, 3)
         decisions.record(self.cfg, "snooze", "APS-11", "later",
-                         until="2026-12-01", rule="*")
+                         until="2026-12-01", rule="*", today=today)
         store = decisions.load(self.cfg)
         self.assertTrue(decisions.is_hidden(
-            store, {"key": "APS-11", "rule": "vague-title"}))
+            store, {"key": "APS-11", "rule": "vague-title"}, today=today))
         self.assertTrue(decisions.is_hidden(
-            store, {"key": "APS-11", "rule": "stale"}))
+            store, {"key": "APS-11", "rule": "stale"}, today=today))
 
     def test_summarise_counts_verbs(self):
-        decisions.record(self.cfg, "snooze", "APS-11", "x", until="2026-12-01")
-        decisions.record(self.cfg, "accept", "APS-40", "y")
-        decisions.record(self.cfg, "assign", "APS-20", "z", to="dana")
+        today = dt.date(2026, 9, 3)
+        decisions.record(self.cfg, "snooze", "APS-11", "x",
+                         until="2026-12-01", today=today)
+        decisions.record(self.cfg, "accept", "APS-40", "y", today=today)
+        decisions.record(self.cfg, "assign", "APS-20", "z", to="dana", today=today)
         hidden = [
             {"key": "APS-11", "rule": "vague-title"},
             {"key": "APS-40", "rule": "missing-epic"},
             {"key": "APS-20", "rule": "no-estimate"},
         ]
-        counts = decisions.summarise(decisions.load(self.cfg), hidden)
+        counts = decisions.summarise(decisions.load(self.cfg), hidden, today=today)
         self.assertEqual(counts, {"hidden": 3, "snoozed": 1,
                                   "accepted": 1, "assigned": 1})

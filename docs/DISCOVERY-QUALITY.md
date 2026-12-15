@@ -1,6 +1,6 @@
 # Offline discovery: experimental implementation and limitations
 
-**Status (2026-10-16):** The currently implemented commands below are supported as *diagnostic and unconfirmed evidence exploration*, not validated product discovery. Do not rely on their candidate profiles, relationship types or inferred ownership for decisions or configuration changes. See [PM Knowledge Graph](PM-KNOWLEDGE-GRAPH.md), [Evaluation](DISCOVERY-EVALUATION.md), [Roadmap](../ROADMAP.md) and accepted [ADR 0001](decisions/0001-pm-knowledge-graph-foundation.md) (strategic direction only).
+> **Historical design.** Experimental semantic discovery is frozen. [ADR 0002](decisions/0002-evidence-first-knowledge.md) and the [roadmap](../ROADMAP.md) govern future work. No extension or removal is authorized. These diagnostic observations date from 2026-10-16. Never rely on candidate profiles for configuration or ownership decisions.
 
 The APS run produced 37 candidates including generic Jira components and malformed Confluence field values; important services returned zero claims despite explicit capability descriptions, while other false candidates received model claims. At the time, the pipeline also lost source structure during normalization; structured normalization (#103) now keeps Jira fields and Confluence labels separate, but legacy Confluence observations still need a scoped reindex. Large input context and a validated citation ID do not establish correctness. PR #98 is unmerged and failing CI; it is not the accepted redesign.
 
