@@ -2,7 +2,13 @@
 
 ## Authority and status
 
-M0 was accepted following successful CI and merged in [PR #113](https://github.com/dstainton/pm-tools/pull/113). Drew Stainton approved M0C decisions D01–D07 on 2026-12-14 and subsequently approved the roadmap, assignment identifiers and sequence below. Each implementation assignment still requires separate owner authorization.
+Implementation of M0, M1, M2 and M3 is complete and accepted. **M1.3 human adoption validation remains pending** before wider adoption.
+
+- M0 realignment merged in [#113](https://github.com/dstainton/pm-tools/pull/113).
+- M1 guided setup and M2 reliability work merged in [#114](https://github.com/dstainton/pm-tools/pull/114) and [#121](https://github.com/dstainton/pm-tools/pull/121).
+- M3 unified knowledge foundation merged in [#122](https://github.com/dstainton/pm-tools/pull/122) with the documented limitations.
+
+Drew Stainton approved M0C decisions D01–D07 on 2026-12-14 and subsequently approved the roadmap, assignment identifiers and sequence below. Each implementation assignment still requires separate owner authorization.
 
 The [North Star](NORTH_STAR.md), [architecture](docs/ARCHITECTURE.md) and [ADR 0002](docs/decisions/0002-evidence-first-knowledge.md) govern the work. Apply [accessibility](docs/ACCESSIBILITY.md) and [knowledge integrity](docs/KNOWLEDGE-INTEGRITY.md) throughout.
 
@@ -30,13 +36,13 @@ The [North Star](NORTH_STAR.md), [architecture](docs/ARCHITECTURE.md) and [ADR 0
 4. **M1.1 · Guide basic Jira setup.** Extend setup and doctor. Accept supported project URLs, validate destination and access before saving, preview redacted changes and obtain approval. Enable whole-project assessment without products, workstreams, a model or semantic discovery.
 5. **M2.4 · Show outstanding matters.** Keep older unresolved risks and decisions visible independently of period changes. Show unknown statuses and coverage limits. Preserve audience restrictions.
 6. **M1.2 · Refine configuration progressively.** Guide product, workstream, documentation and register setup through questions and supported URLs. Preserve existing settings and user data.
-7. **M1.3 · Validate independent adoption.** Observe non-technical colleagues installing, configuring, using and updating from published instructions. Record completion, assistance and unresolved barriers before wider adoption.
+7. **M1.3 · Validate independent adoption (pending).** Observe non-technical colleagues installing, configuring, using and updating from published instructions. Record completion, assistance and unresolved barriers before wider adoption.
 
 ## Later milestones and review gates
 
 | Order | Dependency and scope | Evidence for review |
 |---|---|---|
-| 8 · M3 | Build on validated source scope and reliable persistence. Reuse collectors, normalization, SQLite and search without requiring semantic classification or migrating all commands. | Reconcile synthetic source counts with indexed evidence, explain every omission and reproduce citations after refresh and interruption. |
+| 8 · M3 (accepted) | Build on validated source scope and reliable persistence. Reuse collectors, normalization, SQLite and search without requiring semantic classification or migrating all commands. | Reconcile synthetic source counts with indexed evidence, explain every omission and reproduce citations after refresh and interruption. |
 | 9 · M4 | Use M3 provenance and permission controls for scoped retrieval and bounded assistance. Exclude general enterprise search. | Measure relevant evidence found and missed, unsupported claims, correct supersession and abstention on reviewed cases. Check for unauthorized disclosures. |
 | 10 · M5 | Integrate evaluated M4 results into selected awareness, register and reporting tasks. Retain human decisions and approval of writes. | Compare task completion and manual follow-ups with existing workflows. Verify traceability, outstanding-item visibility and audience separation. |
 
