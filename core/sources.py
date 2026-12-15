@@ -1145,12 +1145,14 @@ def list_confluence_inventory(cfg, space, start=0, limit=25, ancestor_id=None, c
         response = send(
             "GET", url,
             params={"cql": cql, "start": start, "limit": limit,
-                    "expand": "version,space,ancestors"},
+                    "expand": "version,space,ancestors,metadata.labels"},
             auth=(block["email"], block["api_token"]),
             headers={"Accept": "application/json"}, timeout=60)
         response.raise_for_status()
         payload = response.json()
-        return {"results": payload.get("results") or [],
+        if not isinstance(payload.get("results"), list):
+            raise ValueError("Invalid Confluence inventory response")
+        return {"results": payload["results"],
                 "has_more": bool((payload.get("_links") or {}).get("next"))}
     from core import pages
     data = pages.cache_fetch(cfg, "confluence-inventory-v2",
@@ -1315,8 +1317,9 @@ def list_confluence_comments(cfg, content_id, start=0, limit=25):
         headers={"Accept": "application/json"}, timeout=60)
     response.raise_for_status()
     payload = response.json()
-    return payload.get("results") or [], bool(
-        (payload.get("_links") or {}).get("next"))
+    if not isinstance(payload.get("results"), list):
+        raise ValueError("Invalid Confluence comment response")
+    return payload["results"], bool((payload.get("_links") or {}).get("next"))
 
 
 def fetch_remote_links(cfg, key):

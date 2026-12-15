@@ -3,7 +3,7 @@ from urllib.parse import quote, urlsplit
 
 from core import (discovery_evidence, discovery_fts, discovery_inventory,
                   discovery_jira_checkpoint, discovery_jira_history, discovery_jira_inventory,
-                  discovery_records, knowledge, registers, sources, workstreams)
+                  discovery_records, knowledge, queries, registers, sources, workstreams)
 
 PAGE = 25
 
@@ -25,6 +25,7 @@ def configured(cfg):
 def _jira_children(jira, key, kind):
     endpoint, field = ("comment", "comments") if kind == "comment" else ("changelog", "values")
     start = 0
+    seen = set()
     while True:
         response = sources.send("GET", sources._api(jira, f"issue/{quote(key, safe='')}/{endpoint}"),
                                 params={"startAt": start, "maxResults": 100}, auth=sources._auth(jira),
@@ -34,9 +35,15 @@ def _jira_children(jira, key, kind):
         rows = data[field]
         if not isinstance(rows, list) or data.get("startAt", start) != start:
             raise ValueError("Invalid child response")
+        ids = {_id(row) for row in rows}
+        if rows and not ids - seen:
+            raise ValueError("Repeated child page")
+        seen.update(ids)
         yield from rows
         start += len(rows)
         total = data.get("total")
+        if total is not None and start > int(total):
+            raise ValueError("Inconsistent child count")
         if total is not None and start == int(total) and data.get("isLast") is not False:
             return
         if total is None and data.get("isLast") is True:
@@ -47,8 +54,13 @@ def _jira_children(jira, key, kind):
 
 def _wiki_comments(cfg, parent):
     start = 0
+    seen = set()
     while True:
         rows, more = sources.list_confluence_comments(cfg, parent, start=start, limit=PAGE)
+        ids = {_id(row) for row in rows}
+        if rows and not ids - seen:
+            raise ValueError("Repeated child page")
+        seen.update(ids)
         yield from rows
         if not more:
             return
@@ -73,7 +85,9 @@ def _lines(fields):
 
 
 class Feed:
-    def __init__(self, cfg, source, note):
+    def __init__(self, cfg, source, note, previous=None):
+        self.previous = previous
+        self.limitations = []
         self.cfg, self.source, self.note = cfg, source, note
         self.block = cfg[source]
         self.base = self.block["base_url"].rstrip("/")
@@ -88,8 +102,12 @@ class Feed:
         self.logs = []
         self.seen = {}
         if source == "jira":
+            self.limitations.append("History covers configured evidence fields only.")
             self.plan = projects(cfg)
         else:
+            self.limitations.append("Direct comments only. Blog posts require a space scope.")
+            if any(w.get("confluence_cql") for w in self.streams.values()):
+                self.limitations.append("Custom CQL does not establish workstream membership.")
             self.plan = self._wiki_plan()
         if not self.plan:
             raise ValueError("No configured scope")
@@ -125,6 +143,35 @@ class Feed:
                     keys = sources.fetch_jira_keys(self.block, jql)
                     self.members[project][code] = set(keys)
         return self.members[project]
+
+    def _issues(self, project, token):
+        # Visibility must be rescanned, even when no issue has been edited.
+        fields = discovery_jira_inventory.FIELDS + ["description"]
+        clause = f"project = {queries.quote(project)}"
+        rows, following = discovery_jira_checkpoint.issue_page(
+            self.block, clause + " ORDER BY key ASC",
+            ["updated", "project"] if self.previous else fields, token, PAGE)
+        if not self.previous:
+            return rows, following
+        hydrated = {}
+        changed = []
+        for row in rows:
+            key = row["key"]
+            old = self.previous("issue", str(row.get("id") or key))
+            stamp = row["fields"].get("updated")
+            if "summary" in row["fields"]:
+                hydrated[key] = row
+            elif old and old["key"] == key and stamp and stamp == old["fields"].get("updated"):
+                hydrated[key] = old
+            else:
+                changed.append(queries.quote(key))
+        if changed:
+            jql = clause + " AND key IN (" + ", ".join(changed) + ")"
+            result = sources.search_issues(self.block, jql, fields=fields, max_items=0, with_metadata=True)
+            if not result["complete"]:
+                raise ValueError("Incomplete issue refresh")
+            hydrated.update({r["key"]: r for r in result["issues"]})
+        return [hydrated[row["key"]] for row in rows], following
 
     def _issue(self, raw, project):
         key = raw["key"]
@@ -182,6 +229,9 @@ class Feed:
                 scope = dict(scope, root_type=root.get("type") or "page")
             plan.append(scope)
         for reg in registers.settings(self.cfg):
+            if explicit and reg.get("page_id"):
+                self.logs.append((str(reg["page_id"]), reg))
+                continue
             root = registers.resolve_root(self.cfg, reg)
             if not root:
                 raise ValueError("Unavailable register")
@@ -205,14 +255,21 @@ class Feed:
                 space = entry.get("confluence_space")
                 if space and space != meta["space"]:
                     continue
+                if entry.get("confluence_cql"):
+                    continue
+                labels = entry.get("confluence_labels") or []
+                if isinstance(labels, str):
+                    labels = [value.strip() for value in labels.split(",")]
+                if labels and not set(labels).intersection(meta["labels"]):
+                    continue
                 if root and str(root) in path:
                     scopes.append(self._scope(**{kind: code}))
                 elif not root and space and not entry.get("confluence_page") and not entry.get("confluence_cql"):
-                    labels = entry.get("confluence_labels") or []
-                    if not labels or set(labels).intersection(meta["labels"]):
-                        scopes.append(self._scope(**{kind: code}))
+                    scopes.append(self._scope(**{kind: code}))
         matches = []
         for pid, reg in self.logs:
+            if reg.get("space") and reg["space"] != meta["space"]:
+                continue
             if pid not in path or (reg["depth"] == "children" and pid not in path[-2:]):
                 continue
             matches.append({"name": reg["name"], "type": reg["type"], "root": pid})
@@ -268,6 +325,8 @@ class Feed:
         if root:
             rows, following = sources.list_confluence_page_descendants(
                 self.cfg, root, cursor=token, limit=PAGE, content_type=scope["root_type"])
+            if following and not rows:
+                raise ValueError("Empty tree continuation")
             if token is None:
                 rows = [self.roots.get(root) or {"id": root, "type": scope["root_type"]}] + rows
         else:
@@ -282,12 +341,28 @@ class Feed:
                 records.append(None)
                 continue
             pid = _id(row)
+            if scope.get("depth") == "children" and pid != root and row.get("parentId") and str(row["parentId"]) != root:
+                records.append(None)
+                continue
             self.note(f"Reading {scope.get('space') or 'page tree'} documents and comments")
             if pid not in self.seen:
-                raw = self.roots.get(pid) or sources.fetch_confluence_page(self.cfg, pid)
+                raw = self.roots.get(pid)
+                version = (row.get("version") or {}).get("number")
+                if not raw and self.previous and version and not root:
+                    old = self.previous(row["type"], pid)
+                    if old and version == (old.get("version") or {}).get("number"):
+                        # Labels and location may change independently of the body.
+                        raw = dict(old, **row)
+                        raw["body"] = old.get("body")
+                if not raw:
+                    raw = sources.fetch_confluence_page(self.cfg, pid)
                 if not raw or _id(raw) != pid or raw.get("type") != row["type"]:
                     raise ValueError("Cannot verify page")
-                self.seen[pid] = list(self._document(raw, scope))
+                items = list(self._document(raw, scope))
+                if not items[0]:
+                    records.append(None)
+                    continue
+                self.seen[pid] = items
             records.extend(self.seen[pid])
         return records, following
 
@@ -296,9 +371,7 @@ class Feed:
         scope = self.plan[index]
         if self.source == "jira":
             self.note(f"Reading Jira project {scope}")
-            rows, following = discovery_jira_checkpoint.issue_page(
-                self.block, f'project = {sources.queries.quote(scope)} ORDER BY key ASC',
-                discovery_jira_inventory.FIELDS + ["description"], token, PAGE)
+            rows, following = self._issues(scope, token)
             records = [record for row in rows for record in self._issue(row, scope)]
         else:
             records, following = self._wiki_page(scope, token)

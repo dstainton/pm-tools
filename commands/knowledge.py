@@ -24,7 +24,12 @@ def _scope(rows, value):
 
 def _run(db, cfg, args):
     action = args.action
-    if action in ("sync", "purge", "status") and any((args.project, args.product, args.workstream)):
+    if action not in ("search", "show") and args.value is not None:
+        raise ValueError("Unexpected argument. Use --source jira or --source confluence.")
+    if action != "search" and args.offset:
+        raise ValueError("Use --offset only for search.")
+    if action in ("sync", "purge", "status") and any(v is not None for v in (
+            args.project, args.product, args.workstream)):
         raise ValueError("Use --source here. Project, product and workstream filters apply to search and show.")
     if action == "purge":
         if not args.yes:
@@ -33,7 +38,9 @@ def _run(db, cfg, args):
     configured = knowledge_sources.configured(cfg)
     selected = [args.source] if args.source else configured
     if action == "status":
-        return {"coverage": knowledge.status(db, cfg, selected)}
+        states = knowledge.status(db, cfg, selected if args.source else knowledge.SOURCES)
+        return {"coverage": {s: v for s, v in states.items()
+                             if s in selected or v["status"] != "not collected"}}
     if action == "sync":
         if not selected or any(s not in configured for s in selected):
             raise ValueError("Configure a project or documentation source with pm setup --guided")
@@ -70,7 +77,9 @@ def _print(data):
         if "scanned" in state:
             print("  " + ", ".join(f"{state[k]} {k}" for k in (
                 "scanned", "retrieved", "committed", "indexed", "unchanged", "empty",
-                "duplicates", "excluded", "removed", "failed")))
+                "duplicates", "excluded", "removed", "uncommitted", "failed")))
+        for limitation in state.get("limitations", []):
+            print("  " + limitation)
         if state.get("reason"):
             print("  " + state["reason"])
     if not coverage or any(s["status"] != "complete" for s in coverage.values()):
@@ -81,7 +90,11 @@ def _print(data):
         print(_safe(f"\n{row['source']} {row['kind']} | {when} | {row['title']}").strip())
         if meta.get("historical"):
             print("Historical event")
-        print(_safe(row["passage"]))
+        if "structure" in row:
+            for field, value in meta.get("properties", {}).items():
+                print(_safe(f"{field}: {value}"))
+        for line in row["passage"].splitlines():
+            print(_safe(line))
         print(_safe(row["url"]))
         print("Reference " + row["reference"])
     if data.get("message"):

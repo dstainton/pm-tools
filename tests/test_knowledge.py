@@ -1,12 +1,10 @@
 """Synthetic organizational evidence, independent of operational and discovery stores."""
-import io
 import json
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -132,6 +130,50 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(self.hits("Another")), 1)
         self.assertFalse(self.hits("Another", product="P"))
 
+    def test_refresh_hydrates_only_new_issues_and_rechecks_comments(self):
+        self.sync()
+        rows = [dict(key=key, id=key, fields={"updated": "2025-02-01"}) for key in ("APP-1", "APP-2")]
+        self.comments.clear()
+        with patch.object(feed.discovery_jira_checkpoint, "issue_page", return_value=(rows, None)), \
+                patch("core.sources.search_issues", return_value=dict(
+                    complete=True, issues=[issue("APP-2", "Fresh")])) as changed:
+            self.assertEqual(self.sync()["unchanged"], 2)
+            self.assertIn("APP-2", changed.call_args.args[1])
+            self.assertNotIn("APP-1", changed.call_args.args[1])
+        self.assertTrue(self.hits("Fresh"))
+        self.assertFalse(self.hits("comment"))
+
+    def test_versioned_body_reuse_and_comment_removal(self):
+        self.sync("confluence")
+        rows = [{key: v for key, v in raw.items() if key != "body"} for raw in self.pages.values()]
+        with patch("core.sources.list_confluence_inventory", return_value=(rows, False)), \
+                patch("core.sources.fetch_confluence_page") as fetch, \
+                patch("core.sources.list_confluence_comments", return_value=([], False)):
+            self.assertEqual(self.sync("confluence")["removed"], 1)
+            fetch.assert_not_called()
+        self.assertTrue(self.hits("replacement"))
+        self.assertFalse(self.hits("reply"))
+
+    def test_checkpoint_write_failure_rolls_back_the_page(self):
+        self.db.execute("""CREATE TRIGGER fail BEFORE INSERT ON scans
+            WHEN NEW.state LIKE '%"status": "complete"%'
+            BEGIN SELECT RAISE(ABORT,'disk'); END""")
+        state = self.sync()
+        self.assertEqual((state["status"], state["uncommitted"], state["pages"]), ("unavailable", 3, 0))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM evidence").fetchone()[0], 0)
+        self.db.execute("DROP TRIGGER fail")
+        self.assertEqual(self.sync()["indexed"], 3)
+
+    def test_two_project_isolation(self):
+        self.cfg["products"].append(dict(abbrev="O", project="OTHER"))
+        with patch.object(feed.discovery_jira_checkpoint, "issue_page", side_effect=[
+                ([issue()], None), ([issue("OTHER-1")], None)]):
+            self.assertEqual(self.sync()["indexed"], 6)
+        self.assertEqual(len(self.hits(project="OTHER")), 3)
+        self.assertFalse(self.hits(project="OTHER", workstream="W"))
+        ref = self.hits(project="APP")[0]["reference"]
+        self.assertFalse(self.hits(reference=ref, project="OTHER"))
+
     def test_resume_after_cap_and_interrupt(self):
         with patch.object(feed.discovery_jira_checkpoint, "issue_page", side_effect=[
                 ([issue()], "next"), KeyboardInterrupt(), ([issue("APP-2")], None)]) as fetch:
@@ -225,13 +267,14 @@ class CliTests(unittest.TestCase):
                                         cwd=folder, capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, code, result.stderr + result.stdout)
                 return result
-            with FakeJira([dict(key="APP-1", project="APP", summary="Orchid")]) as jira:
+            with FakeJira([dict(key="APP-1", project="APP", summary="Orchid", updated="2025-02-01")]) as jira:
                 path.write_text(yaml.safe_dump(dict(config_version=migrations.template_version(),
                     state=dict(local_path=folder),
                     jira=dict(base_url=jira.url, email="fake", api_token="private-token", project="APP"))))
                 check = run("sync", "--json")
                 self.assertIn("Collecting jira", check.stderr)
                 self.assertEqual(json.loads(check.stdout)["coverage"]["jira"]["indexed"], 1)
+                self.assertEqual(json.loads(run("sync", "--json").stdout)["coverage"]["jira"]["unchanged"], 1)
                 self.assertFalse(any("chat/completions" in request[1] for request in jira.calls))
             results = run("search", "Orchid", "--json")
             ref = json.loads(results.stdout)["results"][0]["reference"]
@@ -240,4 +283,5 @@ class CliTests(unittest.TestCase):
             self.assertIn("No matching", run("search", "Absent").stdout)
             self.assertIn("error", json.loads(run("search", "***", "--json", code=2).stdout))
             self.assertIn("confirm", run("purge", code=2).stderr)
+            self.assertIn("Unexpected", run("purge", "jira", "--yes", code=2).stderr)
             self.assertIn("Removed 1", run("purge", "--yes").stdout)
