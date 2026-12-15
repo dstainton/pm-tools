@@ -168,6 +168,20 @@ class InboxStorageTests(unittest.TestCase):
             send.assert_called_once()
         self.assertNotIn("secret", (self.root / "write-log.jsonl").read_text(encoding="utf-8"))
 
+    def test_sent_json_null_keeps_note_and_blocks_retry(self):
+        self.capture()
+        original = self.path.read_bytes()
+        self.cfg["jira"].update(base_url="https://example.invalid", email="", api_token="")
+        response = requests.Response()
+        response.status_code = 201
+        response._content = b"null"
+        with patch("core.sources.send", return_value=response) as send:
+            self.failure(self.file, "Creation is uncertain")
+            self.assertTrue((self.root / "inbox-1.pending").is_file())
+            self.failure(self.file, "pending")
+            send.assert_called_once()
+        self.assertEqual(self.path.read_bytes(), original)
+
     def test_no_key_keeps_note_and_blocks_retry(self):
         self.capture()
         original = self.path.read_bytes()

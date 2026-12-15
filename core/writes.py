@@ -163,7 +163,8 @@ def apply_action(cfg, args, action):
         outcome = f"Jira created {created}." if created else "Jira returned no issue key."
         raise InboxWriteError(f"{outcome} Could not save the local write log.") from None
     if action.get("kind") == "inbox-create":
-        return result  # The inbox reports success after saving the note.
+        # Reserve None for a non-send. JSON null after POST has no usable key.
+        return {} if result is None else result
     if created:
         print(f"\nCreated {created}.")
     else:
