@@ -173,3 +173,23 @@ if __name__ == "__main__":
     with corpus() as fixture:
         for example in DEV:
             print(example.question, score(example, literal(fixture, example)))
+
+
+def trial_extract(model, question, result):
+    """Synthetic qualification only. Can a model select a supported lead quote?
+
+    Admit an exact, already selected observation only. Keep all other citations,
+    caveats and precedence unchanged. Never connect this trial to live evidence.
+    """
+    if result["outcome"] != "answer":
+        return None
+    candidates = {c["reference"]: c["quote"] for c in result["citations"] if not c["body_empty"]}
+    try:
+        choice = model(question, candidates)
+        if isinstance(choice, dict) and set(choice) == {"reference", "quote"}:
+            ref = choice["reference"]
+            if ref in candidates and candidates[ref] == choice["quote"]:
+                return ref
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
