@@ -173,12 +173,20 @@ def _entry_cql(cfg, reg, root_id):
     return queries.render(cfg, query_id, page_id=str(root_id))
 
 
+def _entry_fields(reg):
+    wanted = [reg.get("status_field") or "Status"] + list(reg.get("fields") or [])
+    priority = (reg.get("highlight") or {}).get("field")
+    if priority and priority not in wanted:
+        wanted.append(priority)
+    return wanted
+
+
 def list_entries(cfg, reg, root_id):
     """Read status from the same bounded results used for the catalogue."""
     cql = _entry_cql(cfg, reg, root_id)
     rows = []
     base = (cfg.get("confluence") or {}).get("base_url") or ""
-    wanted = [reg.get("status_field") or "Status"] + list(reg.get("fields") or [])
+    wanted = _entry_fields(reg)
     for raw in sources.fetch_confluence_results(cfg, cql, since="1970-01-01", limit=CATALOG_LIMIT):
         page = pages.normalise(raw, base)
         page["fields"] = properties(page.get("storage"), wanted)
@@ -273,7 +281,7 @@ def gather_one(cfg, reg, window, previous):
         page = pages.normalise(raw, base, {}, None, pages.project_keys(cfg), since, opts)
         if since and page.get("updated") and page["updated"] < since:
             continue
-        wanted = [reg.get("status_field") or "Status"] + list(reg.get("fields") or [])
+        wanted = _entry_fields(reg)
         page["fields"] = properties(page.get("storage") or "", wanted)
         page["status"] = status_of(page, reg)
         page["kind"] = reg["type"]

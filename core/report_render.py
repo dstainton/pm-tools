@@ -511,7 +511,7 @@ def append_registers(lines, records, level, since, match, names=None,
         chosen = sorted(chosen, key=lambda record: rank.get(record.get("type"), 50))
     if not chosen:
         return
-    lines.append("### Decisions, risks and ADRs")
+    lines.append("### Decisions and risks" if level == "leadership" else "### Decisions, risks and ADRs")
     lines.append("")
     for record in chosen:
         if level == "partner" and not record.get("partner_visible"):
@@ -845,6 +845,16 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
     return "\n".join(lines)
 
 
+def leadership_registers(records, product, streams):
+    """Select the product and its displayed streams. Team records render once separately."""
+    codes = {ws["abbrev"] for ws in streams}
+    return [record for record in records
+            if record.get("type") in ("decision", "risk")
+            and ((record.get("scope") or {}).get("workstream") in codes
+                 or (product.get("abbrev") and
+                     (record.get("scope") or {}).get("product") == product["abbrev"]))]
+
+
 def render_leadership(cfg, groups, rows, summaries, window):
     from core import audience
     today = dt.date.today().isoformat()
@@ -863,6 +873,11 @@ def render_leadership(cfg, groups, rows, summaries, window):
             "\n\n".join(summaries) if summaries else "Nothing this period.",
             "",
         ])
+    records = _register_records(rows)
+    start = (window or {}).get("start")
+    since = start.isoformat() if hasattr(start, "isoformat") else ""
+    append_registers(lines, records, "leadership", since, lambda scope: not scope,
+                     types=("decision", "risk"))
     by_ws = {ws["abbrev"]: row for ws, row in rows}
     for index, (product, streams) in enumerate(groups):
         lines.append(f"## {product.get('name')} ({product.get('abbrev')})")
@@ -890,14 +905,8 @@ def render_leadership(cfg, groups, rows, summaries, window):
                     f"{epic.get('signal') or ''} | {epic.get('due') or '—'} |"
                 )
         lines.append("")
-        abbrev = product.get("abbrev")
-        since = ""
-        start = (window or {}).get("start")
-        if hasattr(start, "isoformat"):
-            since = start.isoformat()
-        append_registers(
-            lines, _register_records(rows), "leadership", since,
-            lambda scope, abbrev=abbrev: scope.get("product") == abbrev)
+        append_registers(lines, leadership_registers(records, product, streams),
+                         "leadership", since, lambda scope: True)
     lines.extend(_leadership_sources(rows))
     lines.append(SIGNAL_FOOTER)
     lines.append("")

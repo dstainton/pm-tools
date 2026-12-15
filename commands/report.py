@@ -451,7 +451,9 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
                     )
                 text += "\n\nDocuments:\n" + "\n".join(lines)
             reg_lines = []
-            for record in _register_records_from(prepared):
+            scoped = report_render.leadership_registers(
+                _register_records_from(prepared), product, streams)
+            for record in scoped:
                 for entry in record.get("entries") or []:
                     if entry.get("change") not in ("new", "changed"):
                         continue
@@ -482,7 +484,7 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
                 text += "\n\nFrom the team reports:\n" + "\n".join(team)
             marked = []
             other = []
-            for record in _register_records_from(prepared):
+            for record in scoped:
                 if record.get("type") != "decision":
                     continue
                 for entry in record.get("entries") or []:
