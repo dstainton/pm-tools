@@ -319,7 +319,7 @@ once. A page that appears in both is only listed once.
 
 These commands use an AI model to write or judge text: `pm report`,
 `pm brief --debrief`, `pm refine`, `pm review`, `pm ready --deep`, the
-filing suggestions in `pm inbox`, the written part of
+filing suggestions in `pm inbox --suggest` and `pm inbox create`, the written part of
 `pm release-notes`, and `pm warm`. `pm report` and `pm brief` also ask it to
 summarise changed Confluence pages while `pages.summaries` is `true` (the
 default). The experimental `pm discover` uses it only with its model
@@ -384,7 +384,7 @@ pm schedule add warm --at 07:00
 | `pm do N` | Carries out item N from `pm today`, after showing you the change. |
 | `pm show KEY` | One ticket on screen. |
 | `pm note "..."` | Saves a quick note for later. |
-| `pm inbox` | Lists active notes and requests model suggestions. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
+| `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
 | `pm triage` | Everything waiting on a decision from you, with the action that clears each one. |
 | `pm daily` | What moved since yesterday, and work in progress. |
 | `pm me` | Your open tickets as they stand today. `--sprint` is that Sprint. |

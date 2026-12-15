@@ -157,17 +157,23 @@ def _list(cfg, args):
     if not notes:
         print("Inbox is empty. Capture with:  pm note \"...\"")
         return
-    model.announce(cfg["model"], len(notes), "pm inbox")
+    suggest = getattr(args, "suggest", False)
+    if suggest:
+        model.announce(cfg["model"], len(notes), "pm inbox")
     for note in notes:
-        model.tick(cfg["model"], f"note {note['n']}")
+        if suggest:
+            model.tick(cfg["model"], f"note {note['n']}")
         print(f"#{note['n']}  {note['text']}")
         print(f"    {note.get('at', '')[:16].replace('T', ' ')}")
-        suggestion = _suggest(cfg, note)
+        suggestion = _suggest(cfg, note) if suggest else {}
         title = note.get("title") or suggestion.get("title")
         criteria = note.get("criteria") or suggestion.get("criteria")
         stream = note.get("workstream") or suggestion.get("workstream")
-        if suggestion or note.get("title") or note.get("criteria"):
-            print(f"    suggests   {suggestion.get('product') or '—'} · "
+        if note.get("product") or note.get("workstream"):
+            print(f"    saved product: {note.get('product') or '—'} · "
+                  f"workstream: {note.get('workstream') or '—'}")
+        if suggestion:
+            print(f"    suggests   {note.get('product') or suggestion.get('product') or '—'} · "
                   f"{stream or '—'} · "
                   f"{suggestion.get('issuetype') or 'Story'}")
         if title:

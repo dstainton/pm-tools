@@ -953,9 +953,13 @@ class InboxTests(CliTestCase):
     def test_note_then_inbox_create(self):
         out = self.run_pm("note", "customer wants an SSO audit export")
         self.assertIn("Captured #1", out)
+        before = len(self.jira.calls)
         listed = self.run_pm("inbox")
         self.assertIn("#1", listed)
-        self.assertIn("Export the SSO audit log", listed)
+        self.assertIn("customer wants an SSO audit export", listed)
+        self.assertNotIn("Export the SSO audit log", listed)
+        self.assertFalse(any("/chat/completions" in path for _, path, *_ in self.jira.calls[before:]))
+        self.assertIn("Export the SSO audit log", self.run_pm("inbox", "--suggest"))
         created = self.run_pm("inbox", "create", "1", "--yes")
         self.assertIn("Created APS-", created)
         posts = [c for c in self.jira.calls if c[0] == "POST"

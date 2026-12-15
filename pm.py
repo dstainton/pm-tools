@@ -544,6 +544,8 @@ def build_parser():
                          help="What to do (default: list)")
     p_inbox.add_argument("target", nargs="?", type=int,
                          help="Note number, for edit / create / drop")
+    p_inbox.add_argument("--suggest", action="store_true",
+                         help="Request model drafts when listing active notes")
     p_inbox.add_argument("--title", help="Title to store or to file")
     p_inbox.add_argument("--criteria",
                          help="Acceptance criteria to store or to file")

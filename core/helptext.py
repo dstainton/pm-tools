@@ -30,7 +30,7 @@ CATALOGUE = {
     },
     "inbox": {
         "summary": "List notes, edit one, file it in Jira, or drop it.",
-        "examples": ("pm inbox", "pm inbox edit 1 --title \"Export the audit log\""),
+        "examples": ("pm inbox", "pm inbox --suggest", "pm inbox edit 1 --title \"Export the audit log\""),
         "related": ("note",),
         "common": ("criteria",),
     },
