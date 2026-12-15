@@ -16,6 +16,9 @@ from tests.fake_jira import FakeJira
 from tests.test_discovery_jira_checkpoint import Response
 
 
+ORIGINAL_KEYS = feed.sources.fetch_jira_keys
+
+
 def issue(key="APP-1", title="Orchid routing"):
     return {"key": key, "id": key, "fields": {
         "project": {"key": key.split("-")[0]}, "summary": title,
@@ -60,7 +63,7 @@ class EvidenceTests(unittest.TestCase):
         self.events = [dict(id="7", created="2023-01-01", items=[
             dict(field="Component", fromString="Orchid", toString="New name")])]
         self.mock("sources.send", side_effect=self.send)
-        self.mock("sources.fetch_jira_keys", return_value=["APP-1"])
+        self.keys = self.mock("sources.fetch_jira_keys", return_value=["APP-1"])
         self.mock("sources.fetch_confluence_page", side_effect=lambda cfg, pid: self.pages.get(pid))
         self.mock("sources.list_confluence_inventory", side_effect=lambda *a, **kw: (
             list(self.pages.values()) + [self.pages["11"], {"type": "embed"}], False))
@@ -114,6 +117,29 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(detail["raw"], self.pages["11"])
         self.assertFalse(self.hits("hidden"))
         self.assertEqual(self.hits(reference=event["reference"], source="confluence"), [])
+
+    def test_membership_failures_withhold_scoped_results(self):
+        self.sync()
+        self.assertTrue(self.hits(product="P"))
+        self.keys.side_effect = ORIGINAL_KEYS
+        first = dict(issues=[{"key": "APP-1"}], nextPageToken="next")
+        for pages in ([first, first], [first, dict(issues=[], nextPageToken="another")],
+                      [first, dict(issues=[{"key": "APP-1"}], isLast=True)],
+                      [dict(issues=[{}], isLast=True)], [dict(issues=[], isLast=False)],
+                      [dict(issues=[])], [dict(issues=[], nextPageToken=42)],
+                      [first, requests.ConnectionError("interrupted")]):
+            with self.subTest(pages=pages), patch("core.sources.send", side_effect=[
+                    Response({"issues": self.issues}), *[Response(r) if isinstance(r, dict) else r for r in pages]]):
+                self.assertEqual(self.sync()["status"], "unavailable")
+                result = k.retrieve(self.db, self.cfg, "Orchid", workstream="W")
+                self.assertIn("membership", result["coverage"]["jira"]["reason"])
+                self.assertFalse(result["results"])
+
+    def test_membership_parent_cap_is_visible(self):
+        self.cfg["membership"] = dict(inherit_from_parent=True, max_parent_keys=1)
+        self.keys.return_value = ["APP-1", "APP-2"]
+        self.assertIn("max_parent_keys", self.sync()["reason"])
+        self.assertFalse(self.hits(product="P"))
 
     def test_incremental_changes_and_removal(self):
         self.sync()

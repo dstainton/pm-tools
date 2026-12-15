@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from core import discovery_fts as fts, paths
+from core import discovery_fts as fts, paths, sources
 
 SOURCES = ("jira", "confluence")
 MAX_AGE = 86400
@@ -236,6 +236,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
         code = getattr(getattr(exc, "response", None), "status_code", None)
         if code in (401, 403, 404):
             outcome, reason = "restricted", "Missing or denied access. Check permissions and sync again."
+        elif isinstance(exc, sources.IncompleteMembership):
+            outcome, reason = "unavailable", str(exc)
         elif isinstance(exc, sqlite3.Error):
             outcome, reason = "unavailable", "Storage or indexing failed. Check local storage and retry sync."
         else:

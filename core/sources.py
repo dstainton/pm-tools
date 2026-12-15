@@ -183,6 +183,13 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         page = data["issues"]
         issues.extend(page)
         next_token = data.get("nextPageToken")
+        if cfg.get("_require_complete_keys") and fields == ["key"]:
+            last = data.get("isLast")
+            if ((next_token is not None and (not isinstance(next_token, str) or not next_token.strip()))
+                    or (next_token and last is not False and "isLast" in data)
+                    or (not next_token and last is not True)):
+                reason = "Invalid Jira membership continuation"
+                break
         if len(issues) > len(page):
             from core import progress
             progress.note(f"{len(issues)} issues")
@@ -694,12 +701,25 @@ def fetch_model_ids(endpoint, api_key="", timeout=15):
 #  Jira — workstream discovery
 # ---------------------------------------------------------------------------
 
+class IncompleteMembership(ValueError):
+    """A partial key set cannot establish scoped evidence membership."""
+
+
 def fetch_jira_keys(cfg, jql):
     """Return every Jira issue key matching JQL, paging until exhausted.
 
     Used to discover the Epics (and directly tagged issues) that define a
     workstream, so it deliberately ignores the item cap and fetches only keys.
     """
+    if cfg.get("_require_complete_keys"):
+        result = search_issues(cfg, jql, fields=["key"], max_items=0, with_metadata=True)
+        if not result["complete"]:
+            raise IncompleteMembership("Incomplete Jira membership. Check access and retry sync.")
+        keys = [row.get("key") if isinstance(row, dict) else None for row in result["issues"]]
+        if (any(not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*-[0-9]+", key)
+                for key in keys) or len(set(keys)) != len(keys)):
+            raise IncompleteMembership("Invalid or repeated Jira membership records. Retry sync.")
+        return keys
     return [iss["key"] for iss in
             search_issues(cfg, jql, fields=["key"], max_items=0)
             if iss.get("key")]

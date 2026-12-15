@@ -86,6 +86,9 @@ def _lines(fields):
 
 class Feed:
     def __init__(self, cfg, source, note, previous=None):
+        if source == "jira":
+            # Applies to inherited epic/parent lookups as well as the final JQL.
+            cfg = dict(cfg, jira=dict(cfg["jira"], _require_complete_keys=True))
         self.previous = previous
         self.limitations = []
         self.cfg, self.source, self.note = cfg, source, note
@@ -134,7 +137,7 @@ class Feed:
                 if workstreams.project_of(self.cfg, ws) != project:
                     continue
                 self.note(f"Checking membership in {code}")
-                local = dict(ws)
+                local = {k: v for k, v in ws.items() if not k.startswith("_resolved_")}
                 if workstreams.uses_component_scope(self.cfg, local):
                     jql = workstreams.membership_jql(self.cfg, local, "everything")
                 else:
