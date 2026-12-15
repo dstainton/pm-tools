@@ -106,6 +106,8 @@ def _start(args, path, original):
         progress.finish()
     if env:
         jira["api_token"] = "${ENV:" + env + "}"
+    # Keep updates from supplying example field IDs for an unverified site.
+    jira.update(story_points_field="", start_date_field="")
     text = yaml.safe_dump(dict(config_version=migrations.template_version(), jira=jira),
                           sort_keys=False) + "workstreams:\n"
     preview = [f"Jira: {site}", f"Project: {project}", "Email: [hidden]",

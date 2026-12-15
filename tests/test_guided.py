@@ -88,6 +88,20 @@ class GuidedTests(unittest.TestCase):
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write("# keep this comment\ncustom: 17\n")
 
+    def test_update_preserves_minimal_scope_and_unconfigured_fields(self):
+        from commands import update
+
+        self.seed()
+        update.upgrade_config(str(self.path))
+        loaded = config.load_config(self.path)
+        self.assertEqual(loaded["jira"]["project"], "ABC")
+        self.assertEqual(loaded["custom"], 17)
+        for field in ("story_points_field", "start_date_field"):
+            self.assertFalse(loaded["jira"].get(field))
+        self.assertFalse(loaded.get("products"))
+        self.assertFalse(loaded.get("workstreams"))
+        self.assertIn("${ENV:TEST_TOKEN}", self.path.read_text(encoding="utf-8"))
+
     def test_progressive_setup_preserves_settings_and_token_reference(self):
         self.seed()
         self.refine("1", "Billing", "bill", "y")

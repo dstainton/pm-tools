@@ -1,6 +1,6 @@
 # Installing pm-tools
 
-Use Python 3.9+ and the installation tools for your platform. You do not clone the repo to use the tool.
+Use Python 3.9+ and Git. Install from GitHub without a separate checkout. For a pre-merge trial, follow the [adoption checklist](docs/ADOPTION.md).
 
 ## Windows
 
@@ -24,6 +24,15 @@ instead of GitHub.
 
 ```bash
 pipx install git+https://github.com/dstainton/pm-tools.git
+pm init
+```
+
+If pipx is unavailable, use a dedicated virtual environment. Run the activation line again in each new terminal.
+
+```bash
+python3 -m venv ~/.pm-tools-venv
+source ~/.pm-tools-venv/bin/activate
+python -m pip install git+https://github.com/dstainton/pm-tools.git
 pm init
 ```
 
