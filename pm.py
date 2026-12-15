@@ -24,7 +24,7 @@ Commands:
     pm review            Without --apply, the old model judgement. With --apply,
                          the refine worksheet. Deprecated.
     pm note              Capture a thought offline; file it later.
-    pm knowledge         Sync and search local Jira and Confluence evidence.
+    pm knowledge         Sync, search and ask about local Jira and Confluence evidence.
     pm discover          Review configured product and workstream knowledge.\n    pm coverage          Open issues no workstream claims, and unused components.
     pm inbox             List, edit, create or drop captured notes.
     pm metrics           Delivery numbers per product and workstream.
@@ -725,9 +725,11 @@ def build_parser():
     p_assess.set_defaults(func=assess.run, needs_config=True)
 
     p_knowledge = sub.add_parser(
-        "knowledge", parents=[help_opts], help="Sync and search local Jira and Confluence evidence")
-    p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "purge"))
-    p_knowledge.add_argument("value", nargs="?", help="Quoted search words or exact revision reference")
+        "knowledge", parents=[help_opts], help="Sync, search and ask about local Jira and Confluence evidence")
+    p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "ask", "purge"))
+    p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
+    p_knowledge.add_argument("--as-of", help="Compare decision effective dates on YYYY-MM-DD (ask)")
+    p_knowledge.add_argument("--context", help="One-time clarification or correction (ask)")
     p_knowledge.add_argument("--config", help="Settings file")
     p_knowledge.add_argument("--source", choices=("jira", "confluence"))
     p_knowledge.add_argument("--project", help="Filter results by Jira project")
