@@ -29,7 +29,7 @@ pm init
 
 ## Fill in the config
 
-In 0.16.0, keep at least one valid workstream. A project key alone is insufficient. [Setup](README.md) helps with individual settings and may save before checking access. Use an approved credential reference and review source scope before running checks.
+For project-only assessment use [guided setup](README.md#set-it-up) with a new file or an unchanged starter template. Run `pm setup --guided`, `pm doctor`, then `pm assess`. The manual path below is optional.
 
 `pm init` copies a template to `~/.pm-tools/config.yaml` and stops. Open that file
 and replace the placeholders:

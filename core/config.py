@@ -438,6 +438,12 @@ def _label(ws):
 def _validate_workstreams(cfg):
     """Every workstream needs a name, an abbreviation and a way to be found."""
     entries = cfg.get("workstreams") or []
+    if not entries and cfg.get("workstreams") in (None, []):
+        jira = cfg.get("jira") or {}
+        if isinstance(jira, dict) and all(isinstance(jira.get(k), str) and jira[k].strip()
+                                         for k in ("project", "email", "base_url", "api_token")):
+            cfg["workstreams"] = []
+            return
     if not entries:
         sys.exit("No workstreams configured. Add one with:\n"
                  "  pm workstreams add --name \"My Stream\" --abbrev MS "

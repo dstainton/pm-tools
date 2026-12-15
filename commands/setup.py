@@ -804,6 +804,12 @@ def _discover_models(text, args, interactive):
 
 
 def run(args):
+    if getattr(args, "guided", False) or getattr(args, "project_url", None) is not None:
+        from commands import guided
+        from core import progress
+        with progress.running():
+            guided.run(args, _dest(args))
+        return
     section = getattr(args, "section", None)
     interactive = _tty() and not getattr(args, "yes", False)
     if getattr(args, "all", False) and not getattr(args, "review", False):

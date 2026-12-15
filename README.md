@@ -78,6 +78,12 @@ its own shows a shorter list for your role.
 
 ## Set it up
 
+Start with `pm setup --guided` for a new file or an untouched starter template. Paste a Jira Cloud project link such as `https://example.atlassian.net/jira/software/projects/ABC/boards/1`. Check the site, provide your Atlassian email and authorized token, then approve the redacted preview. Setup checks your login and project before saving. Run `pm doctor` and `pm assess` without a product, workstream or model.
+
+For scripts, use `pm setup --project-url https://example.atlassian.net/projects/ABC --email user@example.org --token-env JIRA_TOKEN`. Set the variable in your environment. Add `--yes` to approve saving. The settings store only the variable reference.
+
+### Existing setup options
+
 Run:
 
 ```text
@@ -92,7 +98,7 @@ shared Confluence space and your team page. Press Enter to skip a question
 and come back to it later. It will not change an answer you have already
 given.
 
-The current configuration requires at least one workstream. Setup can save settings before checking access. Setup does not ask for your Jira project. Pass it with
+The original setup flow can save settings before checking access. It does not ask for your Jira project. Pass it with
 `pm setup --project APS`. When the project is blank, setup lists the
 projects you can see.
 

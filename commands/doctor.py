@@ -602,6 +602,12 @@ def run(cfg, args):
         sys.exit(1)
 
     problems += _check_projects(cfg)
+    if not cfg.get("workstreams") and not getattr(args, "discover_fields", False):
+        _print_fixes()
+        if problems:
+            sys.exit(1)
+        print("Project access verified. Run pm assess. No workstream or model required.")
+        return
 
     try:
         fields = sources.fetch_fields(cfg["jira"])

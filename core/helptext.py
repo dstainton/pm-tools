@@ -147,7 +147,7 @@ CATALOGUE = {
     },
     "setup": {
         "summary": "Fill in the settings file, one question at a time.",
-        "examples": ("pm setup", "pm setup --section model",
+        "examples": ("pm setup --guided", "pm setup", "pm setup --section model",
                      "pm setup --section confluence --workstream SDX",
                      "pm setup --section registers"),
         "related": ("doctor", "init", "update"),

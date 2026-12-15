@@ -1,6 +1,6 @@
 # Start here
 
-Start with [installation and configuration](../INSTALL.md). The current version requires a workstream. See [everyday limits](EVERYDAY.md) before using notes or reports.
+Start with [installation and configuration](../INSTALL.md). Start with `pm setup --guided` and `pm assess` for Jira alone. The daily workflow below needs a workstream. See [everyday limits](EVERYDAY.md) before using notes or reports.
 
 | | Command | What you get |
 |---|---|---|

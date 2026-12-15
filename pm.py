@@ -381,6 +381,9 @@ def build_parser():
                     "shared space, the team page, or one folder. "
                     "--section registers adds one register. --review steps "
                     "through settings an update added or changed.")
+    p_setup.add_argument("--guided", action="store_true",
+                         help="Start with a Jira Cloud project link")
+    p_setup.add_argument("--project-url", help="Jira Cloud project URL for guided setup")
     p_setup.add_argument("--path", default=None, help="Config file to edit")
     p_setup.add_argument("--section", default=None,
                          choices=["jira", "model", "workstreams", "confluence",
@@ -911,6 +914,10 @@ def main():
 
     config_path = resolve_config_path(chosen)
     cfg = load_config(config_path)
+    if not cfg["workstreams"] and command not in (
+            "assess", "doctor", "workstreams", "products", "note", "inbox"):
+        sys.exit("This command needs a workstream. Use pm assess for the project "
+                 "or pm workstreams add --help to configure a workstream.")
     # `pm workstreams add/remove` edits this file, and every command mentions it
     # when something is misconfigured, so keep the resolved path to hand.
     cfg["_config_path"] = config_path
