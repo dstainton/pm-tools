@@ -116,3 +116,22 @@ def sample(seed, level):
         yield f, tasks
     finally:
         f.doCleanups()
+
+
+def grade(task, response):
+    """Require all passages, disposition and the planted relationship or gap."""
+    from tests.knowledge_challenges import scores
+    hits, total, facts, disposition = scores(task, response)
+    expected = task.meaning
+    conclusions = " ".join(response["conclusions"]).lower()
+    if expected.endswith(" days"):
+        match = any(f"use [{c['number']}]" in conclusions and expected in c["quote"]
+                    for c in response["citations"])
+    elif expected.endswith(" minutes"):
+        match = "connects" in conclusions
+    elif task.outcome != "answer":
+        match = expected in " ".join(response["gaps"]).lower() and not conclusions
+    else:
+        match = expected in conclusions
+    return dict(sufficient=facts == total, correct=bool(facts == total and disposition and match),
+                expected=task.outcome, actual=response["outcome"])
