@@ -8,25 +8,100 @@ import datetime as dt
 import json
 import os
 import sys
+import tempfile
 
 from core import conventions, model, paths, products as product_core, prompts, writes
 
 
-def _load(cfg):
-    path = paths.inbox_path(cfg)
-    if not os.path.exists(path):
-        return {"next": 1, "notes": []}
+def _invalid_number(value):
+    raise ValueError
+
+
+def _unique_fields(pairs):
+    # json.load otherwise silently keeps only the last copy of a field.
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError
+    return obj
+
+
+def _validate(store):
+    if not isinstance(store, dict) or not isinstance(store.get("notes"), list):
+        raise ValueError
+    following = store.get("next")
+    if type(following) is not int or following < 1:
+        raise ValueError
+    seen = set()
+    for note in store["notes"]:
+        if not isinstance(note, dict) or not isinstance(note.get("text"), str):
+            raise ValueError
+        n = note.get("n")
+        if type(n) is not int or not 0 < n < following or n in seen:
+            raise ValueError
+        seen.add(n)
+        if not isinstance(note.get("at", ""), str):
+            raise ValueError
+        if not isinstance(note.get("dropped", False), bool):
+            raise ValueError
+        for field in ("title", "criteria", "product", "workstream", "created"):
+            if note.get(field) is not None and not isinstance(note[field], str):
+                raise ValueError
+
+
+def _load(cfg, *, after_create=False):
     try:
-        with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
-    except (ValueError, OSError):
-        return {"next": 1, "notes": []}
+        path = paths.inbox_path(cfg)
+        try:
+            fh = open(path, encoding="utf-8")
+        except FileNotFoundError:
+            # A dangling link or an existing entry is not a fresh inbox.
+            try:
+                os.lstat(path)
+            except FileNotFoundError:
+                return {"next": 1, "notes": []}
+            raise
+        with fh:
+            store = json.load(fh, object_pairs_hook=_unique_fields, parse_constant=_invalid_number)
+        _validate(store)
+        return store
+    except OSError:
+        reason = "Cannot read inbox.json. Check the folder, permissions and sync status."
+    except (ValueError, RecursionError):
+        reason = "Invalid inbox.json. Keep a copy and restore a known good backup."
+    if after_create:
+        sys.exit(reason)
+    sys.exit(f"{reason} No notes were changed or sent to Jira.")
 
 
 def _save(cfg, store):
-    path = paths.inbox_path(cfg)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(store, fh, indent=2)
+    temp = None
+    try:
+        path = os.path.realpath(paths.inbox_path(cfg))
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                         dir=os.path.dirname(path), prefix=".inbox-") as fh:
+            temp = fh.name
+            json.dump(store, fh, indent=2, allow_nan=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        # Windows requires the temporary handle to be closed before replacement.
+        os.replace(temp, path)
+        temp = None
+    except (OSError, TypeError, ValueError, RecursionError):
+        sys.exit("Could not save inbox.json. The previous inbox is unchanged. "
+                 "Check free space, folder permissions and file locks.")
+    finally:
+        if temp:
+            _remove_file(temp)
+
+
+def _remove_file(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        print(f"Could not remove {os.path.basename(path)}. Check folder permissions.",
+              file=sys.stderr)
 
 
 def _note(cfg, args):
@@ -114,6 +189,7 @@ def _drop(cfg, args):
         if note.get("n") == n:
             note["dropped"] = True
             _save(cfg, store)
+            _remove_file(_marker(cfg, n))
             print(f"Dropped #{n}.")
             return
     sys.exit(f"No inbox note #{n}.")
@@ -161,11 +237,59 @@ def _create(cfg, args):
     else:
         fields["description"] = writes.adf_doc(f"Captured from inbox #{n}: {note['text']}")
     action = writes.action_create_issue(fields, kind="inbox-create", summary=title)
-    result = writes.apply_action(cfg, args, action)
-    if result and result.get("key"):
+    _file_note(cfg, args, action, store, note)
+
+
+def _marker(cfg, n):
+    return os.path.join(paths.shared_dir(cfg), f"inbox-{n}.pending")
+
+
+def _file_note(cfg, args, action, store, note):
+    n = note["n"]
+    recovery = (f"This filing did not update note #{n}. Do not create it again. Check Jira and "
+                f"the write log. If the issue exists, run pm inbox drop {n} to retire the note.")
+    if note.get("created"):
+        sys.exit(f"Already filed as {note['created']}. {recovery}")
+    if getattr(args, "dry_run", False):
+        writes.apply_action(cfg, args, action)
+        return
+
+    # Reserve this number before sending. No private content goes into the
+    # marker. Keep it on uncertain outcomes, even if the audit disk is full.
+    marker = _marker(cfg, n)
+    try:
+        with open(marker, "x"):
+            pass
+    except FileExistsError:
+        sys.exit(f"An earlier filing is pending. Nothing sent this time. {recovery}")
+    except OSError:
+        sys.exit("Cannot reserve the note for filing. Nothing changed or sent. "
+                 "Check inbox folder permissions and free space.")
+
+    try:
+        result = writes.apply_action(cfg, args, action)
+    except writes.InboxWriteError as err:
+        sys.exit(f"{err} {recovery}")
+    except SystemExit:
+        # Refused before sending (for example, no interactive terminal).
+        _remove_file(marker)
+        raise
+    if result is None:
+        _remove_file(marker)
+        return
+    if not isinstance(result, dict) or not isinstance(result.get("key"), str) or not result["key"].strip():
+        sys.exit(f"Jira returned no issue key. Creation is uncertain. {recovery}")
+    try:
+        # Never overwrite a new capture or edit made while Jira was responding.
+        if _load(cfg, after_create=True) != store:
+            sys.exit("The inbox changed during filing. No local update was applied.")
         note["dropped"] = True
         note["created"] = result["key"]
         _save(cfg, store)
+    except SystemExit as err:
+        sys.exit(f"Jira created {result['key']}. {err} {recovery}")
+    _remove_file(marker)
+    print(f"Created {result['key']}.")
 
 
 def run_note(cfg, args):
