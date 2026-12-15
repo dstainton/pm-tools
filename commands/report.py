@@ -807,6 +807,8 @@ def run(cfg, args):
             cfg, groups, prepared, sections, window, scope_note, who=who,
             team_pages=team, sources=report_profiles.sources_mode(who, args),
             dependencies=dependency_lines)
+    if cfg.get("_register_incomplete") and privacy != "partner":
+        report += "\n\nRegister coverage incomplete. Check access and search limits.\n"
     report = _append_delivery(cfg, report, profile)
     if privacy != "partner":
         report = citations.link_keys(report, _known_issues(prepared))
@@ -839,7 +841,9 @@ def run(cfg, args):
             json_path = out_path + ".json"
         with output.required_file(json_path, state_path) as fh:
             json.dump(payload, fh, default=str, indent=2)
-    if not window.get("explicit"):
+    if cfg.get("_register_incomplete"):
+        print("Register coverage incomplete. Previous report memory unchanged.")
+    elif not window.get("explicit"):
         state.save_state(state_path, new_state)
     calls = int((cfg.get("model") or {}).get("_calls") or 0)
     hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)

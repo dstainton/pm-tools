@@ -2,7 +2,7 @@
 
 **Before you start**
 
-- `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Check the original register for older unresolved items outside that period.
+- `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Results use the newest 200 accessible pages per register. Missing roots or detected limits leave comparison memory unchanged.
 - View stored notes with `pm inbox` without using a model. For drafts on active notes, request `pm inbox --suggest`. Filing with `pm inbox create` still requests a suggestion. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
 Once `pm setup` has run, these are the commands that fill a week.

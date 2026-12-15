@@ -558,12 +558,7 @@ def _check_registers(cfg):
             _warn("registers", f"{name}: {root.get('title')} ({err})", fix="pm doctor")
             continue
         field = reg.get("status_field") or "Status"
-        with_status = 0
-        cql = registers._entry_cql(cfg, reg, root["page_id"])
-        for raw in sources.fetch_confluence_results(cfg, cql, since="1970-01-01", limit=200):
-            storage = ((raw.get("body") or {}).get("storage") or {}).get("value") or ""
-            if registers.properties(storage, [field]).get(field):
-                with_status += 1
+        with_status = sum(bool(row.get("status")) for row in listed)
         _ok("registers",
             f"{name}: {root.get('title')} — {len(listed)} entries, "
             f"{with_status} with {field}")

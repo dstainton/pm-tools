@@ -5,6 +5,7 @@ import re
 from core import pages, queries, sources
 
 
+CATALOG_LIMIT = 200
 TYPES = ("decision", "risk", "adr")
 _STATUS_LABELS = {
     "proposed", "accepted", "rejected", "superseded", "deprecated",
@@ -173,18 +174,17 @@ def _entry_cql(cfg, reg, root_id):
 
 
 def list_entries(cfg, reg, root_id):
-    """Every entry id, title and version, without the body."""
+    """Read status from the same bounded results used for the catalogue."""
     cql = _entry_cql(cfg, reg, root_id)
     rows = []
-    for raw in sources.fetch_confluence_results(cfg, cql, since="1970-01-01", limit=200):
-        version = raw.get("version") or {}
-        rows.append({
-            "page_id": str(raw.get("id")),
-            "title": raw.get("title") or "",
-            "version": version.get("number") or 1,
-            "updated": str(version.get("when") or "")[:10],
-            "labels": pages._labels(raw),
-        })
+    base = (cfg.get("confluence") or {}).get("base_url") or ""
+    wanted = [reg.get("status_field") or "Status"] + list(reg.get("fields") or [])
+    for raw in sources.fetch_confluence_results(cfg, cql, since="1970-01-01", limit=CATALOG_LIMIT):
+        page = pages.normalise(raw, base)
+        page["fields"] = properties(page.get("storage"), wanted)
+        row = {key: page[key] for key in ("page_id", "title", "version", "updated", "labels", "url")}
+        row.update(status=status_of(page, reg), high=_high(page, reg))
+        rows.append(row)
     return rows
 
 
@@ -220,6 +220,21 @@ def status_of(entry, reg):
         if str(label).lower() in _STATUS_LABELS:
             return str(label).title()
     return ""
+
+
+def disposition(kind, status):
+    """Classify only explicit states. Preserve unfamiliar workflow terms for review."""
+    value = (status or "").strip().casefold()
+    if value in {"open", "pending", "proposed", "waiting", "needed", "in progress",
+                 "awaiting decision", "decision needed", "unresolved", "active", "reopened"}:
+        return "outstanding"
+    if value in {"closed", "resolved", "superseded", "cancelled", "canceled"}:
+        return "closed"
+    if kind == "decision" and value in {"accepted", "approved", "rejected", "decided", "deprecated"}:
+        return "closed"
+    if kind == "risk" and value == "mitigated":
+        return "closed"
+    return "unknown"
 
 
 def _high(entry, reg):
@@ -271,8 +286,9 @@ def gather_one(cfg, reg, window, previous):
         else:
             page["change"] = "changed"
         changed.append(page)
+    capped = len(listed) >= CATALOG_LIMIT
     removed = []
-    if snap:
+    if snap and not capped:
         for page_id, stored in snap.items():
             if page_id not in by_id:
                 removed.append({
@@ -285,14 +301,8 @@ def gather_one(cfg, reg, window, previous):
     changed_by_id = {page["page_id"]: page for page in changed}
     for row in listed:
         live = changed_by_id.get(row["page_id"])
-        stored = snap.get(row["page_id"]) or {}
-        catalog.append({
-            "page_id": row["page_id"],
-            "title": row["title"],
-            "version": row["version"],
-            "status": (live or {}).get("status") or stored.get("status") or "",
-            "labels": (live or {}).get("labels") or row.get("labels") or stored.get("labels") or [],
-        })
+        # A missing live status is unknown. Never substitute a previous status.
+        catalog.append({**row, "status": (live or row).get("status") or ""})
     root["edited_in_window"] = bool(since and root.get("updated") and root["updated"] >= since)
     scope = {}
     if reg.get("product"):
@@ -305,6 +315,9 @@ def gather_one(cfg, reg, window, previous):
         "partner_visible": bool(reg.get("partner_visible")),
         "root": root,
         "total": len(listed),
+        "incomplete": capped or any(
+            row["page_id"] not in changed_by_id and (not since or row["updated"] >= since)
+            for row in listed),
         "entries": changed,
         "removed": removed,
         "first_run": not bool(snap),
@@ -355,6 +368,7 @@ def _blank_slice(record, scope):
         "name": record["name"],
         "partner_visible": record.get("partner_visible"),
         "root": record.get("root"),
+        "incomplete": record.get("incomplete", False),
         "total": 0,
         "entries": [],
         "removed": [],
@@ -476,12 +490,16 @@ def gather(cfg, window, previous):
     """Registers in scope for this run, and the page ids the general reader must skip."""
     found = []
     memory_rows = []
+    cfg["_register_incomplete"] = False
     for reg in settings(cfg):
         if not _selected(cfg, reg):
             continue
         record = gather_one(cfg, reg, window or {}, previous or {})
         if record is None:
+            cfg["_register_incomplete"] = True
             continue
+        if record.get("incomplete"):
+            cfg["_register_incomplete"] = True
         pieces = split_record(cfg, record)
         memory_rows.extend(pieces)
         for piece in pieces:

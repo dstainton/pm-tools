@@ -3,7 +3,7 @@
 import datetime as dt
 import re
 
-from core import checklist
+from core import checklist, registers
 from core import products as product_core
 
 
@@ -126,12 +126,7 @@ def claimed_scope_elsewhere(scope, product, ws):
 
 def _decision_needed(entry):
     """An open ask, not every decision that was recorded."""
-    status = str(entry.get("status") or "").strip().lower()
-    if any(word in status for word in ("wait", "open", "proposed", "needed", "pending")):
-        return True
-    if not status and entry.get("change") == "new":
-        return True
-    return False
+    return registers.disposition("decision", entry.get("status")) == "outstanding"
 
 
 def _glance_counts(records, product, ws, epics, today):
@@ -415,6 +410,28 @@ def docs_block(pages, names=True):
     return "\n".join(lines)
 
 
+def current_register_lines(record, level):
+    """Current evidence only, separate from period changes and model material."""
+    kind = record.get("type")
+    if level == "partner" or kind not in ("decision", "risk"):
+        return []
+    lines = []
+    for row in record.get("catalog") or []:
+        if level == "leadership" and kind == "risk" and not row.get("high"):
+            continue
+        status = (row.get("status") or "").strip()
+        state = registers.disposition(kind, status)
+        if state == "closed":
+            continue
+        if state == "outstanding":
+            label = f"Outstanding {kind} ({status})"
+        else:
+            label = f"Unknown {kind} status" + (f" ({status})" if status else "")
+        link = _md_link(row.get("title") or "entry", row.get("url"))
+        lines.append(f"- {label}: {link}")
+    return lines
+
+
 def register_block(record, level="pm", opts=None):
     opts = opts or {}
     from core.audience import names_people
@@ -441,6 +458,13 @@ def register_block(record, level="pm", opts=None):
             who = f" by {root['updated_by']}"
         count += f" · summary page updated {root.get('updated') or ''}{who}"
     lines = [f"**{_md_link(record.get('name') or 'Register', root.get('url'))}** — {count}", ""]
+    if level != "partner" and record.get("incomplete"):
+        lines.extend(["Coverage incomplete. Check the source register for additional entries.", ""])
+    current = current_register_lines(record, level)
+    if current:
+        lines.extend(["**Current status across all dates**", "", *current, ""])
+        if record.get("entries") or record.get("removed"):
+            lines.extend(["**Period changes**", ""])
     show_status = level != "partner"
     show_owner = show_names
     for entry in record.get("entries") or []:
@@ -468,7 +492,7 @@ def register_block(record, level="pm", opts=None):
     for removed in record.get("removed") or []:
         if level == "partner":
             continue
-        lines.append(f"- Removed: {removed.get('title') or removed.get('page_id')}.")
+        lines.append("- Previously listed entry unavailable. Status unknown.")
     return "\n".join(lines)
 
 
@@ -730,6 +754,9 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
             names=names, types=profile.get("registers"))
     elif profile.get("documents"):
         _append_docs(lines, team_pages, profile, names, "## Team pages changed")
+    if not show_products:
+        append_registers(lines, records, profile["privacy"], since, lambda scope: not scope,
+                         names=names, types=profile.get("registers"))
     body_by = {ws["abbrev"]: body for ws, body in sections}
     row_by = {ws["abbrev"]: row for ws, row in rows}
     roles = report_profiles.sections(profile["id"])

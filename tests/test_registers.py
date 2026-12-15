@@ -117,5 +117,43 @@ class RegisterTests(unittest.TestCase):
         self.assertIn("cannot be partner_visible", str(caught.exception))
 
 
+class OutstandingTests(unittest.TestCase):
+    def test_older_open_and_unknown_are_separate_from_changes(self):
+        from commands import changes
+        from core import report_render
+        pages = _pages()
+        pages[2]["storage"] = _storage("Proposed")
+        pages[-1].update(when=pages[2]["when"], created=pages[2]["created"], storage="")
+        with FakeJira([], pages=pages) as jira:
+            cfg = {"confluence": {"base_url": jira.url + "/wiki", "email": "a", "api_token": "t"},
+                   "registers": [{"type": "decision", "name": "Log", "page_id": "5000"},
+                                 {"type": "risk", "name": "Risk", "page_id": "6000"}]}
+            previous = {"_registers": {"risk:6000": {"6001": {"status": "Closed"}}}}
+            found, _ = registers.gather(cfg, {"start": dt.date.today() - dt.timedelta(days=7)}, previous)
+        self.assertEqual(len(found), 2)
+        self.assertFalse(any(r["page_id"] in ("5002", "6001") for record in found
+                             for r in record["entries"]))
+        current = [line for record in found for line in report_render.current_register_lines(record, "pm")]
+        output = changes.render({"current_registers": current})
+        self.assertIn("Outstanding decision (Proposed)", output)
+        self.assertIn("Unknown risk status", output)
+        self.assertIn("DEC-013", output)
+        self.assertNotIn("DEC-014", output)
+        self.assertIn("Nothing changed", output)
+        self.assertIn("DEC-013", report_render.register_block(found[0]))
+        self.assertNotIn("DEC-013", report_render.register_block(found[0], "partner"))
+
+    def test_limit_cannot_establish_removal(self):
+        from unittest.mock import patch
+        from core import report_render
+        with FakeJira([], pages=_pages()) as jira, patch.object(registers, "CATALOG_LIMIT", 1):
+            cfg = {"confluence": {"base_url": jira.url + "/wiki", "email": "a", "api_token": "t"},
+                   "registers": [{"type": "decision", "name": "Log", "page_id": "5000"}]}
+            found, _ = registers.gather(cfg, {}, {"_registers": {"decision:5000": {"old": {}}}})
+        self.assertTrue(cfg["_register_incomplete"])
+        self.assertEqual(found[0]["removed"], [])
+        self.assertIn("Coverage incomplete", report_render.register_block(found[0]))
+
+
 if __name__ == "__main__":
     unittest.main()

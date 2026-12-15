@@ -12,21 +12,15 @@ import datetime as dt
 import sys
 
 from core import comments, metrics, output, page_summaries, pages, paths, progress
-from core import registers, render as markdown, sources, state, terminal, window, workstreams
+from core import registers, report_render, render as markdown, sources, state, terminal, window, workstreams
 
 
-_OPEN_WORDS = ("wait", "open", "proposed", "needed", "pending")
 _RECORD_TYPES = ("decision", "risk", "adr")
 _PAGE_KINDS = ("requirement", "decision", "adr")
 
 
 def _date(value):
     return metrics._when_date(value)
-
-
-def _open_status(status):
-    text = (status or "").strip().lower()
-    return any(word in text for word in _OPEN_WORDS)
 
 
 def _link(label, url):
@@ -112,13 +106,14 @@ def classify_record(entry):
     if not new and not status_changed and not became_high:
         return None
     if kind == "risk":
-        if entry.get("high") and (new or entry.get("was_high") is False):
+        if (entry.get("high") and (new or entry.get("was_high") is False)
+                and registers.disposition(kind, status) == "outstanding"):
             return "waiting"
         if new or status_changed:
             return "record"
         return None
     if kind == "decision":
-        if (new or status_changed) and _open_status(status):
+        if (new or status_changed) and registers.disposition(kind, status) == "outstanding":
             return "waiting"
         if new or status_changed:
             return "record"
@@ -134,7 +129,7 @@ def record_sentence(entry, bucket):
     kind = (entry.get("type") or "record").lower()
     summary = f" {entry['summary']}" if entry.get("summary") else ""
     if entry.get("change") == "removed":
-        return f"Removed {kind}: {title}.{summary}"
+        return f"Previously listed {kind} unavailable. Status unknown."
     status = (entry.get("status") or "").strip()
     was = (entry.get("status_was") or "").strip()
     if bucket == "waiting" and kind == "risk":
@@ -366,6 +361,8 @@ def gather(cfg, window, previous):
     except Exception as exc:
         errors.append(f"Reading registers failed: {exc}")
         found, skip_ids = [], set()
+    if cfg.get("_register_incomplete"):
+        errors.append("Register coverage incomplete. Check access and search limits.")
     progress.note(f"{len(found)} registers")
     waiting, records, page_rows = [], [], []
     seen = set()
@@ -434,6 +431,8 @@ def gather(cfg, window, previous):
         "no_epic": no_epic,
         "no_estimate": no_estimate,
         "unclaimed": unclaimed,
+        "current_registers": [line for record in found
+                              for line in report_render.current_register_lines(record, "pm")],
         "waiting": waiting,
         "records": records,
         "pages": page_rows,
@@ -540,6 +539,9 @@ def render(payload):
     for error in payload.get("errors") or []:
         lines.append(f"Not saved. {error}")
         lines.append("")
+    if payload.get("current_registers"):
+        lines.extend(["## Current register status across all dates", "",
+                      *payload["current_registers"], "", "## Changes in this period", ""])
     nums = counts(payload)
     closing = _count_line(nums)
     if not any(nums.values()):
