@@ -158,6 +158,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
 
     url = _api(cfg, "search/jql")
     issues, token, seen_tokens, pages = [], None, set(), 0
+    membership_keys = set() if cfg.get("_require_complete_keys") and fields == ["key"] else None
     complete, reason = False, ""
     while True:
         body = {"jql": jql, "fields": _field_list(fields),
@@ -183,7 +184,14 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         page = data["issues"]
         issues.extend(page)
         next_token = data.get("nextPageToken")
-        if cfg.get("_require_complete_keys") and fields == ["key"]:
+        if membership_keys is not None:
+            # Reject repeated pages even if the service keeps issuing fresh tokens.
+            for row in page:
+                key = row.get("key") if isinstance(row, dict) else None
+                if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*-[0-9]+", key)
+                        or key.upper() in membership_keys):
+                    raise IncompleteMembership("Invalid or repeated Jira membership records. Retry sync.")
+                membership_keys.add(key.upper())
             last = data.get("isLast")
             if ((next_token is not None and (not isinstance(next_token, str) or not next_token.strip()))
                     or (next_token and last is not False and "isLast" in data)
@@ -715,11 +723,7 @@ def fetch_jira_keys(cfg, jql):
         result = search_issues(cfg, jql, fields=["key"], max_items=0, with_metadata=True)
         if not result["complete"]:
             raise IncompleteMembership("Incomplete Jira membership. Check access and retry sync.")
-        keys = [row.get("key") if isinstance(row, dict) else None for row in result["issues"]]
-        if (any(not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*-[0-9]+", key)
-                for key in keys) or len(set(keys)) != len(keys)):
-            raise IncompleteMembership("Invalid or repeated Jira membership records. Retry sync.")
-        return keys
+        return [row["key"] for row in result["issues"]]
     return [iss["key"] for iss in
             search_issues(cfg, jql, fields=["key"], max_items=0)
             if iss.get("key")]

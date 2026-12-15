@@ -147,7 +147,10 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(self.hits(product="P"))
         self.keys.side_effect = ORIGINAL_KEYS
         first = dict(issues=[{"key": "APP-1"}], nextPageToken="next")
-        for pages in ([first, first], [first, dict(issues=[], nextPageToken="another")],
+        end = dict(issues=[], isLast=True)
+        for pages in ([first, dict(first, nextPageToken="different")],
+                      [first, dict(issues=[{"key": "APP-2"}], nextPageToken="next")],
+                      [end, end, first, dict(issues=[], isLast=False)], [first, dict(issues=[], nextPageToken="another")],
                       [first, dict(issues=[{"key": "APP-1"}], isLast=True)],
                       [dict(issues=[{}], isLast=True)], [dict(issues=[], isLast=False)],
                       [dict(issues=[])], [dict(issues=[], nextPageToken=42)],
@@ -158,6 +161,17 @@ class EvidenceTests(unittest.TestCase):
                 result = k.retrieve(self.db, self.cfg, "Orchid", workstream="W")
                 self.assertIn("membership", result["coverage"]["jira"]["reason"])
                 self.assertFalse(result["results"])
+
+    def test_complete_membership_uses_every_page(self):
+        self.keys.side_effect = ORIGINAL_KEYS
+        empty = Response(dict(issues=[], isLast=True))
+        with patch("core.sources.send", side_effect=[
+                Response({"issues": self.issues}), empty, empty,
+                Response(dict(issues=[{"key": "APP-2"}], nextPageToken="next", isLast=False)),
+                Response(dict(issues=[{"key": "APP-1"}], isLast=True)),
+                Response(dict(comments=[], total=0)), Response(dict(values=[], isLast=True))]):
+            self.assertEqual(self.sync()["status"], "complete")
+        self.assertTrue(self.hits(workstream="W", product="P"))
 
     def test_membership_parent_cap_is_visible(self):
         self.cfg["membership"] = dict(inherit_from_parent=True, max_parent_keys=1)
