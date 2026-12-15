@@ -2,12 +2,12 @@
 import re
 from datetime import date
 
-from core import knowledge, knowledge_sources
+from core import knowledge, knowledge_sources, reasoning
 
 
 # These words describe the question. They remain available when assessing gaps.
 _FILLER = set("""a an and are as at about applies approved be by can changed decided did do does for
-from has have how in is it its latest of on or our should still that the this to was were what
+from has have how i in is it must its latest of on or our should still that the this to was were what
 when which who why will with would""".split())
 _WORD = re.compile(r"[^\W_]+(?:-\d+)?", re.UNICODE)
 _DECIDED = {"approved", "accepted"}
@@ -21,32 +21,36 @@ def _props(row):
     return row["metadata"].get("properties", {})
 
 
-def _select(db, cfg, terms, names, scope, limit):
-    """Rank common matches, then follow one hop of explicit record relationships."""
+def _select(db, cfg, terms, names, scope, limit, *, alternatives=False):
+    """Find the subject, then follow bounded, scoped evidence links."""
     matches = {}
-    capped = False
     for term in terms:
         result = knowledge.retrieve(db, cfg, term, limit=25, **scope)
-        capped |= result["more"]
         if result["results"]:
-            matches[term] = result["results"]
+            matches[term] = result
     if not matches:
-        return [], capped
-
-    # Keep documents sharing a specific subject. Generic words such as 'policy'
-    # alone can otherwise bring unrelated decisions into the answer.
+        return [], False
     keys = [t for t in terms if re.fullmatch(r"[a-z][a-z0-9]*-\d+", t)]
-    if keys and not all(t in matches for t in keys):
-        return [], capped
-    if names and not all(t in matches for t in names):
-        return [], capped
-    anchors = keys or [t for t in names if t in matches] or [min(matches, key=lambda t: len(matches[t]))]
-    rows = {r["reference"]: r for t in anchors for r in matches[t]}
-    weight = {ref: 0 for ref in rows}
-    for group in matches.values():
-        for r in group:
+    if any(t not in matches for t in keys + names):
+        return [], False
+    if not (keys or names or alternatives) and len(terms) >= 3 and len(matches) == 1:
+        # A single generic word cannot establish a multi-term subject.
+        return [], False
+    anchors = keys or names or [min(matches, key=lambda t: len(matches[t]["results"]))]
+    if alternatives:
+        anchors = list(matches)
+    rows = {r["reference"]: r for t in anchors for r in matches[t]["results"]}
+    capped = any(matches[t]["more"] for t in anchors)
+    weight = dict.fromkeys(rows, 0)
+    for result in matches.values():
+        for r in result["results"]:
             if r["reference"] in rows:
-                weight[r["reference"]] += 1
+                weight[r["reference"]] += 1 / len(result["results"])
+    # Common names attract unrelated subjects. Prefer records matching a rarer
+    # qualifier, then follow their relationships even without lexical overlap.
+    if len(rows) > 5 and len(matches) > 1:
+        best = max(weight.values())
+        rows = {k: v for k, v in rows.items() if weight[k] >= best / 2}
 
     def rank(r):
         props = _props(r)
@@ -55,35 +59,69 @@ def _select(db, cfg, terms, names, scope, limit):
                 bool(props.get("Status")), weight.get(r["reference"], 0),
                 r["kind"] == "event", r["kind"] == "issue")
 
-    initial = sorted(rows.values(), key=rank, reverse=True)
-    for row in initial[:5]:
+    if len(rows) > 5:
+        formal = {k: v for k, v in rows.items() if _props(v).get("Status")}
+        if formal:
+            rows = {k: v for k, v in rows.items() if k in formal or v["kind"] != "page"}
+    queue = sorted(rows.values(), key=rank, reverse=True)
+    visited = set()
+    budget = 24
+
+    def read(query=None, **options):
+        nonlocal budget, capped
+        if query is not None and not 1 <= len(re.findall(r"[^\W_]+", query)) <= 24:
+            capped = True
+            return []
+        if budget <= 0:
+            capped = True
+            return []
+        budget -= 1
+        found = knowledge.retrieve(db, cfg, query, limit=25, **dict(scope, **options))
+        capped |= found["more"]
+        return found["results"]
+
+    def include(row):
+        ref = row["reference"]
+        if ref not in rows:
+            rows[ref] = row
+            queue.append(row)
+
+    while queue and len(visited) < 12:
+        row = queue.pop(0)
+        visited.add(row["reference"])
         meta = row["metadata"]
         if row["kind"] == "issue":
-            result = knowledge.retrieve(db, cfg, meta["issue_key"], limit=15, **scope)
-            capped |= result["more"]
-            for other in result["results"]:
+            for other in read(meta["issue_key"]):
                 if other["metadata"].get("parent") == meta["issue_key"]:
-                    rows[other["reference"]] = other
+                    include(other)
+        if row["kind"] not in ("page", "issue", "blogpost"):
+            continue
+        detail = read(reference=row["reference"])
+        if not detail:
+            return [], True
+        text = detail[0]["passage"][:32000]
+        capped |= len(detail[0]["passage"]) > len(text)
+        if scope.get("source") != "confluence":
+            for key in reasoning.dependencies(row, text):
+                for other in read(key, source="jira"):
+                    if other["metadata"].get("issue_key") == key:
+                        include(other)
         if row["kind"] != "page":
             continue
-        wiki = dict(scope, source="confluence")
-        props = _props(row)
+        for _, target in reasoning.aliases(text, terms):
+            for other in read(target):
+                include(other)
         for field in ("Supersedes", "Superseded by"):
-            target = str(props.get(field, "")).strip()
+            target = str(_props(row).get(field, "")).strip()
             if target.isdigit():
-                for other in knowledge.retrieve(db, cfg, page_id=target, **wiki)["results"]:
-                    rows[other["reference"]] = other
-        # Pages can link to an earlier decision without repeating its name.
+                for other in read(source="confluence", page_id=target):
+                    include(other)
         pid = row["source_key"]
         if pid.isdigit():
-            result = knowledge.retrieve(db, cfg, pid, limit=25, **wiki)
-            capped |= result["more"]
-            for other in result["results"]:
+            for other in read(pid, source="confluence"):
                 if _props(other).get("Supersedes") == pid:
-                    rows[other["reference"]] = other
-
-    ranked = sorted(rows.values(), key=rank, reverse=True)
-    return ranked[:limit], capped or len(ranked) > limit or len(initial) > 5
+                    include(other)
+    return sorted(rows.values(), key=rank, reverse=True)[:limit], capped or bool(queue) or len(rows) > limit
 
 
 def _citation(row, terms, number):
@@ -150,6 +188,7 @@ def _decisions(rows, citations, day):
     approved = {key for key, (_, c) in pages.items() if (c["status"] or "").casefold() in _DECIDED}
     gaps = []
     conclusions = []
+    edges = set()
     for key, (row, c) in pages.items():
         props = c["properties"]
         target = props.get("Supersedes")
@@ -169,17 +208,33 @@ def _decisions(rows, citations, day):
                 or previous["metadata"]["space"] != current["metadata"]["space"]):
             gaps.append("Confirm the replacement scope, authority and effective date.")
             continue
-        previous_day = _day(old_props.get("Effective date") or old_props.get("Effective"))
-        if (approved != {old, new} or (previous_day and previous_day >= effective)
-                or new_props.get("Supersedes", old) != old or old_props.get("Superseded by", new) != new
-                or old_props.get("Supersedes") == new):
+        edges.add((old, new, effective))
+    if edges and not gaps:
+        starts = approved - {new for old, new, when in edges}
+        path = []
+        current = next(iter(starts)) if len(starts) == 1 else None
+        while current and current not in path:
+            path.append(current)
+            successors = [new for old, new, when in edges if old == current]
+            current = successors[0] if len(successors) == 1 else None
+        dates = [_day(pages[key][1]["properties"].get("Effective date")
+                      or pages[key][1]["properties"].get("Effective")) for key in path]
+        if (set(path) != approved or len(edges) != len(path)-1 or
+                any(a and a >= b for a, b in zip(dates, dates[1:]))):
             gaps.append("Unresolved conflict in decision history. Confirm precedence.")
-            continue
-        if previous_day and day < previous_day:
-            gaps.append("Neither decision had taken effect on the requested date.")
-            continue
-        label = "takes effect" if effective > day else "took effect"
-        conclusions.append(f"Replacement [{after['number']}] for [{before['number']}] {label} on {effective}.")
+        elif dates[0] and day < dates[0]:
+            gaps.append("No decision in this chain had taken effect on the requested date.")
+        else:
+            active = path[0]
+            for old, new, when in sorted(edges, key=lambda edge: edge[2]):
+                if when <= day:
+                    active = new
+                label = "takes effect" if when > day else "took effect"
+                conclusions.append(f"Replacement [{pages[new][1]['number']}] for "
+                                   f"[{pages[old][1]['number']}] {label} on {when}.")
+            chosen = pages[active][1]
+            if dates[0] or active != path[0]:
+                conclusions.append(f"Use [{chosen['number']}] for {day} within this decision chain.")
     if len(approved) == 1 and not gaps:
         decided = pages[next(iter(approved))][1]
         proposed = [c for _, c in pages.values() if (c["status"] or "").casefold() == "proposed"]
@@ -202,12 +257,12 @@ def _gaps(question, citations):
     ):
         if q & words and not re.search(support, text):
             yield f"The selected passages do not establish the {missing}."
-    if "when" in q and "due" not in q and not any(c["event_at"] or c["properties"].get("Effective")
+    if "when" in q and "due" not in q and "should" not in q and not any(c["event_at"] or c["properties"].get("Effective")
                                                      for c in citations):
         yield "The relevant date is unclear."
 
 
-def ask(db, cfg, question, *, as_of=None, context=None, limit=5, note=lambda message: None, **scope):
+def ask(db, cfg, question, *, as_of=None, context=None, assist=False, limit=5, note=lambda message: None, **scope):
     """No implicit sync, inference, cache or saved conversation."""
     if not question.strip() or len(question) > 512 or len(context or "") > 512 or not 1 <= limit <= 50:
         raise ValueError("Use a question and optional context of up to 512 characters each and a limit of 1 to 50.")
@@ -242,6 +297,19 @@ def ask(db, cfg, question, *, as_of=None, context=None, limit=5, note=lambda mes
     note("Selecting scoped evidence and checking related records")
     names = [w.casefold() for w in _WORD.findall(subject) if w[0].isupper() and w.casefold() in terms]
     selected, capped = _select(db, cfg, terms, names, scope, limit)
+    suggested = False
+    if (assist and not selected and not capped and not names and not context
+            and not any(re.search(r"\d", term) for term in terms)
+            and coverage and all(state["status"] == "complete" for state in coverage.values())):
+        from core.question_terms import suggest
+        note("Trying alternate terms with the configured local model")
+        alternatives = suggest(cfg, question)
+        if alternatives:
+            terms = alternatives
+            selected, capped = _select(db, cfg, terms, [], scope, limit, alternatives=True)
+            suggested = bool(selected)
+        if not suggested:
+            result["gaps"].append("Local assistance unavailable or no usable alternative matches.")
     note(f"Checking {len(selected)} exact references")
     rows = []
     for row in selected:
@@ -262,6 +330,12 @@ def ask(db, cfg, question, *, as_of=None, context=None, limit=5, note=lambda mes
         return result
     cites = [_citation(row, terms, i) for i, row in enumerate(rows, 1)]
     result["citations"] = cites
+    if suggested:
+        gaps.append("Possible leads from alternate terms. Their relevance is unconfirmed.")
+        result["next_action"] = "Check the cited wording and ask again with a confirmed term."
+        if capped:
+            gaps.append("Selection limit reached.")
+        return result
     if not any(any(term in (c["quote"] + " " + c["title"]).casefold() for term in terms)
                for c in cites):
         gaps.append("Only indirect matches. A label or related record cannot establish identity.")
@@ -272,8 +346,17 @@ def ask(db, cfg, question, *, as_of=None, context=None, limit=5, note=lambda mes
     if capped or any(c["truncated"] for c in cites):
         gaps.append("Selection or passage limit reached. Narrow the subject or inspect more evidence.")
     conclusions, issues = _decisions(rows, cites, day)
-    if not gaps and not issues:
-        result["conclusions"] = conclusions
+    findings, limits, clarify = reasoning.assess(question, terms, rows, cites)
+    if any(c["properties"].get("Supersedes") or c["properties"].get("Superseded by")
+           for c in cites):
+        # Do not combine measures or infer gates across historical policies.
+        findings = []
+    if any((_day(c["properties"].get("Effective") or c["properties"].get("Effective date"))
+            or day) > day for c in cites) and not conclusions:
+        issues.append("A future effective date cannot establish current applicability.")
+    if not gaps and not issues and not clarify:
+        result["conclusions"] = conclusions + findings
+    gaps.extend(limits)
     gaps.extend(issues)
     if any(c["kind"] == "comment" for c in cites) and result["conclusions"]:
         result["conclusions"].append("Comments are context. Confirm any disagreement with the decision owner.")
@@ -290,7 +373,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, limit=5, note=lambda mes
     if ("decided" in question.casefold() or "approved" in question.casefold()) and not any(
             c["properties"].get("Status") for c in cites):
         gaps.append("Decision status is unknown. Confirm with the decision owner.")
-    if not any("conflict" in g for g in issues):
+    if not clarify and not any("conflict" in g for g in issues):
         result["outcome"] = "partial" if gaps else "answer"
     if "changed" in question.casefold() and not any(
             c["event_at"] or c["properties"].get("Supersedes") for c in cites):

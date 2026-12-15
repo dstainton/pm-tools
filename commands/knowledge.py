@@ -24,6 +24,8 @@ def _scope(rows, value):
 
 def _run(db, cfg, args):
     action = args.action
+    if action != "ask" and getattr(args, "assist", False):
+        raise ValueError("Use --assist only with ask.")
     if action != "ask" and (args.as_of is not None or args.context is not None):
         raise ValueError("Use --as-of and --context only with ask.")
     if action not in ("search", "show", "ask") and args.value is not None:
@@ -59,6 +61,7 @@ def _run(db, cfg, args):
                  workstream=_scope(cfg.get("workstreams"), args.workstream))
     if action == "ask":
         return answers.ask(db, cfg, args.value, **scope, as_of=args.as_of, context=args.context,
+                           assist=getattr(args, "assist", False),
                            limit=args.limit, note=progress.note)
     lookup = action == "show"
     data = knowledge.retrieve(db, cfg, None if lookup else args.value,

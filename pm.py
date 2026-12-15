@@ -729,6 +729,8 @@ def build_parser():
     p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "ask", "purge"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
     p_knowledge.add_argument("--as-of", help="Compare decision effective dates on YYYY-MM-DD (ask)")
+    p_knowledge.add_argument("--assist", action="store_true",
+                             help="Try question-only loopback model terms after a miss (ask)")
     p_knowledge.add_argument("--context", help="One-time clarification or correction (ask)")
     p_knowledge.add_argument("--config", help="Settings file")
     p_knowledge.add_argument("--source", choices=("jira", "confluence"))
