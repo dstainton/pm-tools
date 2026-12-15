@@ -155,6 +155,19 @@ class OutstandingTests(unittest.TestCase):
         self.assertFalse(found[0]["entries"])
         self.assertIn("RISK-007", report_render.register_block(found[0], "leadership"))
 
+    def test_current_leadership_item_keeps_change_once_without_altering_pm_output(self):
+        from core import report_render
+        item = dict(page_id="42", title="Capacity", high=True, status="Open")
+        record = dict(type="risk", catalog=[item], entries=[
+            dict(item, change="changed", status_was="Pending", fields={"Owner": "Private"})])
+        text = report_render.register_block(record, "leadership")
+        self.assertEqual(text.count("Capacity"), 1)
+        self.assertIn("Outstanding risk (Open)", text)
+        self.assertIn("changed this period, previously Pending", text)
+        self.assertNotIn("Private", text)
+        self.assertNotIn("Period changes", text)
+        self.assertIn("Period changes", report_render.register_block(record, "pm"))
+
     def test_leadership_covers_each_visible_scope_once(self):
         from core import report_render
         a, b = {"abbrev": "A"}, {"abbrev": "B"}

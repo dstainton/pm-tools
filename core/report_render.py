@@ -410,8 +410,8 @@ def docs_block(pages, names=True):
     return "\n".join(lines)
 
 
-def current_register_lines(record, level):
-    """Current evidence only, separate from period changes and model material."""
+def current_register_lines(record, level, period=None):
+    """Fold matching leadership changes into current rows, leaving other changes for later."""
     kind = record.get("type")
     if level == "partner" or kind not in ("decision", "risk"):
         return []
@@ -428,7 +428,17 @@ def current_register_lines(record, level):
         else:
             label = f"Unknown {kind} status" + (f" ({status})" if status else "")
         link = _md_link(row.get("title") or "entry", row.get("url"))
-        lines.append(f"- {label}: {link}")
+        detail = ""
+        if period and row.get("page_id") in period:
+            entry = period.pop(row["page_id"])
+            detail = f" ({entry.get('change') or 'changed'} this period"
+            previous = entry.get("status_was")
+            if previous and previous != status:
+                detail += f", previously {previous}"
+            detail += ")"
+            if entry.get("summary"):
+                detail += " " + entry["summary"]
+        lines.append(f"- {label}: {link}{detail}")
     return lines
 
 
@@ -460,17 +470,22 @@ def register_block(record, level="pm", opts=None):
     lines = [f"**{_md_link(record.get('name') or 'Register', root.get('url'))}** — {count}", ""]
     if level != "partner" and record.get("incomplete"):
         lines.extend(["Coverage incomplete. Check the source register for additional entries.", ""])
-    current = current_register_lines(record, level)
+    entries = record.get("entries") or []
+    if level == "leadership":
+        if record.get("type") == "risk":
+            entries = [e for e in entries if e.get("high") or e.get("change") == "new"]
+        period = {e["page_id"]: e for e in entries if e.get("page_id")}
+        current = current_register_lines(record, level, period)
+        entries = [e for e in entries if not e.get("page_id") or e["page_id"] in period]
+    else:
+        current = current_register_lines(record, level)
     if current:
         lines.extend(["**Current status across all dates**", "", *current, ""])
-        if record.get("entries") or record.get("removed"):
+        if entries or record.get("removed"):
             lines.extend(["**Period changes**", ""])
     show_status = level != "partner"
     show_owner = show_names
-    for entry in record.get("entries") or []:
-        if level == "leadership" and record.get("type") == "risk":
-            if not (entry.get("high") or entry.get("change") == "new"):
-                continue
+    for entry in entries:
         if level == "partner" and not record.get("partner_visible"):
             continue
         change = (entry.get("change") or "changed").title()
