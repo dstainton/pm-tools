@@ -170,7 +170,7 @@ def _check_custom_fields(cfg, fields):
     problems = 0
     first = True
     pairs = [
-        ("story points", jira.get("story_points_field"), True),
+        ("story points", jira.get("story_points_field"), bool(jira.get("story_points_field"))),
         ("start date", jira.get("start_date_field"), False),
         ("acceptance criteria", jira.get("acceptance_criteria_field"), False),
         ("epic / parent", jira.get("epic_link_field") or "parent", False),
@@ -419,18 +419,63 @@ def _shell_arg(value):
     return text
 
 
+def _check_optional_sources(cfg):
+    from core import confluence_tree
+    block = cfg.get("confluence") or {}
+    scoped = any(row.get(key) for kind in ("products", "workstreams")
+                 for row in cfg.get(kind) or []
+                 for key in ("confluence_space", "confluence_page", "confluence_page_id", "confluence_cql"))
+    configured = cfg.get("registers") or scoped or confluence_tree.has_team_page(cfg) or block.get("space")
+    if not configured and not any(block.get(key) for key in ("base_url", "email", "api_token")):
+        return 0
+    if not all(block.get(key) for key in ("base_url", "email", "api_token")):
+        return _fail("confluence", "Missing Confluence site, email or token for configured sources",
+                     fix="pm setup --section confluence")
+    if not configured:
+        try:
+            sources.fetch_confluence_spaces(block)
+        except Exception:
+            return _fail("confluence", "Cannot verify Confluence access", fix="pm setup --section confluence")
+        return _ok("confluence", "Login verified. No documentation or registers selected")
+    if block.get("space") and not confluence_tree.has_team_page(cfg):
+        try:
+            if not sources.find_confluence_space(cfg, block["space"]):
+                return _fail("confluence", "Configured space not found", fix="pm setup --section confluence")
+        except Exception:
+            return _fail("confluence", "Cannot check configured space", fix="pm setup --section confluence")
+    try:
+        problems = _check_confluence(cfg)
+    except Exception:
+        problems = _fail("confluence", "Cannot locate configured documentation. Check access and settings",
+                         fix="pm setup --section confluence")
+    if cfg.get("registers"):
+        problems += _check_registers(cfg)
+    return problems
+
+
+def _page_accessible(cfg, page_id, space):
+    try:
+        page = sources.fetch_confluence_page(cfg, page_id)
+        return (bool(page) and str(page.get("id")) == str(page_id)
+                and (page.get("space") or {}).get("key") == space)
+    except Exception:
+        return False
+
+
 def _check_confluence(cfg):
     import datetime as dt
     from core import confluence_tree, filters, pages
     team = _check_team_page(cfg)
+    problems = int(confluence_tree.has_team_page(cfg) and not team)
     for ws in cfg.get("workstreams") or []:
         abbrev = ws.get("abbrev") or "?"
         folder = f"pm setup --section confluence --workstream {_shell_arg(abbrev)}"
         located = confluence_tree.locate_workstream(cfg, ws)
         space = located.get("space") or ""
-        if located.get("missing"):
+        page_id = ws.get("confluence_page_id")
+        if located.get("missing") or (page_id and not _page_accessible(cfg, page_id, space)):
             named = ws.get("confluence_page") or ws.get("confluence_page_id")
-            _warn("confluence", f"{abbrev} page {named} was not found", fix=folder)
+            problems += _fail("confluence", f"{abbrev} page {named} was not found or inaccessible", fix=folder)
             continue
         if not space and not ws.get("confluence_cql"):
             product = confluence_tree.product_of(cfg, ws)
@@ -464,19 +509,21 @@ def _check_confluence(cfg):
                     accepted.append(content_type)
                 except Exception as err:  # noqa: BLE001
                     if "400" in str(err):
-                        _warn("confluence",
-                              f"{abbrev} type {content_type} was rejected",
-                              fix="pm setup --section confluence "
-                                  f"--drop-content-type {_shell_arg(content_type)}")
+                        problems += _fail(
+                            "confluence", f"{abbrev} type {content_type} was rejected",
+                            fix="pm setup --section confluence "
+                                f"--drop-content-type {_shell_arg(content_type)}")
                     else:
-                        _warn("confluence", f"{abbrev} type {content_type}: {err}",
-                              fix="pm doctor")
+                        problems += _fail("confluence", f"{abbrev} cannot read {content_type}", fix="pm doctor")
+                        break
+            if len(accepted) != len(types):
+                continue
             cql = filters.build_cql(ws, cfg, scope="space", types=accepted or types)
             found = sources.fetch_confluence_results(cfg, cql, since=since, limit=5) if cql else []
             _ok("confluence",
                 f"{abbrev} {_where(located, space)}: {len(found)} page(s) in 7 days")
-        except Exception as err:  # noqa: BLE001
-            _warn("confluence", f"{abbrev} {err}", fix="pm doctor")
+        except Exception:
+            problems += _fail("confluence", f"{abbrev} search failed", fix="pm doctor")
     for product in cfg.get("products") or []:
         if not isinstance(product, dict):
             continue
@@ -486,8 +533,10 @@ def _check_confluence(cfg):
             continue
         located = confluence_tree.locate_product(cfg, product)
         folder = f"pm setup --section confluence --product {_shell_arg(label)}"
-        if named and (located.get("missing") or not located.get("ancestor_id")):
-            _warn("confluence", f"product {label} page {named} was not found", fix=folder)
+        page_id = product.get("confluence_page_id")
+        if named and (located.get("missing") or not located.get("ancestor_id") or
+                      (page_id and not _page_accessible(cfg, page_id, located["space"]))):
+            problems += _fail("confluence", f"product {label} page {named} was not found or inaccessible", fix=folder)
             continue
         if not located.get("ancestor_id"):
             if confluence_tree.can_match(product):
@@ -497,6 +546,7 @@ def _check_confluence(cfg):
             continue
         _ok("confluence",
             f"product {label} {_where(located, located.get('space') or '')}")
+    return problems
 
 
 def _where(located, space):
@@ -517,18 +567,22 @@ def _check_team_page(cfg):
     raw = str((cfg.get("confluence") or {}).get("space") or "")
     space = confluence_tree.team_space(cfg)
     if not space:
-        _warn("confluence", f'space "{raw}" was not found. Use the space key',
+        _fail("confluence", f'space "{raw}" was not found. Use the space key',
               fix="pm setup --section confluence")
         return False
     if raw != space:
         _ok("confluence", f'space "{raw}" is {space}')
     root = confluence_tree.team_root_id(cfg)
     label = confluence_tree.team_page_title(cfg) or confluence_tree.team_page_setting_id(cfg)
-    if not root:
-        _warn("confluence", f'team page "{label}" was not found in {space}',
+    if not root or (confluence_tree.team_page_setting_id(cfg) and not _page_accessible(cfg, root, space)):
+        _fail("confluence", f'team page "{label}" was not found or inaccessible in {space}',
               fix="pm setup --section confluence")
         return False
-    below = confluence_tree.children(cfg, space, root)
+    try:
+        below = sources.list_confluence_children(cfg, space, root)
+    except Exception:
+        _fail("confluence", "Cannot list children of the team page", fix="pm setup --section confluence")
+        return False
     _ok("confluence",
         f'team page "{label}": {len(below)} page(s) and folder(s) directly under it')
     return True
@@ -541,32 +595,31 @@ def _check_registers(cfg):
         _warn("registers",
               "none configured. Optional — leave them off if you do not keep one",
               fix="pm setup --section registers")
-        return
+        return 0
+    problems = 0
     for reg in registers.settings(cfg):
-        root = registers.resolve_root(cfg, reg)
         name = reg.get("name") or reg.get("type")
         command = ("pm setup --section registers --register-name "
                    + _shell_arg(name))
-        if root is None:
-            _warn("registers",
-                  f"{name}: summary page not found. Set page_id, or title with under",
-                  fix=command)
-            continue
         try:
+            root = registers.resolve_root(cfg, reg)
+            if not root:
+                problems += _fail("registers", f"{name}: summary page missing or in the wrong space",
+                                  fix=command)
+                continue
             listed = registers.list_entries(cfg, reg, root["page_id"])
-        except Exception as err:  # noqa: BLE001
-            _warn("registers", f"{name}: {root.get('title')} ({err})", fix="pm doctor")
+        except Exception:
+            problems += _fail("registers", f"{name}: cannot read summary or entries", fix=command)
+            continue
+        if not listed:
+            _warn("registers", f"{name}: no visible entries. Check the parent and permissions", fix=command)
             continue
         field = reg.get("status_field") or "Status"
-        with_status = 0
-        cql = registers._entry_cql(cfg, reg, root["page_id"])
-        for raw in sources.fetch_confluence_results(cfg, cql, since="1970-01-01", limit=200):
-            storage = ((raw.get("body") or {}).get("storage") or {}).get("value") or ""
-            if registers.properties(storage, [field]).get(field):
-                with_status += 1
+        with_status = sum(bool(row.get("status")) for row in listed)
         _ok("registers",
             f"{name}: {root.get('title')} — {len(listed)} entries, "
             f"{with_status} with {field}")
+    return problems
 
 
 def run(cfg, args):
@@ -602,6 +655,16 @@ def run(cfg, args):
         sys.exit(1)
 
     problems += _check_projects(cfg)
+    if not cfg.get("workstreams") and not getattr(args, "discover_fields", False):
+        optional = _check_optional_sources(cfg)
+        _print_fixes()
+        if problems:
+            sys.exit(1)
+        if optional:
+            print("Jira project access verified. Optional source checks failed. You can still run pm assess.")
+            sys.exit(1)
+        print("Project access verified. Run pm assess. No workstream or model required.")
+        return
 
     try:
         fields = sources.fetch_fields(cfg["jira"])
@@ -616,8 +679,7 @@ def run(cfg, args):
     problems += _check_statuses(cfg)
     problems += _check_model(cfg)
     problems += _check_cache(cfg)
-    _check_confluence(cfg)
-    _check_registers(cfg)
+    problems += _check_optional_sources(cfg)
 
     if getattr(args, "discover_fields", False):
         if fields:

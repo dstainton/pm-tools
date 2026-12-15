@@ -8,6 +8,9 @@ matching survives re-ordering between runs.
 import json
 import os
 import re
+import sys
+import tempfile
+from contextlib import suppress
 
 _KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 
@@ -23,12 +26,42 @@ def load_state(path):
     return {}
 
 
+def load_checkpoint(path):
+    """Never replace unreadable comparison memory with a first run."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            return data
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        pass
+    sys.exit(f"Cannot read checkpoint {path}. Check access or restore a valid copy.")
+
+
 def save_state(path, state):
-    """Write this week's snapshot for next week to compare against."""
+    """Replace the previous snapshot only after closing the complete file."""
     if not path:
         return
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(state, fh, indent=2)
+    temp = None
+    try:
+        path = os.path.realpath(path)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
+                                         dir=os.path.dirname(path), prefix=".state-") as fh:
+            temp = fh.name
+            json.dump(state, fh, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(temp, path)
+        temp = None
+    except (OSError, TypeError, ValueError, RecursionError):
+        sys.exit(f"Could not save checkpoint {path}. Previous memory unchanged. "
+                 "Check free space and permissions before retrying.")
+    finally:
+        if temp:
+            with suppress(OSError):
+                os.unlink(temp)
 
 
 def snapshot_items(items):

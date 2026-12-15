@@ -1,6 +1,6 @@
 # Start here
 
-Start with [installation and configuration](../INSTALL.md). The current version requires a workstream. See [everyday limits](EVERYDAY.md) before using notes or reports.
+Start with [installation and configuration](../INSTALL.md). Start with `pm setup --guided` and `pm assess` for Jira alone. The daily workflow below needs a workstream. See [everyday limits](EVERYDAY.md) before using notes or reports.
 
 | | Command | What you get |
 |---|---|---|
@@ -14,4 +14,4 @@ Then one step further, when you need it: `pm brief --for "Monthly portfolio revi
 
 `pm today --all` is the same list with mentions and new bugs included. `pm triage` is that list.
 
-Setup can look for local model servers. The model drafts for `pm report`, `pm brief`, `pm release-notes`, `pm refine`, `pm inbox`, and `pm ready --deep`. Check that your model endpoint is approved before sending content. `pm setup --section model` looks for a local server, recommends a model that fits this machine, and can install Ollama or Lemonade when you type `yes`. `model.api_key` is optional. `pm setup --section confluence` records the shared Confluence space and your team page, and shows the product and workstream folders it found under it. `pm doctor` shows how each folder was found.
+Setup can look for local model servers. The model drafts for `pm report`, `pm brief`, `pm release-notes`, `pm refine`, `pm inbox --suggest`, `pm inbox create`, and `pm ready --deep`. Check that your model endpoint is approved before sending content. `pm setup --section model` looks for a local server, recommends a model that fits this machine, and can install Ollama or Lemonade when you type `yes`. `model.api_key` is optional. `pm setup --section confluence` records the shared Confluence space and your team page, and shows the product and workstream folders it found under it. `pm doctor` shows how each folder was found.

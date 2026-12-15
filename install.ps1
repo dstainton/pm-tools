@@ -153,6 +153,6 @@ else {
 
 Write-Host ""
 Write-Host "Next:"
-Write-Host "  1. Open $config and fill in the Jira URL, email, API token, and project."
+Write-Host "  1. For a new Jira Cloud project, run pm setup --guided with your project link handy."
 Write-Host "  2. Run: pm doctor"
-Write-Host "  3. Run: pm today"
+Write-Host "  3. Run: pm assess"

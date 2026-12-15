@@ -511,6 +511,8 @@ def _register_lines(entry, indent="  "):
 
     lines = [f"{indent}- type: {entry['type']}",
              f"{indent}  name: {quoted(entry['name'])}"]
+    if entry.get("space"):
+        lines.append(f"{indent}  space: {quoted(entry['space'])}")
     if entry.get("page_id"):
         lines.append(f"{indent}  page_id: {quoted(entry['page_id'])}")
     if entry.get("title"):
@@ -804,6 +806,12 @@ def _discover_models(text, args, interactive):
 
 
 def run(args):
+    if getattr(args, "guided", False) or getattr(args, "project_url", None) is not None:
+        from commands import guided
+        from core import progress
+        with progress.running():
+            guided.run(args, _dest(args))
+        return
     section = getattr(args, "section", None)
     interactive = _tty() and not getattr(args, "yes", False)
     if getattr(args, "all", False) and not getattr(args, "review", False):

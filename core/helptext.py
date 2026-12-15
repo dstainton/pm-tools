@@ -30,7 +30,7 @@ CATALOGUE = {
     },
     "inbox": {
         "summary": "List notes, edit one, file it in Jira, or drop it.",
-        "examples": ("pm inbox", "pm inbox edit 1 --title \"Export the audit log\""),
+        "examples": ("pm inbox", "pm inbox --suggest", "pm inbox edit 1 --title \"Export the audit log\""),
         "related": ("note",),
         "common": ("criteria",),
     },
@@ -147,7 +147,7 @@ CATALOGUE = {
     },
     "setup": {
         "summary": "Fill in the settings file, one question at a time.",
-        "examples": ("pm setup", "pm setup --section model",
+        "examples": ("pm setup --guided", "pm setup", "pm setup --section model",
                      "pm setup --section confluence --workstream SDX",
                      "pm setup --section registers"),
         "related": ("doctor", "init", "update"),

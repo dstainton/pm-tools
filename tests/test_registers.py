@@ -117,5 +117,97 @@ class RegisterTests(unittest.TestCase):
         self.assertIn("cannot be partner_visible", str(caught.exception))
 
 
+class OutstandingTests(unittest.TestCase):
+    def test_older_open_and_unknown_are_separate_from_changes(self):
+        from commands import changes
+        from core import report_render
+        pages = _pages()
+        pages[2]["storage"] = _storage("Proposed")
+        pages[-1].update(when=pages[2]["when"], created=pages[2]["created"], storage="")
+        with FakeJira([], pages=pages) as jira:
+            cfg = {"confluence": {"base_url": jira.url + "/wiki", "email": "a", "api_token": "t"},
+                   "registers": [{"type": "decision", "name": "Log", "page_id": "5000"},
+                                 {"type": "risk", "name": "Risk", "page_id": "6000"}]}
+            previous = {"_registers": {"risk:6000": {"6001": {"status": "Closed"}}}}
+            found, _ = registers.gather(cfg, {"start": dt.date.today() - dt.timedelta(days=7)}, previous)
+        self.assertEqual(len(found), 2)
+        self.assertFalse(any(r["page_id"] in ("5002", "6001") for record in found
+                             for r in record["entries"]))
+        current = [line for record in found for line in report_render.current_register_lines(record, "pm")]
+        output = changes.render({"current_registers": current})
+        self.assertIn("Outstanding decision (Proposed)", output)
+        self.assertIn("Unknown risk status", output)
+        self.assertIn("DEC-013", output)
+        self.assertNotIn("DEC-014", output)
+        self.assertIn("Nothing changed", output)
+        self.assertIn("DEC-013", report_render.register_block(found[0]))
+        self.assertNotIn("DEC-013", report_render.register_block(found[0], "partner"))
+
+    def test_leadership_reads_old_highlight_without_requiring_display_field(self):
+        from core import report_render
+        pages = _pages()
+        pages[-1].update(when=pages[2]["when"], created=pages[2]["created"])
+        with FakeJira([], pages=pages) as jira:
+            cfg = {"confluence": {"base_url": jira.url + "/wiki", "email": "a", "api_token": "t"},
+                   "registers": [{"type": "risk", "name": "Risk", "page_id": "6000",
+                                  "highlight": {"field": "Rating", "values": ["High"]}}]}
+            found, _ = registers.gather(cfg, {"start": dt.date.today() - dt.timedelta(days=7)}, {})
+        self.assertFalse(found[0]["entries"])
+        self.assertIn("RISK-007", report_render.register_block(found[0], "leadership"))
+
+    def test_current_leadership_item_keeps_change_once_without_altering_pm_output(self):
+        from core import report_render
+        item = dict(page_id="42", title="Capacity", high=True, status="Open")
+        record = dict(type="risk", catalog=[item], entries=[
+            dict(item, change="changed", status_was="Pending", fields={"Owner": "Private"})])
+        text = report_render.register_block(record, "leadership")
+        self.assertEqual(text.count("Capacity"), 1)
+        self.assertIn("Outstanding risk (Open)", text)
+        self.assertIn("changed this period, previously Pending", text)
+        self.assertNotIn("Private", text)
+        self.assertNotIn("Period changes", text)
+        self.assertIn("Period changes", report_render.register_block(record, "pm"))
+
+    def test_leadership_covers_each_visible_scope_once(self):
+        from core import report_render
+        a, b = {"abbrev": "A"}, {"abbrev": "B"}
+        groups = [({"name": "First", "abbrev": "P"}, [a]),
+                  ({"name": "Second", "abbrev": "Q"}, [b])]
+        records = []
+        for label, scope in [("Team", {}), ("Product", {"product": "P"}),
+                             ("Stream", {"workstream": "B"}), ("Hidden", {"workstream": "C"}),
+                             ("Outside", {"product": "R"})]:
+            for kind in ("decision", "risk"):
+                title = label + " " + kind
+                records.append(dict(type=kind, name=label, scope=scope, entries=[], catalog=[
+                    dict(page_id=title, title=title, status="Open", high=True, updated="2001-01-01",
+                         fields={"Owner": "Private"})]))
+        records[1]["catalog"].append(dict(title="Low priority", status="Open", high=False))
+        records[0]["catalog"].extend(records[2]["catalog"])
+        records.append(dict(type="adr", name="Restricted ADR", scope={"product": "P"}))
+        found = registers.dedupe_entries(records)
+        rows = [(ws, {"registers": found}) for ws in (a, b)]
+        text = report_render.render_leadership({}, groups, rows, [], {"start": dt.date.today()})
+        for kind in ("decision", "risk"):
+            for label in ("Team", "Product", "Stream"):
+                self.assertEqual(text.count(label + " " + kind), 1)
+        first, second = text.split("## Second")
+        self.assertNotIn("Stream decision", first)
+        self.assertNotIn("Product decision", second)
+        for hidden in ("Hidden", "Outside", "Private", "Low priority", "Restricted ADR"):
+            self.assertNotIn(hidden, text)
+
+    def test_limit_cannot_establish_removal(self):
+        from unittest.mock import patch
+        from core import report_render
+        with FakeJira([], pages=_pages()) as jira, patch.object(registers, "CATALOG_LIMIT", 1):
+            cfg = {"confluence": {"base_url": jira.url + "/wiki", "email": "a", "api_token": "t"},
+                   "registers": [{"type": "decision", "name": "Log", "page_id": "5000"}]}
+            found, _ = registers.gather(cfg, {}, {"_registers": {"decision:5000": {"old": {}}}})
+        self.assertTrue(cfg["_register_incomplete"])
+        self.assertEqual(found[0]["removed"], [])
+        self.assertIn("Coverage incomplete", report_render.register_block(found[0]))
+
+
 if __name__ == "__main__":
     unittest.main()

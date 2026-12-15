@@ -3,7 +3,7 @@
 import datetime as dt
 import re
 
-from core import checklist
+from core import checklist, registers
 from core import products as product_core
 
 
@@ -126,12 +126,7 @@ def claimed_scope_elsewhere(scope, product, ws):
 
 def _decision_needed(entry):
     """An open ask, not every decision that was recorded."""
-    status = str(entry.get("status") or "").strip().lower()
-    if any(word in status for word in ("wait", "open", "proposed", "needed", "pending")):
-        return True
-    if not status and entry.get("change") == "new":
-        return True
-    return False
+    return registers.disposition("decision", entry.get("status")) == "outstanding"
 
 
 def _glance_counts(records, product, ws, epics, today):
@@ -415,6 +410,38 @@ def docs_block(pages, names=True):
     return "\n".join(lines)
 
 
+def current_register_lines(record, level, period=None):
+    """Fold matching leadership changes into current rows, leaving other changes for later."""
+    kind = record.get("type")
+    if level == "partner" or kind not in ("decision", "risk"):
+        return []
+    lines = []
+    for row in record.get("catalog") or []:
+        if level == "leadership" and kind == "risk" and not row.get("high"):
+            continue
+        status = (row.get("status") or "").strip()
+        state = registers.disposition(kind, status)
+        if state == "closed":
+            continue
+        if state == "outstanding":
+            label = f"Outstanding {kind} ({status})"
+        else:
+            label = f"Unknown {kind} status" + (f" ({status})" if status else "")
+        link = _md_link(row.get("title") or "entry", row.get("url"))
+        detail = ""
+        if period and row.get("page_id") in period:
+            entry = period.pop(row["page_id"])
+            detail = f" ({entry.get('change') or 'changed'} this period"
+            previous = entry.get("status_was")
+            if previous and previous != status:
+                detail += f", previously {previous}"
+            detail += ")"
+            if entry.get("summary"):
+                detail += " " + entry["summary"]
+        lines.append(f"- {label}: {link}{detail}")
+    return lines
+
+
 def register_block(record, level="pm", opts=None):
     opts = opts or {}
     from core.audience import names_people
@@ -441,12 +468,24 @@ def register_block(record, level="pm", opts=None):
             who = f" by {root['updated_by']}"
         count += f" · summary page updated {root.get('updated') or ''}{who}"
     lines = [f"**{_md_link(record.get('name') or 'Register', root.get('url'))}** — {count}", ""]
+    if level != "partner" and record.get("incomplete"):
+        lines.extend(["Coverage incomplete. Check the source register for additional entries.", ""])
+    entries = record.get("entries") or []
+    if level == "leadership":
+        if record.get("type") == "risk":
+            entries = [e for e in entries if e.get("high") or e.get("change") == "new"]
+        period = {e["page_id"]: e for e in entries if e.get("page_id")}
+        current = current_register_lines(record, level, period)
+        entries = [e for e in entries if not e.get("page_id") or e["page_id"] in period]
+    else:
+        current = current_register_lines(record, level)
+    if current:
+        lines.extend(["**Current status across all dates**", "", *current, ""])
+        if entries or record.get("removed"):
+            lines.extend(["**Period changes**", ""])
     show_status = level != "partner"
     show_owner = show_names
-    for entry in record.get("entries") or []:
-        if level == "leadership" and record.get("type") == "risk":
-            if not (entry.get("high") or entry.get("change") == "new"):
-                continue
+    for entry in entries:
         if level == "partner" and not record.get("partner_visible"):
             continue
         change = (entry.get("change") or "changed").title()
@@ -468,7 +507,7 @@ def register_block(record, level="pm", opts=None):
     for removed in record.get("removed") or []:
         if level == "partner":
             continue
-        lines.append(f"- Removed: {removed.get('title') or removed.get('page_id')}.")
+        lines.append("- Previously listed entry unavailable. Status unknown.")
     return "\n".join(lines)
 
 
@@ -487,7 +526,7 @@ def append_registers(lines, records, level, since, match, names=None,
         chosen = sorted(chosen, key=lambda record: rank.get(record.get("type"), 50))
     if not chosen:
         return
-    lines.append("### Decisions, risks and ADRs")
+    lines.append("### Decisions and risks" if level == "leadership" else "### Decisions, risks and ADRs")
     lines.append("")
     for record in chosen:
         if level == "partner" and not record.get("partner_visible"):
@@ -730,6 +769,9 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
             names=names, types=profile.get("registers"))
     elif profile.get("documents"):
         _append_docs(lines, team_pages, profile, names, "## Team pages changed")
+    if not show_products:
+        append_registers(lines, records, profile["privacy"], since, lambda scope: not scope,
+                         names=names, types=profile.get("registers"))
     body_by = {ws["abbrev"]: body for ws, body in sections}
     row_by = {ws["abbrev"]: row for ws, row in rows}
     roles = report_profiles.sections(profile["id"])
@@ -818,6 +860,16 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
     return "\n".join(lines)
 
 
+def leadership_registers(records, product, streams):
+    """Select the product and its displayed streams. Team records render once separately."""
+    codes = {ws["abbrev"] for ws in streams}
+    return [record for record in records
+            if record.get("type") in ("decision", "risk")
+            and ((record.get("scope") or {}).get("workstream") in codes
+                 or (product.get("abbrev") and
+                     (record.get("scope") or {}).get("product") == product["abbrev"]))]
+
+
 def render_leadership(cfg, groups, rows, summaries, window):
     from core import audience
     today = dt.date.today().isoformat()
@@ -836,6 +888,11 @@ def render_leadership(cfg, groups, rows, summaries, window):
             "\n\n".join(summaries) if summaries else "Nothing this period.",
             "",
         ])
+    records = _register_records(rows)
+    start = (window or {}).get("start")
+    since = start.isoformat() if hasattr(start, "isoformat") else ""
+    append_registers(lines, records, "leadership", since, lambda scope: not scope,
+                     types=("decision", "risk"))
     by_ws = {ws["abbrev"]: row for ws, row in rows}
     for index, (product, streams) in enumerate(groups):
         lines.append(f"## {product.get('name')} ({product.get('abbrev')})")
@@ -863,14 +920,8 @@ def render_leadership(cfg, groups, rows, summaries, window):
                     f"{epic.get('signal') or ''} | {epic.get('due') or '—'} |"
                 )
         lines.append("")
-        abbrev = product.get("abbrev")
-        since = ""
-        start = (window or {}).get("start")
-        if hasattr(start, "isoformat"):
-            since = start.isoformat()
-        append_registers(
-            lines, _register_records(rows), "leadership", since,
-            lambda scope, abbrev=abbrev: scope.get("product") == abbrev)
+        append_registers(lines, leadership_registers(records, product, streams),
+                         "leadership", since, lambda scope: True)
     lines.extend(_leadership_sources(rows))
     lines.append(SIGNAL_FOOTER)
     lines.append("")

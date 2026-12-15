@@ -78,6 +78,18 @@ its own shows a shorter list for your role.
 
 ## Set it up
 
+Start with `pm setup --guided` for a new file or an untouched starter template. Paste a Jira Cloud project link such as `https://example.atlassian.net/jira/software/projects/ABC/boards/1`. Check the site, provide your Atlassian email and authorized token, then approve the redacted preview. Setup checks your login and project before saving. Run `pm doctor` and `pm assess` without a product, workstream or model.
+
+For scripts, use `pm setup --project-url https://example.atlassian.net/projects/ABC --email user@example.org --token-env JIRA_TOKEN`. Set the variable in your environment. Add `--yes` to approve saving. The settings store only the variable reference.
+
+Run `pm setup --guided` again in a terminal to add one item at a time. Select by number, review the changes and confirm. Cancel to leave the file untouched.
+
+- Add a product by name and short name. Then add a workstream, optionally choose its product and select a Jira component from the project. Use `pm assess` if you have no components yet.
+- To add a documentation page or a risk, decision or architecture decision register, paste a Confluence page link on the same site, such as `https://example.atlassian.net/wiki/spaces/TEAM/pages/123/Plan`. For a register, use the parent of the entry pages. Choose team, product or workstream scope. Confirm permission to use your Jira login if Confluence is not configured.
+- The guide adds sources without replacing existing ones. Check the result with `pm doctor`. Use `pm today` once a workstream is configured.
+
+### Existing setup options
+
 Run:
 
 ```text
@@ -92,7 +104,7 @@ shared Confluence space and your team page. Press Enter to skip a question
 and come back to it later. It will not change an answer you have already
 given.
 
-The current configuration requires at least one workstream. Setup can save settings before checking access. Setup does not ask for your Jira project. Pass it with
+The original setup flow can save settings before checking access. It does not ask for your Jira project. Pass it with
 `pm setup --project APS`. When the project is blank, setup lists the
 projects you can see.
 
@@ -319,7 +331,7 @@ once. A page that appears in both is only listed once.
 
 These commands use an AI model to write or judge text: `pm report`,
 `pm brief --debrief`, `pm refine`, `pm review`, `pm ready --deep`, the
-filing suggestions in `pm inbox`, the written part of
+filing suggestions in `pm inbox --suggest` and `pm inbox create`, the written part of
 `pm release-notes`, and `pm warm`. `pm report` and `pm brief` also ask it to
 summarise changed Confluence pages while `pages.summaries` is `true` (the
 default). The experimental `pm discover` uses it only with its model
@@ -384,7 +396,7 @@ pm schedule add warm --at 07:00
 | `pm do N` | Carries out item N from `pm today`, after showing you the change. |
 | `pm show KEY` | One ticket on screen. |
 | `pm note "..."` | Saves a quick note for later. |
-| `pm inbox` | Lists active notes and requests model suggestions. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
+| `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
 | `pm triage` | Everything waiting on a decision from you, with the action that clears each one. |
 | `pm daily` | What moved since yesterday, and work in progress. |
 | `pm me` | Your open tickets as they stand today. `--sprint` is that Sprint. |

@@ -1,6 +1,6 @@
 # Installing pm-tools
 
-Use Python 3.9+ and the installation tools for your platform. You do not clone the repo to use the tool.
+Use Python 3.9+ and Git. Install from GitHub without a separate checkout. For a pre-merge trial, follow the [adoption checklist](docs/ADOPTION.md).
 
 ## Windows
 
@@ -27,9 +27,18 @@ pipx install git+https://github.com/dstainton/pm-tools.git
 pm init
 ```
 
+If pipx is unavailable, use a dedicated virtual environment. Run the activation line again in each new terminal.
+
+```bash
+python3 -m venv ~/.pm-tools-venv
+source ~/.pm-tools-venv/bin/activate
+python -m pip install git+https://github.com/dstainton/pm-tools.git
+pm init
+```
+
 ## Fill in the config
 
-In 0.16.0, keep at least one valid workstream. A project key alone is insufficient. [Setup](README.md) helps with individual settings and may save before checking access. Use an approved credential reference and review source scope before running checks.
+For project-only assessment use [guided setup](README.md#set-it-up) with a new file or an unchanged starter template. Run `pm setup --guided`, `pm doctor`, then `pm assess`. The manual path below is optional.
 
 `pm init` copies a template to `~/.pm-tools/config.yaml` and stops. Open that file
 and replace the placeholders:

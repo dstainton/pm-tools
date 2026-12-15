@@ -19,7 +19,7 @@
 
 ## Known limitations
 
-The current validator requires workstreams. Setup can save before checking access. Inbox listing requests model suggestions. [Inbox recovery](EVERYDAY.md#inbox-recovery) protects against failed writes but cannot coordinate concurrent writers across synchronized folders. Report and changes checkpoints can advance before output succeeds. Register details depend on the reporting start date and result limits. A page catalogue cannot establish every current status. Native Confluence database rows differ from child pages.
+Guided setup validates Jira Cloud access before saving. Legacy setup can save before checking access. Inbox listing uses stored notes unless `--suggest` is requested. [Inbox recovery](EVERYDAY.md#inbox-recovery) protects against failed writes but cannot coordinate concurrent writers across synchronized folders. Report and changes checkpoints can advance before output succeeds. Register details depend on the reporting start date and result limits. A page catalogue cannot establish every current status. Native Confluence database rows differ from child pages.
 
 Operational and offline collection overlap. Indexed documents can be replaced on refresh. Search hits alone do not establish revision history, authority or supersession. Confluence text loses section boundaries and older records can mix labels into body text. Preserve original structure and validate coverage before relying on reuse.
 
