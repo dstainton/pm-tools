@@ -133,6 +133,10 @@ def _fill_current_user(cfg, action):
     return action
 
 
+class InboxWriteError(Exception):
+    """A filing attempt reached Jira or its outcome cannot be confirmed."""
+
+
 def apply_action(cfg, args, action):
     """Preview, confirm, send, log. Returns the response or None."""
     action = _fill_current_user(cfg, action)
@@ -142,10 +146,25 @@ def apply_action(cfg, args, action):
     try:
         result = execute(cfg, action)
     except requests.RequestException as err:
+        if action.get("kind") == "inbox-create":
+            try:
+                log_write(cfg, action, error=type(err).__name__)
+            except (OSError, ValueError):
+                raise InboxWriteError("Jira creation is uncertain and audit logging failed.") from None
+            raise InboxWriteError("Could not confirm Jira creation.") from None
         log_write(cfg, action, error=err)
         sys.exit(f"Write failed: {err}")
-    log_write(cfg, action, result=result)
-    created = (result or {}).get("key")
+    created = result.get("key") if isinstance(result, dict) else None
+    try:
+        log_write(cfg, action, result=result)
+    except (OSError, ValueError, TypeError):
+        if action.get("kind") != "inbox-create":
+            raise
+        outcome = f"Jira created {created}." if created else "Jira returned no issue key."
+        raise InboxWriteError(f"{outcome} Could not save the local write log.") from None
+    if action.get("kind") == "inbox-create":
+        # Reserve None for a non-send. JSON null after POST has no usable key.
+        return {} if result is None else result
     if created:
         print(f"\nCreated {created}.")
     else:

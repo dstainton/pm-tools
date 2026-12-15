@@ -1,9 +1,9 @@
 # Everyday commands
 
-**Current limits in 0.16.0**
+**Before you start**
 
 - A failed `pm report` or `pm changes` run can still advance memory. Retry with an explicit `--since` date covering the missed period. Check the original register for older unresolved items outside that period.
-- Viewing `pm inbox` requests model suggestions for active notes. Keep notes private. An unreadable inbox may appear empty. If notes disappear unexpectedly, stop writing and preserve the original file before recovery.
+- Viewing `pm inbox` requests model suggestions for active notes. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
 Once `pm setup` has run, these are the commands that fill a week.
 
@@ -19,3 +19,14 @@ Once `pm setup` has run, these are the commands that fill a week.
 - `pm show APS-30` is one issue, on screen.
 
 A Sprint is both the issues in it and the fortnight it covers. `--sprint 138` uses both.
+
+## Inbox recovery
+
+With the M2.1 fix, only a missing `inbox.json` starts an empty inbox. If reading fails, stop and check folder access and synchronization. Keep a private copy of a damaged file before restoring a verified backup. Do not delete it to start over. A failed save leaves the previous inbox in place. Check space, permissions and file locks before trying a local edit again.
+
+**If filing stops, check Jira before retrying.** An empty `inbox-N.pending` file beside the inbox protects note N from another submission. Check the reported issue key and Jira description against the note. The local `write-log.jsonl` may help, but a missing entry does not prove creation failed.
+
+- If the issue exists, record its key. After fixing local storage, use `pm inbox drop N` with the note number. This retires the note locally and clears the marker without changing Jira. It does not recreate a missing audit entry or attach the key to the note.
+- If the outcome is unclear, leave the marker in place and ask the Jira administrator to verify. Only if no issue was created and no filing is running, remove that note's marker and retry.
+
+The inbox uses `state.shared_path` when configured. The write log stays local. Use one writer at a time and let shared folders finish syncing before switching devices.

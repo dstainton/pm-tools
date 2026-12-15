@@ -2,7 +2,7 @@
 
 ## Authority and status
 
-M0 is under review. Drew Stainton approved M0C decisions D01–D07 on 2026-12-14. They establish direction. M0 acceptance, publication and each implementation assignment require separate owner authorization. No implementation is authorized by this roadmap or by completing an earlier milestone.
+M0 was accepted following successful CI and merged in [PR #113](https://github.com/dstainton/pm-tools/pull/113). Drew Stainton approved M0C decisions D01–D07 on 2026-12-14 and subsequently approved the roadmap, assignment identifiers and sequence below. Each implementation assignment still requires separate owner authorization.
 
 The [North Star](NORTH_STAR.md), [architecture](docs/ARCHITECTURE.md) and [ADR 0002](docs/decisions/0002-evidence-first-knowledge.md) govern the work. Apply [accessibility](docs/ACCESSIBILITY.md) and [knowledge integrity](docs/KNOWLEDGE-INTEGRITY.md) throughout.
 
@@ -20,9 +20,9 @@ The [North Star](NORTH_STAR.md), [architecture](docs/ARCHITECTURE.md) and [ADR 0
 - **D01** supersedes ADR 0001 with a local evidence foundation. **D02** aligns governance and makes accessibility and knowledge integrity permanent.
 - **D03** permits Jira project-only setup and assessment. **D04** requires successful local outputs before checkpoint advancement. **D05** separates unresolved matters from changes.
 - **D06** freezes experimental semantic discovery. Preserve assets and infrastructure. Extension or deletion requires separate approval.
-- **D07** prioritizes essential reliability work before wider adoption. The slice names and exact order below are recommendations for final M0 review.
+- **D07** prioritizes essential reliability work before wider adoption.
 
-## Proposed assignment order
+## Approved assignment order
 
 1. **M2.1 · Protect personal notes.** Preserve notes and numbering across capture, editing, filing and dropping. Fail safely on unreadable or malformed stores and interrupted writes. If Jira creation succeeds but local saving fails, identify the created issue and support reconciliation without duplicate creation.
 2. **M2.2 · Protect checkpoints.** For `pm report` and `pm changes`, advance only after successful rendering and all required local outputs. Retain prior valid state on output or checkpoint failure. Preserve named windows, incomplete-read safeguards and audience isolation. Report publishing separately.
