@@ -243,6 +243,41 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual(self.sync("confluence")["status"], "unavailable")
             self.assertFalse(self.hits("newmacro"))
 
+    def test_published_v2_and_draft_exclusion(self):
+        rows = [dict(id=str(i), type="page", space=dict(key="DOC", id="7")) for i in range(20, 24)]
+        rows[-1]["status"] = "draft"
+        current = dict(id="20", title="Recovered", spaceId="7", status="current",
+                       body={"storage": {"value": "Publishedtext"}}, version={"number": 4})
+        with patch("core.sources.list_confluence_inventory", return_value=(rows, False)), \
+                patch("core.sources.fetch_confluence_page_v2", side_effect=[
+                    current, None, dict(id="21", status="draft", title="Drafttext"),
+                    dict(id="22", status="draft", title="Drafttext")]) as v2:
+            state = self.sync("confluence")
+            self.assertEqual((state["status"], state["excluded"], state["indexed"]), ("complete", 3, 1))
+            self.assertEqual(v2.call_args_list[2].kwargs, {"get_draft": True})
+            self.assertEqual(v2.call_count, 4)
+        hit, = self.hits("Publishedtext")
+        self.assertEqual(hit["metadata"]["revision"], 4)
+        self.assertTrue(hit["metadata"]["recovered_v2"])
+        self.assertFalse(self.hits("Drafttext"))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM evidence").fetchone()[0], 1)
+
+    def test_v2_tree_recovery_and_conflicting_scope(self):
+        self.cfg["confluence"]["scopes"] = [dict(type="page_tree", page_id="10", space="DOC")]
+        self.pages["10"]["space"]["id"] = "7"
+        current = dict(id="20", spaceId="7", parentId="10", status="current",
+                       body={"storage": {"value": "Recovered"}})
+        with patch("core.sources.list_confluence_page_descendants",
+                   return_value=([dict(id="20", type="page", parentId="10")], None)):
+            with patch("core.sources.fetch_confluence_page_v2", return_value=current):
+                self.assertEqual(self.sync("confluence")["status"], "complete")
+                self.assertTrue(self.hits("Recovered", workstream="W"))
+            for bad in (None, dict(current, status="archived"), dict(current, id="21"),
+                        dict(current, parentId="33"), dict(current, spaceId="9"), dict(current, body={})):
+                with self.subTest(bad=bad), patch("core.sources.fetch_confluence_page_v2", return_value=bad):
+                    self.assertEqual(self.sync("confluence", restart=True)["status"], "unavailable")
+                    self.assertFalse(self.hits("Recovered"))
+
     def test_checkpoint_write_failure_rolls_back_the_page(self):
         self.db.execute("""CREATE TRIGGER fail BEFORE INSERT ON scans
             WHEN NEW.state LIKE '%"status": "complete"%'

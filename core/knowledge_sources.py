@@ -1,7 +1,7 @@
 """Authorized page reads and deterministic conversion to organizational evidence."""
 from urllib.parse import quote, urlsplit
 
-from core import (discovery_evidence, discovery_fts, discovery_inventory,
+from core import (discovery_confluence_index, discovery_evidence, discovery_fts, discovery_inventory,
                   discovery_jira_checkpoint, discovery_jira_history, discovery_jira_inventory,
                   discovery_records, knowledge, queries, registers, sources, workstreams)
 
@@ -231,7 +231,7 @@ class Feed:
             resolved = discovery_inventory._resolve(self.cfg, scope)
             if isinstance(resolved, tuple):
                 scope, root = resolved
-                if _id(root) != scope["root_id"]:
+                if _id(root) != scope["root_id"] or root.get("status", "current") != "current":
                     raise ValueError("Wrong root")
                 self.roots[_id(root)] = root
                 scope = dict(scope, root_type=root.get("type") or "page")
@@ -253,6 +253,7 @@ class Feed:
 
     def _context(self, raw, meta):
         path = meta["ancestor_ids"] + [_id(raw)]
+        tree = meta.get("tree_root")
         scopes = []
         for kind, entries in (("product", self.products), ("stream", self.streams)):
             for code, entry in entries.items():
@@ -270,7 +271,7 @@ class Feed:
                     labels = [value.strip() for value in labels.split(",")]
                 if labels and not set(labels).intersection(meta["labels"]):
                     continue
-                if root and str(root) in path:
+                if root and (str(root) in path or str(root) == tree):
                     scopes.append(self._scope(**{kind: code}))
                 elif not root and space and not entry.get("confluence_page") and not entry.get("confluence_cql"):
                     scopes.append(self._scope(**{kind: code}))
@@ -278,14 +279,14 @@ class Feed:
         for pid, reg in self.logs:
             if reg.get("space") and reg["space"] != meta["space"]:
                 continue
-            if pid not in path or (reg["depth"] == "children" and pid not in path[-2:]):
+            if (pid not in path and pid != tree) or (reg["depth"] == "children" and pid not in path[-2:]):
                 continue
             matches.append({"name": reg["name"], "type": reg["type"], "root": pid})
             scopes.append(self._scope(reg.get("product") or "", reg.get("workstream") or ""))
         meta["registers"] = matches
         return scopes
 
-    def _document(self, raw, scope):
+    def _document(self, raw, scope, recovered=False):
         pid = _id(raw)
         meta = discovery_records.confluence_page(raw)
         if (raw.get("status", "current") != "current" or
@@ -293,7 +294,7 @@ class Feed:
             yield None
             return
         root = scope.get("root_id")
-        if root and pid != root and root not in meta["ancestor_ids"]:
+        if root and pid != root and root not in meta["ancestor_ids"] and not recovered:
             yield None
             return
         if scope.get("depth") == "children" and pid != root and meta["ancestor_ids"][-1:] != [root]:
@@ -301,6 +302,9 @@ class Feed:
             return
         labels = ((raw.get("metadata") or {}).get("labels") or {}).get("results") or []
         meta["labels"] = [label["name"] for label in labels]
+        if recovered:
+            meta["recovered_v2"] = True
+            meta["tree_root"] = root
         scopes = self._context(raw, meta)
         title = meta["title"]
         fmt, blocks, text = _blocks(raw)
@@ -328,6 +332,27 @@ class Feed:
             yield self._record("comment", pid + "/" + cid, item, f"Page {pid} comment {cid}",
                                url + "&focusedCommentId=" + quote(cid, safe=""), data, scopes, blocks, text)
 
+    def _recover_page(self, row, scope):
+        """A scoped inventory observation is required before trying the v2 page API."""
+        raw, status = discovery_confluence_index._published_v2_fallback(self.cfg, _id(row))
+        if status == "draft":
+            return None
+        root = scope.get("root_id")
+        space = row.get("space") or (self.roots.get(root) or {}).get("space") or {}
+        if not space.get("key") or (scope.get("space") and scope["space"] != space["key"]):
+            raise ValueError("Unverified inventory space")
+        if raw.get("spaceId") and space.get("id") and str(raw["spaceId"]) != str(space["id"]):
+            raise ValueError("Page moved between spaces")
+        ancestors = row.get("ancestors") or []
+        parent = row.get("parentId") or (ancestors[-1]["id"] if ancestors else None)
+        if parent and raw.get("parentId") and str(parent) != str(raw["parentId"]):
+            raise ValueError("Page moved between parents")
+        if root and ancestors and root not in {str(a["id"]) for a in ancestors}:
+            raise ValueError("Page outside tree")
+        if not ancestors and (parent or raw.get("parentId")):
+            ancestors = [{"id": str(parent or raw["parentId"])}]
+        return dict(raw, space=space, ancestors=ancestors)
+
     def _wiki_page(self, scope, token):
         root = scope.get("root_id")
         if root:
@@ -345,7 +370,8 @@ class Feed:
             raise ValueError("Confluence pagination stalled")
         records = []
         for row in rows:
-            if row.get("type") not in ("page", "blogpost") or (root and row["type"] == "blogpost"):
+            if (row.get("type") not in ("page", "blogpost") or (root and row["type"] == "blogpost")
+                    or row.get("status", "current") != "current"):
                 records.append(None)
                 continue
             pid = _id(row)
@@ -366,9 +392,15 @@ class Feed:
                         self.reused[(row["type"], pid)] = "storage by page version"
                 if not raw:
                     raw = sources.fetch_confluence_page(self.cfg, pid)
+                recovered = raw is None and row["type"] == "page"
+                if recovered:
+                    raw = self._recover_page(row, scope)
+                    if raw is None:
+                        records.append(None)
+                        continue
                 if not raw or _id(raw) != pid or raw.get("type") != row["type"]:
                     raise ValueError("Cannot verify page")
-                items = list(self._document(raw, scope))
+                items = list(self._document(raw, scope, recovered))
                 if not items[0]:
                     records.append(None)
                     continue
