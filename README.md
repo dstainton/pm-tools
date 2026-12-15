@@ -82,6 +82,12 @@ Start with `pm setup --guided` for a new file or an untouched starter template. 
 
 For scripts, use `pm setup --project-url https://example.atlassian.net/projects/ABC --email user@example.org --token-env JIRA_TOKEN`. Set the variable in your environment. Add `--yes` to approve saving. The settings store only the variable reference.
 
+Run `pm setup --guided` again in a terminal to add one item at a time. Select by number, review the changes and confirm. Cancel to leave the file untouched.
+
+- Add a product by name and short name. Then add a workstream, optionally choose its product and select a Jira component from the project. Use `pm assess` if you have no components yet.
+- To add a documentation page or a risk, decision or architecture decision register, paste a Confluence page link on the same site, such as `https://example.atlassian.net/wiki/spaces/TEAM/pages/123/Plan`. For a register, use the parent of the entry pages. Choose team, product or workstream scope. Confirm permission to use your Jira login if Confluence is not configured.
+- The guide adds sources without replacing existing ones. Check the result with `pm doctor`. Use `pm today` once a workstream is configured.
+
 ### Existing setup options
 
 Run:

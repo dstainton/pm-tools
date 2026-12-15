@@ -170,7 +170,7 @@ def _check_custom_fields(cfg, fields):
     problems = 0
     first = True
     pairs = [
-        ("story points", jira.get("story_points_field"), True),
+        ("story points", jira.get("story_points_field"), bool(jira.get("story_points_field"))),
         ("start date", jira.get("start_date_field"), False),
         ("acceptance criteria", jira.get("acceptance_criteria_field"), False),
         ("epic / parent", jira.get("epic_link_field") or "parent", False),
@@ -598,6 +598,10 @@ def run(cfg, args):
 
     problems += _check_projects(cfg)
     if not cfg.get("workstreams") and not getattr(args, "discover_fields", False):
+        if (cfg.get("confluence") or {}).get("base_url"):
+            _check_confluence(cfg)
+            if cfg.get("registers"):
+                _check_registers(cfg)
         _print_fixes()
         if problems:
             sys.exit(1)

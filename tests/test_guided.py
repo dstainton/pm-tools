@@ -74,6 +74,66 @@ class GuidedTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), original)
 
 
+    def refine(self, *answers):
+        self.args.project_url = None
+        self.args.yes = False
+        self.args.email = self.args.token_env = None
+        with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", side_effect=answers):
+            setup.run(self.args)
+
+    def seed(self):
+        with patch("core.sources.fetch_myself", return_value={"accountId": "1"}), \
+                patch("core.sources.fetch_project", return_value={"key": "ABC"}):
+            setup.run(self.args)
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write("# keep this comment\ncustom: 17\n")
+
+    def test_progressive_setup_preserves_settings_and_token_reference(self):
+        self.seed()
+        self.refine("1", "Billing", "bill", "y")
+        with patch("core.sources.fetch_project_components", return_value=["App", "Payments"]) as fetch:
+            self.refine("2", "Invoicing", "inv", "2", "2", "y")
+        self.assertEqual(fetch.call_args.args[1], "ABC")
+        url = "https://site.atlassian.net/wiki/spaces/TEAM/pages/123/Plan"
+        page = {"space": {"key": "TEAM"}, "id": "123"}
+        with patch("core.sources.fetch_confluence_page", return_value=page):
+            self.refine("3", url, "y", "3", "y")
+            self.refine("4", url, "2", "1", "Risk log", "y")
+        raw = self.path.read_text(encoding="utf-8")
+        self.assertIn("# keep this comment", raw)
+        self.assertNotIn("private-fixture", raw + self.out.getvalue())
+        self.assertEqual(raw.count("${ENV:TEST_TOKEN}"), 2)
+        cfg = config.load_config(self.path)
+        self.assertEqual(cfg["custom"], 17)
+        ws = cfg["workstreams"][0]
+        self.assertEqual(ws["product"], "BILL")
+        self.assertEqual(ws["components"], ["Payments"])
+        self.assertEqual(ws["confluence_page_id"], "123")
+        self.assertEqual(cfg["registers"][0]["product"], "BILL")
+
+    def test_cancel_duplicate_or_wrong_site_cannot_overwrite(self):
+        self.seed()
+        self.refine("1", "Billing", "bill", "y")
+        before = self.path.read_bytes()
+        self.refine("1", "Other", "new", "n")
+        with self.assertRaises(SystemExit):
+            self.refine("1", "Other", "bill")
+        with patch("core.sources.fetch_confluence_page") as fetch, self.assertRaises(SystemExit):
+            self.refine("3", "https://other.atlassian.net/wiki/spaces/TEAM/pages/123")
+        fetch.assert_not_called()
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_no_access_or_changed_file_is_preserved(self):
+        self.seed()
+        before = self.path.read_bytes()
+        with patch("core.sources.fetch_confluence_page", return_value=None), self.assertRaises(SystemExit):
+            self.refine("4", "https://site.atlassian.net/wiki/spaces/TEAM/pages/123", "y")
+        self.assertEqual(before, self.path.read_bytes())
+        with patch("commands.guided._read", side_effect=[before, b"changed"]), self.assertRaises(SystemExit):
+            self.refine("1", "Billing", "bill", "y")
+        self.assertEqual(before, self.path.read_bytes())
+
+
 class ProjectOnlyTests(CliTestCase):
     def test_project_only_cli(self):
         path = Path(self.dir) / "config.yaml"
