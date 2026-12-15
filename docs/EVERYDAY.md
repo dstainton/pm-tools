@@ -1,5 +1,10 @@
 # Everyday commands
 
+**Current limits in 0.16.0**
+
+- A failed `pm report` or `pm changes` run can still advance memory. Retry with an explicit `--since` date covering the missed period. Check the original register for older unresolved items outside that period.
+- Viewing `pm inbox` requests model suggestions for active notes. Keep notes private. An unreadable inbox may appear empty. If notes disappear unexpectedly, stop writing and preserve the original file before recovery.
+
 Once `pm setup` has run, these are the commands that fill a week.
 
 - `pm today` each morning. `pm do N` for the number on the screen. `pm changes` is what changed since you last caught up. `--since` and `--sprint` do not move that memory.

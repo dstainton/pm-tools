@@ -1,5 +1,7 @@
 # The next ten features
 
+> **Historical planning record.** Shipped behaviour may differ. See [current commands](../README.md), [accessibility requirements](ACCESSIBILITY.md) and the [roadmap](../ROADMAP.md). This record grants no implementation authority.
+
 For a Senior PM with ADHD running a portfolio of several products, and the
 Business Analyst who refines the backlog with them.
 

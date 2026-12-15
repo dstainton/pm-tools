@@ -1,6 +1,6 @@
 # Discovery and knowledge-graph evaluation
 
-**Status:** Updated for owner-selected hierarchical classifier-first discovery, 2026-10-17. The quality-gate targets remain proposals until the owner accepts them.
+> **Historical design.** Experimental semantic discovery is frozen. [ADR 0002](decisions/0002-evidence-first-knowledge.md) and the [roadmap](../ROADMAP.md) govern future work. No extension or removal is authorized.
 
 ## Purpose
 

@@ -1,6 +1,6 @@
 # PM knowledge graph: proposed architecture
 
-**Status:** Long-term knowledge-graph direction. Discovery now follows [Classifier-first Discovery](CLASSIFIER-DISCOVERY.md), selected 2026-10-17. Graph implementation and technology selection remain unapproved.
+> **Historical design.** Experimental semantic discovery is frozen. [ADR 0002](decisions/0002-evidence-first-knowledge.md) and the [roadmap](../ROADMAP.md) govern future work. No extension or removal is authorized.
 
 **Goal:** Build a reusable, local-first, provenance-rich knowledge foundation for product discovery, roadmap and dependency analysis, decision histories, risks, interest-holder mapping, impact assessments and reporting.
 

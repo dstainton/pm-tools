@@ -2,7 +2,7 @@
 
 You get stories ready for planning: a missing title, acceptance criteria,
 or estimate, and a draft you can edit before anything is written to Jira.
-You and the product manager can share snooze decisions and the inbox. You
+Keep personal notes private unless sharing is explicitly authorized. You
 do not need a report that names who on the team holds each ticket.
 
 ## The refinement session
@@ -55,7 +55,7 @@ pm inbox
 
 ## The same decisions as the product manager
 
-Set `state.shared_path` in both settings files to a synced folder. Snooze
+Only with approval for everything in the folder, set `state.shared_path` in both settings files to a synced folder. Snooze
 decisions, the inbox, and `pm brief`'s memory of each meeting are shared. The morning list, the cache, and the
 write log stay on each machine.
 

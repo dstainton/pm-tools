@@ -1,6 +1,6 @@
 # Discover (experimental)
 
-`pm discover` is experimental. The "Phase 2A/2B/2C" headings below are the original discovery design's labels, kept for history; the current sequence is in the [Roadmap](../ROADMAP.md) and [Classifier-first Discovery](CLASSIFIER-DISCOVERY.md).
+> **Experimental command reference.** Phase labels are historical. Semantic discovery is frozen under [ADR 0002](decisions/0002-evidence-first-knowledge.md). Treat inferred profiles as unverified. Collection and indexing require [authorization](KNOWLEDGE-INTEGRITY.md).
 
 ## Configured discovery (original Phase 2A)
 

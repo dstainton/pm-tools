@@ -1,13 +1,11 @@
 # pm-tools
 
-pm-tools is a helper for product managers who work in Jira. You type short
+pm-tools is a local-first assistant for product managers, business analysts and scrum masters working with Jira. You type short
 commands such as `pm today` or `pm report`, and it reads your Jira (and,
 if you like, Confluence and SharePoint) and tells you what needs your
 attention, what changed, and what is ready for the next Sprint.
 
-It runs on your own computer. When it needs to write a summary, it uses an
-AI model that also runs on your computer, so your work stays on your
-machine.
+It runs on your computer and supports local model assistance. Use only approved sources, storage and model endpoints. Check who may receive a report before sharing it.
 
 - New here? Read this page, then [docs/START.md](docs/START.md).
 - Already set up? [docs/EVERYDAY.md](docs/EVERYDAY.md) is the short list of
@@ -16,7 +14,8 @@ machine.
   [ROADMAP.md](ROADMAP.md), and [AGENTS.md](AGENTS.md). The existing
   [architecture baseline](docs/ARCHITECTURE.md) and
   [decision convention](docs/decisions/README.md) provide additional context.
-- Future discovery/PM intelligence architecture: [PM Knowledge Graph](docs/PM-KNOWLEDGE-GRAPH.md) and [Discovery Evaluation](docs/DISCOVERY-EVALUATION.md). This is a roadmap direction, **not a currently validated feature**.
+- Permanent requirements cover [accessibility](docs/ACCESSIBILITY.md) and [knowledge integrity and privacy](docs/KNOWLEDGE-INTEGRITY.md). [ADR 0002](docs/decisions/0002-evidence-first-knowledge.md) sets direction. Earlier graph and classifier plans are historical.
+- See [current workflow limitations](docs/EVERYDAY.md) before relying on stored notes or report history.
 
 ---
 
@@ -93,7 +92,7 @@ shared Confluence space and your team page. Press Enter to skip a question
 and come back to it later. It will not change an answer you have already
 given.
 
-Setup does not ask for your Jira project. Pass it with
+The current configuration requires at least one workstream. Setup can save settings before checking access. Setup does not ask for your Jira project. Pass it with
 `pm setup --project APS`. When the project is blank, setup lists the
 projects you can see.
 
@@ -110,7 +109,7 @@ pm doctor
 `pm doctor` tests your login, your project, your settings, and the AI
 model. Most warn and FAIL lines are followed by `Run:` and the command that
 fixes or rechecks that line, and the commands are listed again at the end.
-A `pm setup` fix shows the lines it will write and asks first. Some lines
+Some targeted setup fixes offer a preview and confirmation. Some lines
 only give a note, such as setting `cache.enabled: true`. `pm doctor` does
 not change your file unless you pass `--discover-fields --yes` to fill
 blank field ids.
@@ -331,7 +330,7 @@ a section. In a terminal that line counts the seconds, so you can see it is
 still working. A scheduled run writes the same steps to its log and, if a
 step is still going after 15 seconds, writes a reminder.
 
-The model runs on your own computer. The simplest option is
+Use an approved model running on your own computer. The simplest option is
 [Ollama](https://ollama.com):
 
 1. Install Ollama from [ollama.com/download](https://ollama.com/download).
@@ -385,7 +384,7 @@ pm schedule add warm --at 07:00
 | `pm do N` | Carries out item N from `pm today`, after showing you the change. |
 | `pm show KEY` | One ticket on screen. |
 | `pm note "..."` | Saves a quick note for later. |
-| `pm inbox` | Lists your notes. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
+| `pm inbox` | Lists active notes and requests model suggestions. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
 | `pm triage` | Everything waiting on a decision from you, with the action that clears each one. |
 | `pm daily` | What moved since yesterday, and work in progress. |
 | `pm me` | Your open tickets as they stand today. `--sprint` is that Sprint. |
@@ -415,7 +414,7 @@ pm schedule add warm --at 07:00
 
 | Command | What it does |
 |---|---|
-| `pm discover` | Read-only, offline evidence collection and candidate product and workstream discovery. Experimental: results are not validated. See [docs/DISCOVER.md](docs/DISCOVER.md). |
+| `pm discover` | Authorized source collection and offline evidence search. Semantic experiments are frozen and results are unverified. See [docs/DISCOVER.md](docs/DISCOVER.md). |
 
 **Setup and upkeep**
 
@@ -466,7 +465,7 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 - Every change it makes is recorded in `~/.pm-tools/write-log.jsonl`.
 - Scheduled commands never change Jira.
 - Reports are sent to Confluence or Teams only when you confirm.
-- It does not send your data to an online AI service. The one exception is
+- Check model destinations and sharing permissions. External clients may receive tool results through
   `pm mcp`, which is off unless you turn it on
   (see [docs/AUTOMATION.md](docs/AUTOMATION.md)).
 
@@ -484,10 +483,7 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 | Scheduled jobs | `~/.pm-tools/schedule.json` and `schedule.cron` |
 | Snooze decisions, notes, and meeting memory | `~/.pm-tools/decisions.json`, `inbox.json`, and `briefs/` |
 
-`state.local_path` moves the files kept in `~/.pm-tools`. To share
-decisions such as "snooze this finding", the inbox, and `pm brief`'s memory
-with a colleague, set `state.shared_path` to a synced OneDrive or
-SharePoint folder.
+`state.local_path` moves local state. Keep personal memory private. A synced `state.shared_path` can expose the inbox, snooze decisions and meeting memory to everyone with folder access. Use it only with explicit authorization for all included content.
 
 pm-tools looks for settings in this order and uses the first it finds:
 `--config FILE`, the `PM_CONFIG` environment variable, `config.yaml` in the

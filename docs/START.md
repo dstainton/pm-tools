@@ -1,10 +1,10 @@
 # Start here
 
-Five commands. That is the whole habit.
+Start with [installation and configuration](../INSTALL.md). The current version requires a workstream. See [everyday limits](EVERYDAY.md) before using notes or reports.
 
 | | Command | What you get |
 |---|---|---|
-| 1 | `pm setup` | The config, one question at a time. `pm init` is still there if you would rather edit the file. |
+| 1 | `pm setup` | Help with individual settings. `pm init` is still there if you would rather edit the file. |
 | 2 | `pm today` | The morning screen. A Sprint Goal, a numbered list, and nothing else you have to open. |
 | 3 | `pm do N` | The action numbered N. You see the write, then you confirm it once. |
 | 4 | `pm note "..."` | Capture a thought without leaving what you were doing. |
@@ -14,4 +14,4 @@ Then one step further, when you need it: `pm brief --for "Monthly portfolio revi
 
 `pm today --all` is the same list with mentions and new bugs included. `pm triage` is that list.
 
-Nothing here calls the model. The model drafts for `pm report`, `pm brief`, `pm release-notes`, `pm refine`, `pm inbox`, and `pm ready --deep`, and it stays on your machine unless you start `pm mcp`. `pm setup --section model` looks for a local server, recommends a model that fits this machine, and can install Ollama or Lemonade when you type `yes`. `model.api_key` is optional. `pm setup --section confluence` records the shared Confluence space and your team page, and shows the product and workstream folders it found under it. `pm doctor` shows how each folder was found.
+Setup can look for local model servers. The model drafts for `pm report`, `pm brief`, `pm release-notes`, `pm refine`, `pm inbox`, and `pm ready --deep`. Check that your model endpoint is approved before sending content. `pm setup --section model` looks for a local server, recommends a model that fits this machine, and can install Ollama or Lemonade when you type `yes`. `model.api_key` is optional. `pm setup --section confluence` records the shared Confluence space and your team page, and shows the product and workstream folders it found under it. `pm doctor` shows how each folder was found.

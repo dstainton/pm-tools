@@ -1,8 +1,8 @@
 # Phase 2 design: Product and workstream discovery
 
-**Status:** Historical Phase 2 proposal. The active discovery design is [Classifier-first Discovery](CLASSIFIER-DISCOVERY.md), selected 2026-10-17. Retain this document for compatibility and historical context, not as an implementation sequence.
+> **Historical design.** Experimental semantic discovery is frozen. [ADR 0002](decisions/0002-evidence-first-knowledge.md) and the [roadmap](../ROADMAP.md) govern future work. No extension or removal is authorized.
 
-**Before further implementation:** use the updated [Roadmap](../ROADMAP.md), [Classifier-first Discovery](CLASSIFIER-DISCOVERY.md), [Evaluation](DISCOVERY-EVALUATION.md) and accepted [ADR 0001](decisions/0001-pm-knowledge-graph-foundation.md) (strategic direction only). Products, workstreams, capabilities and Jira components must not be conflated. A product may have an associated workstream, not an exclusive single kind.
+Products, workstreams, capabilities and Jira components must not be conflated. A product may have an associated workstream.
 
 **Authority:** [North Star](../NORTH_STAR.md), [Roadmap](../ROADMAP.md), [Architecture](ARCHITECTURE.md), and [Agent guidance](../AGENTS.md).
 

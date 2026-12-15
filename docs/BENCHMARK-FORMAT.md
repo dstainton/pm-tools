@@ -1,6 +1,6 @@
 # Historical benchmark format and review protocol
 
-**Status:** Existing evaluation format retained for compatibility. The schema and `core.discovery_benchmark` evaluator are still current; only the deterministic candidate selector is historical. The [Classifier-first Discovery](CLASSIFIER-DISCOVERY.md) design supersedes deterministic candidate selection as the main source-discovery approach. No private APS source content should be committed or labelled as reviewed without actual review.
+> **Supporting evaluation reference.** Retain the existing format and `core.discovery_benchmark` evaluator. Candidate selection experiments are historical. Follow [current evaluation and privacy requirements](KNOWLEDGE-INTEGRITY.md).
 
 ## Files
 

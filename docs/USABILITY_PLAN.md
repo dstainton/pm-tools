@@ -1,5 +1,7 @@
 # Tranche 4 — usefulness, accessibility, and fewer commands
 
+> **Historical planning record.** Shipped behaviour may differ. See [current commands](../README.md), [accessibility requirements](ACCESSIBILITY.md) and the [roadmap](../ROADMAP.md). This record grants no implementation authority.
+
 A review of the whole CLI from the seat of the person who uses it: a product
 manager for one agile team. It asks of every command *what does a PM do
 differently because this exists*, and treats accessibility — including the

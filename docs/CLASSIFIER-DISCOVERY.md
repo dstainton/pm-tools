@@ -1,6 +1,6 @@
 # Classifier-first discovery architecture
 
-**Decision:** Owner-selected direction, 2026-10-17. **Status:** Design documentation with an initial broad-classification prototype (#105, #106), described below. Each further implementation step requires a separately scoped task. This supersedes deterministic relevance filtering and benchmark candidate sampling as the main discovery path.
+> **Historical design.** Experimental semantic discovery is frozen. [ADR 0002](decisions/0002-evidence-first-knowledge.md) and the [roadmap](../ROADMAP.md) govern future work. No extension or removal is authorized. The 2026-10-17 design led to prototypes #105 and #106.
 
 ## Goal and boundaries
 

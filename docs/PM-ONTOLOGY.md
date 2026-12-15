@@ -1,6 +1,6 @@
 # PM knowledge ontology v0.1
 
-**Status:** Working ontology v0.1, merged with #100 (filed then as "Phase 2A"; it now supports roadmap 2C). It is revised through benchmark review, not by model output. No graph infrastructure, identity promotion or source writes.
+> **Historical design.** Experimental semantic discovery is frozen. [ADR 0002](decisions/0002-evidence-first-knowledge.md) and the [roadmap](../ROADMAP.md) govern future work. No extension or removal is authorized.
 
 ## Identity versus roles
 

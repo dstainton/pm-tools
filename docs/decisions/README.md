@@ -16,3 +16,8 @@ Each record contains:
 - **Consequences:** Trade-offs and implementation impact
 
 Only the owner accepts or supersedes durable decisions. Proposed records are not implementation authority. Accepted decisions constrain subsequent work until explicitly superseded. Use GitHub PR review and the commit history rather than adding a decision-management service.
+
+## Decision index
+
+- [ADR 0002, shared local evidence](0002-evidence-first-knowledge.md) · Accepted 2026-12-14
+- [ADR 0001, knowledge graph](0001-pm-knowledge-graph-foundation.md) · Superseded by ADR 0002

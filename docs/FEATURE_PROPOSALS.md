@@ -1,5 +1,7 @@
 # What `pm` is, and what it could do next
 
+> **Historical planning record.** Shipped behaviour may differ. See [current commands](../README.md), [accessibility requirements](ACCESSIBILITY.md) and the [roadmap](../ROADMAP.md). This record grants no implementation authority.
+
 Written after reading the whole codebase (about 2,100 lines) and running every
 command end to end against a stand-in Jira. Part 1 describes the tool as it
 stands. Part 2 lists what a read of the code suggests is worth building, in

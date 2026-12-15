@@ -1,8 +1,8 @@
 # Roles
 
-Each page is the commands that suit that person, with examples. The longer
+These guides describe current commands. See [workflow limitations](../EVERYDAY.md) for notes, catch-up and reports. The longer
 reasoning is in [the journeys](../JOURNEYS.md). The design of `role`,
-`pm me`, and the two help pages is in [the plan](../ROLE_REPORTS_PLAN.md).
+`pm me`, and the two help pages is in [the historical plan](../ROLE_REPORTS_PLAN.md).
 
 | Role | Page |
 |---|---|
