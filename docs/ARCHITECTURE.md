@@ -8,6 +8,14 @@
 - Model-assisted workflows include drafting, page summaries, deeper review and inbox suggestions. Fetch and model caches serve different purposes. Existing write workflows include confirmation and publishing.
 - Experimental `pm discover` exposes checkpointed collection, raw Jira payloads, comments, history, Confluence indexing and SQLite FTS5 search. `core/discovery_fts.py` stores citations, timestamps, digests and separate structure and label data. Collection and search can run without semantic classification.
 
+## Shared evidence
+
+[`pm knowledge`](../README.md#search-approved-evidence) uses `core.knowledge.connect` and the `sync`, `status`, `retrieve` and `purge` operations. `core.knowledge_sources` reuses Jira pagination, configured membership, Confluence inventory, register properties and evidence normalization. Each inventory page, children, scope memberships, FTS5 updates and continuation commit together. Refresh rechecks visibility and children. Matching issue timestamps and space inventory versions permit reuse of descriptions and readable storage respectively. Refresh replaces mutable metadata and rechecks rendered content. Scoped page inventory can support a published v2 fallback after a v1 miss. Drafts are excluded. Tree scans can require full reads. Pagination over a changing source can miss edits. Use a fresh scan to reconcile.
+
+The private local snapshot reuses the discovery index schema in a separate file. Existing stores lack equivalent access verification and stay untouched. Collection bypasses operational caches. A versioned settings fingerprint and a complete scan begun within 24 hours gate retrieval per source. Exact references bind instance, type, record, source representation, metadata and link. The latest representation replaces its predecessor. Jira change events remain distinct historical records. Ordered document blocks, issue fields and register indicators stay separate from the original response and ranked passages. Search ranking makes no authority judgement.
+
+Only organizational records enter this store or pass the retrieval visibility filter. Never copy private notes into it. Any future audience requires its own authorized selection and retention rules. Any future document converter must retain source identity, revision and structural locators independently of search text.
+
 ## Approved direction
 
 [ADR 0002](decisions/0002-evidence-first-knowledge.md) governs shared evidence. Reuse adapters, normalized facts and indexes where scope and freshness permit. Keep operational queries and business rules appropriate to their purpose. These responsibilities do not require separate layers, services or databases.
@@ -21,7 +29,7 @@
 
 Guided setup validates Jira Cloud access before saving. Legacy setup can save before checking access. Inbox listing uses stored notes unless `--suggest` is requested. [Inbox recovery](EVERYDAY.md#inbox-recovery) protects against failed writes but cannot coordinate concurrent writers across synchronized folders. Report and changes checkpoints can advance before output succeeds. Register details depend on the reporting start date and result limits. A page catalogue cannot establish every current status. Native Confluence database rows differ from child pages.
 
-Operational and offline collection overlap. Indexed documents can be replaced on refresh. Search hits alone do not establish revision history, authority or supersession. Confluence text loses section boundaries and older records can mix labels into body text. Preserve original structure and validate coverage before relying on reuse.
+Operational and offline collection overlap. Indexed documents can be replaced on refresh. Search hits alone do not establish revision history, authority or supersession. Experimental Confluence previews can lose section boundaries and older records can mix labels into body text. Preserve original structure and validate coverage before relying on reuse.
 
 ## Experimental and deferred work
 

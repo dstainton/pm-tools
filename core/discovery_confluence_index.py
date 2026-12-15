@@ -133,6 +133,8 @@ def _published_v2_fallback(cfg, page_id):
     """
     page = sources.fetch_confluence_page_v2(cfg, page_id, body_format="storage")
     if page is not None:
+        if str(page.get("id")) != str(page_id):
+            raise ValueError("Confluence v2 returned a different page")
         status = str(page.get("status") or "").lower()
         if status == "draft":
             return None, "draft"
@@ -147,18 +149,20 @@ def _published_v2_fallback(cfg, page_id):
         # Normalize only fields used by the indexer; the Confluence tree
         # inventory has already established page membership in its space.
         normalized = {
-            "id": str(page_id), "status": "current",
+            "id": str(page_id), "status": "current", "type": "page",
+            "spaceId": page.get("spaceId"), "parentId": page.get("parentId"),
             "title": page.get("title") or "",
             "body": {"storage": storage},
             "history": {"createdDate": page.get("createdAt")},
-            "version": {"when": v2_version.get("createdAt")},
+            "version": {"when": v2_version.get("createdAt"), "number": v2_version.get("number")},
             "metadata": {"labels": {
                 "results": labels.get("results") or []}},
         }
         return normalized, "current"
 
     draft = sources.fetch_confluence_page_v2(cfg, page_id, get_draft=True)
-    if draft is not None and str(draft.get("status") or "").lower() == "draft":
+    if (draft is not None and str(draft.get("id")) == str(page_id)
+            and str(draft.get("status") or "").lower() == "draft"):
         return None, "draft"
     raise ValueError(
         "Page unavailable in Confluence v1 and v2; draft status not confirmed")

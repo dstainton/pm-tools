@@ -158,6 +158,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
 
     url = _api(cfg, "search/jql")
     issues, token, seen_tokens, pages = [], None, set(), 0
+    membership_keys = set() if cfg.get("_require_complete_keys") and fields == ["key"] else None
     complete, reason = False, ""
     while True:
         body = {"jql": jql, "fields": _field_list(fields),
@@ -183,6 +184,20 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         page = data["issues"]
         issues.extend(page)
         next_token = data.get("nextPageToken")
+        if membership_keys is not None:
+            # Reject repeated pages even if the service keeps issuing fresh tokens.
+            for row in page:
+                key = row.get("key") if isinstance(row, dict) else None
+                if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*-[0-9]+", key)
+                        or key.upper() in membership_keys):
+                    raise IncompleteMembership("Invalid or repeated Jira membership records. Retry sync.")
+                membership_keys.add(key.upper())
+            last = data.get("isLast")
+            if ((next_token is not None and (not isinstance(next_token, str) or not next_token.strip()))
+                    or (next_token and last is not False and "isLast" in data)
+                    or (not next_token and last is not True)):
+                reason = "Invalid Jira membership continuation"
+                break
         if len(issues) > len(page):
             from core import progress
             progress.note(f"{len(issues)} issues")
@@ -694,12 +709,21 @@ def fetch_model_ids(endpoint, api_key="", timeout=15):
 #  Jira — workstream discovery
 # ---------------------------------------------------------------------------
 
+class IncompleteMembership(ValueError):
+    """A partial key set cannot establish scoped evidence membership."""
+
+
 def fetch_jira_keys(cfg, jql):
     """Return every Jira issue key matching JQL, paging until exhausted.
 
     Used to discover the Epics (and directly tagged issues) that define a
     workstream, so it deliberately ignores the item cap and fetches only keys.
     """
+    if cfg.get("_require_complete_keys"):
+        result = search_issues(cfg, jql, fields=["key"], max_items=0, with_metadata=True)
+        if not result["complete"]:
+            raise IncompleteMembership("Incomplete Jira membership. Check access and retry sync.")
+        return [row["key"] for row in result["issues"]]
     return [iss["key"] for iss in
             search_issues(cfg, jql, fields=["key"], max_items=0)
             if iss.get("key")]
@@ -1145,12 +1169,14 @@ def list_confluence_inventory(cfg, space, start=0, limit=25, ancestor_id=None, c
         response = send(
             "GET", url,
             params={"cql": cql, "start": start, "limit": limit,
-                    "expand": "version,space,ancestors"},
+                    "expand": "version,space,ancestors,metadata.labels"},
             auth=(block["email"], block["api_token"]),
             headers={"Accept": "application/json"}, timeout=60)
         response.raise_for_status()
         payload = response.json()
-        return {"results": payload.get("results") or [],
+        if not isinstance(payload.get("results"), list):
+            raise ValueError("Invalid Confluence inventory response")
+        return {"results": payload["results"],
                 "has_more": bool((payload.get("_links") or {}).get("next"))}
     from core import pages
     data = pages.cache_fetch(cfg, "confluence-inventory-v2",
@@ -1249,7 +1275,7 @@ def fetch_confluence_page(cfg, page_id):
         url = f"{block['base_url'].rstrip('/')}/rest/api/content/{page_id}"
         resp = send(
             "GET", url,
-            params={"expand": "version,space,history,body.storage,metadata.labels,ancestors"},
+            params={"expand": "version,space,history,body.storage,body.view,metadata.labels,ancestors"},
             auth=(block["email"], block["api_token"]),
             headers={"Accept": "application/json"},
             timeout=60,
@@ -1315,8 +1341,9 @@ def list_confluence_comments(cfg, content_id, start=0, limit=25):
         headers={"Accept": "application/json"}, timeout=60)
     response.raise_for_status()
     payload = response.json()
-    return payload.get("results") or [], bool(
-        (payload.get("_links") or {}).get("next"))
+    if not isinstance(payload.get("results"), list):
+        raise ValueError("Invalid Confluence comment response")
+    return payload["results"], bool((payload.get("_links") or {}).get("next"))
 
 
 def fetch_remote_links(cfg, key):

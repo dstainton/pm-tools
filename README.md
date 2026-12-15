@@ -29,7 +29,8 @@ It runs on your computer and supports local model assistance. Use only approved 
 | During the day | `pm note "..."` | Jots down an idea in a second. File it as a Jira ticket later with `pm inbox`. |
 | Daily Scrum | `pm daily` | What moved since yesterday, and who is working on what now. |
 | Before Sprint Planning | `pm ready` | A pass or fail for each ticket against your team's "ready" rules. |
-| Assessing an inherited backlog | `pm assess` | A complete-project open-issue inventory, short review summary, and detailed Markdown report. |
+| Assessing an inherited backlog | `pm knowledge` | [Collect, check, search, inspect or remove local evidence](#search-approved-evidence). |
+| `pm assess` | A complete-project open-issue inventory, short review summary, and detailed Markdown report. |
 | Tidying the backlog | `pm lint` | Tickets with missing details, such as no estimate, no parent, or dates that do not make sense. |
 | Fixing the gaps | `pm refine` | Draft titles, acceptance criteria, and estimates you can edit and then send to Jira. |
 | Before a meeting | `pm brief --for "Monthly review"` | What changed since you last met that group, and what you need from them. |
@@ -327,6 +328,28 @@ once. A page that appears in both is only listed once.
 
 ---
 
+## Search approved evidence
+
+Only collect content you are authorized to retain locally. Check your configured projects, Confluence spaces, page trees and registers first. A Jira project alone is enough. No model is needed.
+
+```text
+pm knowledge sync
+pm knowledge status
+pm knowledge search "capacity decision"
+pm knowledge search "capacity" --project APP --limit 5 --offset 5
+pm knowledge show REFERENCE
+```
+
+Replace `REFERENCE` with the reference printed below a match. Search matches all words anywhere in one record, shows five matches by default and accepts a limit of 1 to 50. Search and show also accept `--source jira`, `--source confluence`, `--product` and `--workstream`. Filters must match the same configured scope. A project hit can lack product membership. Use `--json` for structured results with progress on standard error. **Show with JSON includes the original retained content.** Protect redirected output as carefully as the source.
+
+Sync reads up to 20 inventory pages per source per run, plus comments and selected history. Change the budget with `--pages` or choose one source with `--source`. Run the same command again to continue after a cap, cancellation or temporary failure. Check settings and permissions after access errors. Use `--restart` for an expired continuation. An incomplete sync exits unsuccessfully. After completion, sync again to refresh.
+
+- **Coverage** counts observations on committed pages. Scanned includes unique retrieved records, duplicates and exclusions. Retrieved includes reused records and equals committed. Indexed plus unindexed equals committed. Empty counts records without extractable body text. These can still match titles or metadata (metadata_only). Show can inspect retained records by exact reference even without searchable text. Unsupported types, out-of-scope documents and filtered changes count as exclusions. Failed counts a failed attempt. Uncommitted counts a returned batch rolled back before saving. A request that failed partway can leave the number of unseen records unknown.
+- **Limits** include direct Confluence comments, blog posts in space scans and selected Jira changes such as status, parent and components. Embedded content and formatting can be lost. A complete scan covers visible responses only. Check the original link before relying on status, authority or applicability. A replaced revision can become unavailable.
+- **Refresh** checks visibility separately from content. Results flag Jira descriptions reused by update time and Confluence storage reused by version. Rendered text needs a fresh read. Missing metadata stays unknown. Incomplete Jira membership, including a parent expansion limit, withholds Jira results until resolved. Follow the coverage message and repeat sync.
+- **Access** is checked during collection. Offline search cannot detect later permission changes. It withholds a source during refresh, on failure, after relevant settings change or 24 hours after the scan began. Run sync before sensitive use. Only a completed scan removes records absent from its scope. Removal from this snapshot does not prove source deletion.
+- **Removal** uses `pm knowledge purge --source confluence --yes` for one source or `pm knowledge purge --yes` for both. This clears local knowledge, indexes and checkpoints, including withheld data. It leaves the source, personal notes, experimental stores, exports and backups untouched. Purge promptly if retention authority changes. Keep the database in a private local folder. It is unencrypted.
+
 ## The AI model
 
 These commands use an AI model to write or judge text: `pm report`,
@@ -405,6 +428,7 @@ pm schedule add warm --at 07:00
 
 | Command | What it does |
 |---|---|
+| `pm knowledge` | [Collect, check, search, inspect or remove local evidence](#search-approved-evidence). |
 | `pm assess` | Scans all open issues in the Jira project, even outside workstreams. Prints a brief summary and writes a Markdown report to the output folder. By default it reads the projects your workstreams use, then `jira.project`; `--project APS,OPS` chooses them. Completed and excluded issues are counted separately, and an incomplete inventory is reported explicitly. |
 | `pm lint` | Checks every ticket against simple rules: estimate, parent, dates, acceptance criteria, stalled work. |
 | `pm ready` | Pass or fail per ticket against your team's ready rules. `--plan` groups that by Epic for planning. `--deep` also lists the AI model's suggestions on titles and criteria; they never change the pass or fail. |
@@ -489,6 +513,7 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 |---|---|
 | Your settings | `~/.pm-tools/config.yaml` |
 | Reports and other output | `~/.pm-tools/out` (change it with `output.directory`) |
+| Local knowledge | `~/.pm-tools/knowledge.sqlite` |
 | Remembered results | `~/.pm-tools/cache` |
 | Record of Jira changes | `~/.pm-tools/write-log.jsonl` |
 | This morning's numbered list | `~/.pm-tools/today.json` |

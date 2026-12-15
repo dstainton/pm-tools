@@ -94,6 +94,13 @@ CATALOGUE = {
         "related": ("coverage", "lint"),
         "common": ("project", "out", "refresh"),
     },
+    "knowledge": {
+        "summary": "Sync approved evidence, check coverage and search locally.",
+        "examples": ("pm knowledge sync", "pm knowledge status", 'pm knowledge search "capacity"',
+                     "pm knowledge show REFERENCE", "pm knowledge purge --yes"),
+        "related": ("setup", "doctor", "assess"),
+        "common": ("source", "project", "product", "workstream", "limit", "json"),
+    },
     "discover": {
         "summary": "Review configured products and workstreams, without Jira requests.",
         "examples": ("pm discover", "pm discover --export"),
@@ -206,7 +213,7 @@ CATALOGUE = {
 
 INTENTS = (
     ("Start the day", ("today", "changes", "do", "daily", "me", "note")),
-    ("Shape the backlog", ("discover", "assess", "ready", "refine", "lint", "show", "inbox", "triage")),
+    ("Shape the backlog", ("knowledge", "discover", "assess", "ready", "refine", "lint", "show", "inbox", "triage")),
     ("Report", ("report", "brief", "metrics", "release-notes")),
 )
 

@@ -238,6 +238,9 @@ def membership_jql(cfg, ws, include):
         tagged = get_tagged_issue_keys(cfg, ws)
         cap = settings["max_parent_keys"]
         if tagged and cap and len(tagged) > cap:
+            if cfg["jira"].get("_require_complete_keys"):
+                raise sources.IncompleteMembership(
+                    "Incomplete Jira membership. Review membership.max_parent_keys and retry sync.")
             print(f"  (note: {len(tagged)} directly tagged issues in "
                   f"{ws.get('abbrev', '?')} — not expanding their sub-tasks; "
                   f"raise membership.max_parent_keys to include them)")
