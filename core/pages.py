@@ -292,6 +292,8 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
              if name not in dropped]
     scope = "labelled" if opts["scope"] == "labelled" else "space"
     cql = filters.build_cql(ws, cfg, scope=scope, types=types)
+    if not cql and limited is not None and (ws.get("confluence_page") or ws.get("confluence_page_id")):
+        limited.add(ws["abbrev"])
     if not cql and not opts.get("follow_jira_links"):
         return []
     since = _window_start(window)
@@ -338,6 +340,8 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
                 seen.add(page_id)
                 pages.append(page)
     pages.sort(key=lambda page: page.get("updated") or "", reverse=True)
+    if limited is not None and len(pages) > opts["max_pages"]:
+        limited.add(ws["abbrev"])
     kept = pages[: opts["max_pages"]]
     return apply_excerpt(kept, opts, cutoff=None)
 

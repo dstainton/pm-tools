@@ -464,7 +464,7 @@ pm schedule add warm --at 07:00
 
 | Command | What it does |
 |---|---|
-| `pm report` | The update for your role. Product management opens on what needs attention. Analyst, developer, and service designer each get a different report. Leadership stays short. Partner stays safe to send outside the team. `--audience` overrides the role for one run. `--sources full` adds the source tables. |
+| `pm report` | The update for your role. Product management opens on what needs attention. Analyst, developer, and service designer each get a different report. [Leadership updates](docs/EVERYDAY.md#director-update) show current commitments and optional reviewed decision evidence. Check partner content and permission before distribution. `--audience` overrides the role for one run. `--sources full` adds the source tables. |
 | `pm brief --for "NAME"` | Meeting preparation for one group. Add `--topic "Juniper" --note 7` for [private preparation](docs/EVERYDAY.md#private-meeting-preparation). `--debrief notes.md` turns your meeting notes into decisions and actions. |
 | `pm metrics` | How much the team finishes each week, in issues and story points, how long work takes, and a projected finish. The projection is the mean date plus or minus days, and the same window in sprints, labelled with its fiscal quarter, for example `20 Jan 2027 ± 21 d (F27-Q4) · 4.1 ± 1.5 sprints`. It appears once three issues finish in the window. `metrics.year_end` sets the fiscal year-end (default `03-31`). `pm metrics --sprint` is the Sprint review. |
 | `pm release-notes` | Finished work since a date (`--since`) or in a release (`--version`). |

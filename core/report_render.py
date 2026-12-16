@@ -235,6 +235,17 @@ def _marked_for(entry, room):
     """True when a field or label names the room. A title is not enough."""
     room = (room or "").lower()
     fields = entry.get("fields") or {}
+    if room == "leadership":
+        if any(str(label).casefold() in {"leadership", "needs-leadership", "leadership-needed",
+                                         "leadership-decision"} for label in entry.get("labels") or []):
+            return True
+        for key, value in fields.items():
+            key, value = str(key).strip().casefold(), str(value).strip().casefold()
+            if key in {"needed from", "decision by", "input from", "escalate to"} and value == room:
+                return True
+            if key in {"leadership", "leadership needed", "needs leadership"} and value in {"yes", "true"}:
+                return True
+        return False
     for key, value in fields.items():
         blob = f"{key} {value}".lower()
         if room and room in blob:
@@ -438,6 +449,8 @@ def current_register_lines(record, level, period=None):
             detail += ")"
             if entry.get("summary"):
                 detail += " " + entry["summary"]
+        if level == "leadership" and _marked_for(row, level):
+            label = "Leadership attention requested. " + label
         lines.append(f"- {label}: {link}{detail}")
     return lines
 
@@ -450,7 +463,7 @@ def register_block(record, level="pm", opts=None):
     since = opts.get("since") or ""
     new_n = sum(1 for e in record.get("entries") or [] if e.get("change") == "new")
     changed_n = sum(1 for e in record.get("entries") or [] if e.get("change") == "changed")
-    count = f"{record.get('total') or 0} entries"
+    count = "1 entry" if record.get("total") == 1 else f"{record.get('total') or 0} entries"
     if new_n or changed_n:
         bits = []
         if new_n:
@@ -882,10 +895,14 @@ def render_leadership(cfg, groups, rows, summaries, window):
         f"_Audience: {name} · Window: {label} · Generated {today}_",
         "",
     ]
+    lines.extend(["Workstreams: " + ", ".join(ws["abbrev"] for ws, _ in rows), "",
+                  "Delivery activity alone cannot establish product outcomes. "
+                  "Check generated summaries against the records below.", ""])
     if not several:
         lines.extend([
             "## Summary",
             "",
+            "_Generated narrative for review._", "",
             "\n\n".join(summaries) if summaries else "Nothing this period.",
             "",
         ])
@@ -903,9 +920,15 @@ def render_leadership(cfg, groups, rows, summaries, window):
             lines.append(f"Product Goal: {goal}")
             lines.append("")
         if several:
+            lines.extend(["### Generated summary for review", ""])
             lines.append(summaries[index] if index < len(summaries) else "Nothing this period.")
             lines.append("")
         product_rows = [by_ws.get(ws["abbrev"]) or {} for ws in streams]
+        for ws, row in zip(streams, product_rows):
+            if row.get("leadership_facts"):
+                lines.extend([f"### {ws['abbrev']} comparison and current commitments", "",
+                              *row["leadership_facts"], ""])
+        lines.extend(["### Current delivery", ""])
         lines.append(_story_points_line(product_rows))
         lines.append("")
         lines.append("| Epic | Workstream | Status | Issues completed / total | Signal | Target |")

@@ -95,7 +95,7 @@ What the product manager runs:
 
 1. The night before, or that morning. `pm warm --audience pm,leadership` prepares the summaries. `pm schedule add warm --at 07:00` can do this on a timer once `audiences.warm` lists `pm` and `leadership`. Scheduled commands never write to Jira.
 2. Before the meeting. `pm brief --for "Leadership" --audience leadership` is an Epic table, the decisions that room owes, and overdue or blocked work counted by Epic. The first run has no "since last time". The next run remembers this audience.
-3. The Sprint review of record. `pm report --sprint --audience leadership` uses the open Sprint as the window and writes the leadership file. The sources list is Epics and documents.
+3. The Sprint review of record. `pm report --sprint --audience leadership` uses the open Sprint as the window and writes the leadership file. Check the current commitments and register requests against the generated narrative. See [Director update](EVERYDAY.md#director-update) for reviewed evidence and coverage limits.
 4. When they ask for the numbers. `pm metrics --audience leadership` is rate, median cycle time, open count, and landing. It leaves out the aging ticket list and the forecast-points column.
 5. When they ask what shipped. `pm release-notes --audience leadership --since YYYY-MM-DD` groups finished work by Epic and counts it.
 6. After you have read the file. `pm publish` sends it. `pm brief --for "Leadership" --debrief notes.md` files what the room decided.

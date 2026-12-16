@@ -196,7 +196,8 @@ def list_entries(cfg, reg, root_id):
         page = pages.normalise(raw, base)
         page["fields"] = properties(page.get("storage"), wanted)
         row = {key: page[key] for key in ("page_id", "title", "version", "updated", "labels", "url")}
-        row.update(status=status_of(page, reg), high=_high(page, reg))
+        row.update(status=status_of(page, reg), high=_high(page, reg),
+                   fields=page["fields"])
         rows.append(row)
     return rows
 

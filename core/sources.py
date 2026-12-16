@@ -775,7 +775,10 @@ def fetch_jira(cfg, jql, tag_prefix, start_index):
     if not jql:
         return [], start_index
 
-    issues = search_issues(cfg, jql, fields=_report_fields(cfg))
+    fields = _report_fields(cfg)
+    if cfg.get("_report_links") and "issuelinks" not in fields:
+        fields.append("issuelinks")
+    issues = search_issues(cfg, jql, fields=fields)
 
     items, idx = [], start_index
     for iss in issues:
@@ -809,6 +812,8 @@ def fetch_jira(cfg, jql, tag_prefix, start_index):
         item["issuetype"] = (f.get("issuetype") or {}).get("name") or ""
         item["labels"] = list(f.get("labels") or [])
         item["due"] = f.get("duedate") or ""
+        if cfg.get("_report_links") and isinstance(f.get("issuelinks"), list):
+            item["links"] = issue_links(f["issuelinks"])
         item["updated"] = f.get("updated")
         parent = f.get("parent") or {}
         if not parent and cfg.get("epic_link_field") and cfg.get("epic_link_field") != "parent":

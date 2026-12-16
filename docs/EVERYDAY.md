@@ -62,6 +62,32 @@ With an existing snapshot, one flagged reminder and an open decision last edited
 
 The examples count commands, with mocked source reads. They do not measure elapsed time or human adoption.
 
+## Director update
+
+Start with `pm report --audience leadership --product IP`. Replace IP with your product. Add `--since YYYY-MM-DD` or `--sprint` to revisit a period without updating memory. Use `--refresh` for fresh operational reads.
+
+Read the generated summary as a draft. Check the Jira comparison against the previous report for each workstream, even for a named window. The window controls document and register changes and a named Sprint selects Sprint work. Check current Epic targets, open decisions and highlighted risks separately. A missing item needs verification. A goal gives context. Delivery counts alone cannot show whether the goal was met.
+
+- Look for **Leadership attention requested** on current items. Use an explicit label such as `needs-leadership` or a configured register field such as `Needed from` with value `Leadership`. Check unknown statuses directly.
+- Read **Work under** as a link involving an issue within that Epic. Confirm an unconfirmed endpoint in Jira before describing a blocker as outstanding. Use `pm today --all` privately for ticket details. Only the accessible sprint and roadmap results are checked here. The report shows up to five distinct blocking descriptions and five open or uncertain Jira items of type Milestone or Commitment per workstream. Epic dates remain in the delivery table.
+- If a source limit is reached, check Jira or Confluence directly. Narrow the workstream or adjust the approved limit and retry. A full batch can be the last one. Detected incomplete collection leaves comparison memory unchanged.
+
+### Add a reviewed decision
+
+This step is optional. Keep private preparation, terminal logs and notes out of the file. Use the following example only where the organization authorizes leadership sharing and recognizes the Confluence label `leadership-visible` for that purpose.
+
+1. Privately run `pm knowledge ask Juniper --product IP --lexical` or `pm knowledge search Juniper --product IP`. Check gaps, open the source links and review each full revision. Use `pm knowledge show REFERENCE` to inspect the retained passage. Include any competing decisions or replacements in the review.
+2. Check the recipients, destination, permissions, names, title, opening passage and decision fields. If unsure, leave the evidence private. Never add a label to work around a restriction.
+3. Copy the references printed below the chosen records. Replace FIRST and SECOND in the example. Use one to five selections for one decision history.
+
+```text
+pm report --audience leadership --product IP --leadership-ref FIRST --leadership-ref SECOND --confirm-leadership-sharing --json
+```
+
+The confirmation attests to distribution permission. It grants no access and does not approve publishing. Only current, in-scope Confluence pages with **only** the leadership sharing label can qualify. A workstream filter requires matching workstream membership. The tool checks a complete recent snapshot and reads each page again. It cannot verify every organizational restriction. A missing, changed, excluded, restricted or unsuitable excerpt withholds the entire comparison. Cached-only operation also withholds it. Check `pm knowledge status`, refresh authorized evidence if needed, review the new references and retry. Optional context has no comparison memory of its own.
+
+Check the recorded status, revision, source block, effective date and any unresolved precedence before forwarding. The comparison covers selected records only. A newer proposal alone cannot replace an approved decision. Review the complete Markdown file and destination before using `pm publish`. Partner reports never accept these selections.
+
 ## Inbox recovery
 
 With the M2.1 fix, only a missing `inbox.json` starts an empty inbox. If reading fails, stop and check folder access and synchronization. Keep a private copy of a damaged file before restoring a verified backup. Do not delete it to start over. A failed save leaves the previous inbox in place. Check space, permissions and file locks before trying a local edit again.

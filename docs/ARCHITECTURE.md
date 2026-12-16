@@ -18,13 +18,19 @@ The private local snapshot reuses the discovery index schema in a separate file.
 
 Hybrid ranking boosts overlapping lexical candidates and uses semantic leads on a miss. Both paths follow bounded terminology, dependency and decision links and recheck exact references within scope. SQLite retains passage vectors by reference, word offset and a digest of model settings, dimension and input. Replacement and purge cascade to vectors. Similarity establishes neither authority nor sufficiency. Text and JSON report the mode, fallback and evidence gaps.
 
-Only organizational records enter this store or pass the retrieval visibility filter. Never copy private notes into it. Any future audience requires its own authorized selection and retention rules. Any future document converter must retain source identity, revision and structural locators independently of search text.
+Only organizational records enter this store or pass the retrieval visibility filter. Never copy private notes into it. Shared reporting requires separate distribution authorization and retention controls. Any future document converter must retain source identity, revision and structural locators independently of search text.
 
 ## Personal workflows
 
 `commands.awareness` connects current register catalogues, scoped inbox reads, Jira due dates and explicit issue links to the personal commands. Today reads knowledge coverage only. Brief passes an optional topic and scope to `core.answers.ask` with the original workstream settings. It renders private evidence, selected notes and personal delivery context separately from the audience file. No private preparation enters shared reporting, debrief prompts or publishing. Daily screen and JSON output flush before atomic replacement of the numbered action file. Dependency checks use both Jira status categories, including available linked issue fields.
 
 Each meeting checkpoint includes its effective product and workstream selection. Changed selections and explicit windows leave it untouched. Confluence collection limits are detected before filtering and prevent advancement. Bounded document presentation discloses omissions separately. The optional inbox `follow_up` boolean defaults to false. Existing storage, permissions and filing recovery apply.
+
+## Leadership reporting
+
+`commands.report` keeps product grouping, operational summaries, register catalogues and audience checkpoints. It reuses the explicit Jira link checks from `commands.awareness` with Epic-level endpoint descriptions. Leadership and partner page and register filtering runs before report summarization. Non-PM JSON uses the final audience sections and displayed table cells to avoid exporting hidden raw records. Local comparison files are private operational data.
+
+[Reviewed context](EVERYDAY.md#add-a-reviewed-decision) runs after model work. `core.report_evidence` uses M3 exact Confluence references, an explicit distribution confirmation and the sole source label `leadership-visible`. It requires current scope, a complete scan under 24 hours old, unchanged source content and a fresh direct read. Leadership reporting reserves that label for reviewed excerpts and omits those pages from ordinary operational summaries. It also skips private, confidential, restricted and configured excluded labels. M4 supplies the opening block and deterministic decision checks. Table-only, truncated or unavailable selections fail together. Optional evidence never enters prompts or checkpoints. Existing publish preview and approval apply to the completed file.
 
 ## Approved direction
 

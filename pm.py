@@ -477,6 +477,10 @@ def build_parser():
     p_report.add_argument("--sources", choices=["compact", "full"], default=None,
                           help="compact keeps inline citations (default). "
                                "full adds the source tables.")
+    p_report.add_argument("--leadership-ref", action="append", metavar="REFERENCE",
+                          help="Reviewed Confluence reference from pm knowledge search (up to five)")
+    p_report.add_argument("--confirm-leadership-sharing", action="store_true",
+                          help="Confirm permission to share these revisions with this leadership audience")
     p_report.add_argument("--json", action="store_true",
                           help="Also write the gathered report as JSON")
     p_report.set_defaults(func=report.run, needs_config=True)

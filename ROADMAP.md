@@ -8,9 +8,9 @@ Implementation of M0 through M4 is complete and accepted. **M1.3 human adoption 
 - M1 guided setup and M2 reliability work merged in [#114](https://github.com/dstainton/pm-tools/pull/114) and [#121](https://github.com/dstainton/pm-tools/pull/121).
 - M3 unified knowledge foundation merged in [#122](https://github.com/dstainton/pm-tools/pull/122) with the documented limitations.
 - M4 merged in [#123](https://github.com/dstainton/pm-tools/pull/123). The product owner accepted and closed M4 on 2026-12-16 within the revised scope of [hybrid evidence retrieval and deterministic reasoning](docs/decisions/0003-hybrid-knowledge.md).
-- M5A (M5.1, M5.2 and M5.4) merged in [#124](https://github.com/dstainton/pm-tools/pull/124). The product owner accepted and closed M5A on 2026-12-16 with the documented limitations. [Everyday workflows](docs/EVERYDAY.md#current-matters) integrate current obligations, private follow-ups and cited topic retrieval for meeting preparation.
+- M5A (M5.1, M5.2 and personal M5.4 workflows) merged in [#124](https://github.com/dstainton/pm-tools/pull/124). The product owner accepted and closed M5A on 2026-12-16 with the documented limitations. [Everyday workflows](docs/EVERYDAY.md#current-matters) integrate current obligations, private follow-ups and cited topic retrieval for meeting preparation.
 
-**M5 remains open.** M5B shared reporting has not started and requires separate owner authorization. [ADR 0003](docs/decisions/0003-hybrid-knowledge.md) remains authoritative. Further model-assisted interpretation, iterative gathering and generated synthesis are deferred pending demonstrated user need.
+**M5 remains open.** [M5B leadership reporting and final integration](docs/M5-REVIEW.md) are implemented pending independent review and product owner acceptance. [ADR 0003](docs/decisions/0003-hybrid-knowledge.md) remains authoritative. Further model-assisted interpretation, iterative gathering and generated synthesis are deferred pending demonstrated user need.
 
 Drew Stainton approved M0C decisions D01–D07 on 2026-12-14 and subsequently approved the roadmap, assignment identifiers and sequence below. Each implementation assignment still requires separate owner authorization.
 

@@ -108,6 +108,8 @@ def output_name(cfg, who, date):
 
 
 def partner_visible_epic(epic, ws, opts):
+    if excluded(epic, opts):
+        return False
     labels = {str(label).lower() for label in (epic.get("labels") or [])}
     wanted = {str(label).lower() for label in (opts.get("epic_labels") or [])}
     if labels & wanted:
@@ -116,6 +118,8 @@ def partner_visible_epic(epic, ws, opts):
 
 
 def partner_visible_page(page, opts):
+    if excluded(page, opts):
+        return False
     labels = {str(label).lower() for label in (page.get("labels") or [])}
     wanted = {str(label).lower() for label in (opts.get("page_labels") or [])}
     return bool(labels & wanted)
@@ -140,3 +144,14 @@ def redact(text, names, allowed_keys, drop_all_keys=False):
             continue
         kept.append(line)
     return "\n".join(kept), removed
+
+
+def leadership_visible(page, opts):
+    labels = {str(label).casefold() for label in page.get("labels") or []}
+    # A reviewed excerpt must never be included automatically as an operational summary.
+    return not labels.intersection({"leadership-visible", "private", "restricted", "confidential"}) and not excluded(page, opts)
+
+
+def excluded(item, opts):
+    labels = {str(label).casefold() for label in item.get("labels") or []}
+    return bool(labels.intersection(str(label).casefold() for label in opts.get("exclude_labels") or []))
