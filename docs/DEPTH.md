@@ -1,7 +1,9 @@
 # Going further
 
-- Workstreams are Jira Components. `pm setup` proposes one workstream per Component. `pm workstreams check` shows what that membership sees.
-- `pm doctor` names the fix under each warn or FAIL line. A blank model is `pm setup --section model`, a blank field is `pm doctor --discover-fields`, a Confluence folder is `pm setup --section confluence --workstream SDX`, and a register is `pm setup --section registers`. The command shows the lines and asks once. `--section model` probes the servers in `local_models` and, when none answer, can install Ollama or Lemonade after you type `yes`.
+- Use `pm setup --guided` to select a Jira component for a workstream. Other membership rules are available. Check what they include with `pm workstreams check`.
+- Run `pm doctor` for diagnostics. Use `pm doctor --discover-fields` for custom fields and `pm setup --section registers` for registers.
+- [Local chat and embedding setup](../INSTALL.md#local-model) is optional. Keep a working server. Run `pm report --facts` to avoid drafting and `pm knowledge ask "APP-17" --lexical` to search by words and links. Neither command refreshes the [evidence snapshot](AUTOMATION.md#knowledge-refresh).
+
 - `pm warm` fills the model cache in this order: review, page summaries (including changed register entries), the report, then the inbox. `pm warm --pages` is the right grain for Confluence: one summary per page version, not per report. `--audience pm,leadership` warms both levels. Any report profile can sit in that list. A plain `pm warm` uses `audiences.warm`, not `role`. When `pm` and a nameless shape are warmed together, each prompt is cached on its own.
 - `pages.excerpt_chars` is the budget for a Confluence page. Issue details stay short. A decision page is not cut to 180 characters.
 - `pm metrics` shows story points and the fiscal quarter. `metrics.year_end` defaults to 31 March. The fiscal year is the year of the next year-end, written F27 for fiscal 2027, and a quarter is written F27-Q3. Landing is the mean date plus or minus one standard deviation, and the same window in sprints at the open sprint's length. It stays hidden until three items have finished in the window.

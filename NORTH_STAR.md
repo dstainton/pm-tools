@@ -16,7 +16,7 @@ pm-tools is a local-first product management and knowledge assistant. It reduces
 - Design for [accessibility](docs/ACCESSIBILITY.md) from installation through everyday use. Offer one clear starting point, manageable results and an obvious next action. Start with a Jira project and refine scope progressively.
 - Use evidence to connect product strategy to priorities and measurable outcomes. Weigh trade-offs against commitments and dependencies. Judge work by its intended value and maturity. Preserve assessment, readiness, metrics and reporting. Throughput alone cannot demonstrate value. An incomplete backlog is a supported starting point.
 - Uphold [knowledge integrity and privacy](docs/KNOWLEDGE-INTEGRITY.md). Distinguish observations, calculations, interpretations and gaps. Explain uncertainty. Let people check material conclusions.
-- Prefer simple, maintainable, deterministic processing. Use authorized local inference for bounded assistance. Keep personal notes private and respect organizational information controls.
+- Prefer simple, maintainable, deterministic processing. Keep chat and embedding search optional and separately authorized. Preserve factual preparation and lexical retrieval without inference. [ADR 0003](docs/decisions/0003-hybrid-knowledge.md) governs interpretation. Keep personal notes private and respect organizational information controls.
 - Preserve useful write workflows. People review and explicitly approve consequential changes and distribution. Keep those actions auditable and check for conflicts.
 
 ## Boundaries

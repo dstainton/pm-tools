@@ -1,17 +1,55 @@
-# Start here
+# Your first working session
 
-Start with [installation and configuration](../INSTALL.md). Start with `pm setup --guided` and `pm assess` for Jira alone. The daily workflow below needs a workstream. See [everyday limits](EVERYDAY.md) before using notes or reports.
+[Install pm-tools](../INSTALL.md) and run `pm setup --guided` with your Jira Cloud project link. Check the site before entering credentials. Use a private terminal.
 
-| | Command | What you get |
-|---|---|---|
-| 1 | `pm setup` | Help with individual settings. `pm init` is still there if you would rather edit the file. |
-| 2 | `pm today` | The morning screen. Check the Sprint Goal, numbered actions and read-only current matters. |
-| 3 | `pm do N` | The action numbered N. You see the write, then you confirm it once. |
-| 4 | `pm note "..."` | Capture a thought without leaving what you were doing. |
-| 5 | `pm daily` | The Daily Scrum snapshot, written to a file. `--print` also shows it on screen. |
+## Check access
 
-Then one step further, when you need it: `pm brief --for "Monthly portfolio review"` before a meeting, and `pm report` on a Friday. `role` in the settings file chooses that file. `--audience leadership`, `--audience work`, or `--audience partner` overrides it for one run, on `pm report`, `pm brief`, `pm release-notes`, and `pm metrics` (which has no partner view). `pm me` is your own open tickets. `pm warm` fills the model cache overnight (review, page summaries, report, inbox).
+```text
+pm doctor
+pm assess
+```
 
-`pm today --all` adds detail, private follow-up text, mentions and new bugs. See [current matters and meeting preparation](EVERYDAY.md#current-matters).
+Check the project name, warnings, and assessment file location. If you have only a project, you can stop here. Run `pm setup --guided` again to add a product and workstream for the daily screen.
 
-Setup can look for local model servers. The model drafts for `pm report`, `pm brief`, `pm release-notes`, `pm refine`, `pm inbox --suggest`, `pm inbox create`, and `pm ready --deep`. Check that your model endpoint is approved before sending content. `pm setup --section model` looks for a local server, recommends a model that fits this machine, and can install Ollama or Lemonade when you type `yes`. `model.api_key` is optional. `pm setup --section confluence` records the shared Confluence space and your team page, and shows the product and workstream folders it found under it. `pm doctor` shows how each folder was found.
+## Start each day
+
+```text
+pm today
+```
+
+Check scope, freshness, and incomplete sources. Use `pm today --plain` for simpler text. Wait for a successful result. Only numbered actions can be selected. If the action you want is **17**, type `pm do 17`. Check the ticket and preview before confirming. Cancel if anything looks wrong. A new list gets new numbers. Never use a number from an older list.
+
+## Remember something
+
+```text
+pm note "Check supplier consent"
+pm inbox --find supplier
+```
+
+Use the **note number** returned by the inbox. If it is 7, set a review date and deadline using your own dates.
+
+```text
+pm inbox edit 7 --review 2027-03-08 --due 2027-03-12
+pm inbox list 7
+```
+
+The reminder returns on the review date or sooner for a close deadline. When finished, use `pm inbox edit 7 --clear-follow-up` to keep the note without the reminder.
+
+## Check a decision
+
+Only after approval for local copies, run `pm knowledge sync`, then `pm knowledge status`. Repeat sync for an unfinished page budget. Replace Juniper with a familiar project or issue.
+
+```text
+pm knowledge ask "What was approved for Juniper?" --lexical
+```
+
+Check the citations and gaps against the originals. An incomplete source or a proposal can leave the answer unresolved. See [approved folders](FILES.md) and [maintenance](AUTOMATION.md#knowledge-refresh).
+
+## Prepare and report
+
+```text
+pm brief --for "Planning" --facts
+pm report --facts
+```
+
+These commands work without chat. Review the saved files, coverage, and intended recipients. Keep private notes and terminal output separate. For your next session, remember `pm today` and `pm help`. See [everyday commands](EVERYDAY.md), [role guides](roles/README.md), and [optional inference](../INSTALL.md#local-model).

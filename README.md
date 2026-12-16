@@ -1,15 +1,13 @@
 # pm-tools
 
-pm-tools is a local-first assistant for product managers, business analysts and scrum masters working with Jira. You type short
-commands such as `pm today` or `pm report`, and it reads your Jira (and,
-if you like, Confluence, SharePoint and approved folders) and tells you what needs your
-attention, what changed, and what is ready for the next Sprint.
+Start with `pm today` to see what needs attention across your products. Track commitments, risks, and delivery changes from Jira and Confluence. Capture a note with a review date, return to a saved investigation, or prepare a meeting without rebuilding your context. Create factual team and leadership reports with sources you can check.
 
-It runs on your computer and supports local model assistance. Use only approved sources, storage and model endpoints. Check who may receive a report before sharing it.
+Search Jira, Confluence, and authorized files together. Results show citations, conflicts, and gaps. Your working memory and search index stay on your computer by default. Protect them and check permissions before collecting or sharing information. Chat and embedding models are optional.
 
-- New here? Read this page, then [docs/START.md](docs/START.md).
-- Already set up? [docs/EVERYDAY.md](docs/EVERYDAY.md) is the short list of
-  everyday commands.
+- **New here?** [Install and connect Jira](INSTALL.md), then follow [your first session](docs/START.md).
+- **Already set up?** Open [everyday commands](docs/EVERYDAY.md), [your role guide](docs/roles/README.md), or [upgrade instructions](INSTALL.md#update-an-existing-installation).
+- **Need a simpler display?** Try `pm today --plain`. Only supported actions are numbered. Follow a [saved question](#search-approved-evidence) or [private meeting](docs/EVERYDAY.md#private-meeting-preparation) when you return.
+
 - Contributing or using an AI coding agent? Read [NORTH_STAR.md](NORTH_STAR.md),
   [ROADMAP.md](ROADMAP.md), and [AGENTS.md](AGENTS.md). The existing
   [architecture baseline](docs/ARCHITECTURE.md) and
@@ -24,17 +22,17 @@ It runs on your computer and supports local model assistance. Use only approved 
 | When | Command | What you get |
 |---|---|---|
 | Every morning | `pm today` | See delivery, current risks, decisions, dependencies and private follow-ups. Only supported actions have numbers. |
-| Catching up | `pm changes` | What changed since you last ran it: decisions, the sprint, new demand, and decision, risk, and ADR pages. |
-| Straight after | `pm do 2` | Carries out item 2 from this morning's list. It shows you the change first and asks before it touches Jira. |
-| During the day | `pm note "..."` | Jots down an idea in a second. File it as a Jira ticket later with `pm inbox`. |
+| Catching up | `pm changes` | Changes since your last catch-up for this selection, plus current register status. |
+| After checking the list | `pm do 17` | Use 17 only if it appears on the latest successful list. Review the preview before confirming a write. |
+| During the day | `pm note "..."` | Jots down an idea in a second. Use `pm inbox --find supplier` to recover a note and `pm inbox edit 7 --due 2027-03-12` with your note number and date. |
 | Daily Scrum | `pm daily` | What moved since yesterday, and who is working on what now. |
 | Before Sprint Planning | `pm ready` | A pass or fail for each ticket against your team's "ready" rules. |
-| Checking a product decision | `pm knowledge` | [Collect, check, ask about, search, inspect or remove local evidence](#search-approved-evidence). |
-| Assessing an inherited backlog | `pm assess` | A complete-project open-issue inventory, short review summary, and detailed Markdown report. |
+| Checking a product decision | `pm knowledge status` | [Collect, check, ask about, search, inspect or remove local evidence](#search-approved-evidence). |
+| Assessing an inherited backlog | `pm assess` | A project-wide open-issue inventory, short review summary, and detailed Markdown report. |
 | Tidying the backlog | `pm lint` | Tickets with missing details, such as no estimate, no parent, or dates that do not make sense. |
 | Fixing the gaps | `pm refine` | Draft titles, acceptance criteria, and estimates you can edit and then send to Jira. |
 | Before a meeting | `pm brief --for "Monthly review"` | What changed since you last met that group, and what you need from them. |
-| End of the week | `pm report` | A written weekly update, organised by Epic, with links to every source. |
+| End of the week | `pm report` | A written weekly update, organized by Epic, with references and coverage notes. |
 | Any time | `pm show APS-30` | One ticket on screen: status, owner, dates, and link. |
 
 Everything else is in [All commands](#all-commands).
@@ -43,39 +41,11 @@ Everything else is in [All commands](#all-commands).
 
 ## What you need
 
-- A computer running Windows, macOS, or Linux.
-- Python 3.9 or newer.
-- A Jira Cloud account, and an API token for it. You create the token at
-  [id.atlassian.com → Security → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens).
-- Optional: a local AI model. Only the commands that write text need it
-  (see [The AI model](#the-ai-model)). Everything else works without one.
-
----
+Use Python 3.9 or newer, Git, a Jira Cloud project, an authorized token, and approved local storage. A project alone is enough for an assessment.
 
 ## Install
 
-**Windows.** Open PowerShell and paste:
-
-```powershell
-irm https://raw.githubusercontent.com/dstainton/pm-tools/main/install.ps1 | iex
-```
-
-**macOS or Linux.** Open a terminal and run:
-
-```bash
-pipx install git+https://github.com/dstainton/pm-tools.git
-```
-
-Check it worked:
-
-```text
-pm help all
-```
-
-You should see every command, including `today` and `doctor`. `pm -h` on
-its own shows a shorter list for your role.
-
----
+Follow the [Windows, macOS, or Linux instructions](INSTALL.md). Check that `pm help all` lists `doctor` and `today`. Keep the new settings template untouched until you run guided setup.
 
 ## Set it up
 
@@ -91,51 +61,9 @@ Run `pm setup --guided` again in a terminal to add one item at a time. Select by
 
 ### Existing setup options
 
-Run:
+`pm setup --guided` verifies Jira before saving. The older `pm setup` can save before checking access and may open your browser. Use `pm setup --project APS` to fill a blank project key. Substitute your own key. For individual settings, use `pm setup --section confluence`, `pm setup --section registers`, or [local model setup](INSTALL.md#local-model).
 
-```text
-pm setup
-```
-
-It opens the Atlassian API token page, then asks one question at a time:
-the name of an environment variable that holds your token (or the token
-itself), your Jira site, and your email. It then looks for an AI model on
-your computer and suggests one that suits your machine, and asks about a
-shared Confluence space and your team page. Press Enter to skip a question
-and come back to it later. It will not change an answer you have already
-given.
-
-The original setup flow can save settings before checking access. It does not ask for your Jira project. Pass it with
-`pm setup --project APS`. When the project is blank, setup lists the
-projects you can see.
-
-Your settings are saved in one file, `~/.pm-tools/config.yaml` (a folder
-called `.pm-tools` in your home folder). You can open it in any text
-editor. Every setting has a comment above it explaining what it does.
-
-Then check everything:
-
-```text
-pm doctor
-```
-
-`pm doctor` tests your login, your project, your settings, and the AI
-model. Most warn and FAIL lines are followed by `Run:` and the command that
-fixes or rechecks that line, and the commands are listed again at the end.
-Some targeted setup fixes offer a preview and confirmation. Some lines
-only give a note, such as setting `cache.enabled: true`. `pm doctor` does
-not change your file unless you pass `--discover-fields --yes` to fill
-blank field ids.
-
-To redo one part of setup later:
-
-```text
-pm setup --section jira
-pm setup --section model
-pm setup --section confluence
-pm setup --section confluence --workstream SDX
-pm setup --section registers
-```
+Use `pm doctor` to identify missing settings and next steps. Project-only checks are narrower. The full check can contact configured sources and ping the selected chat model. `pm doctor --discover-fields` previews Jira fields. Add `--yes` only to fill blank field IDs.
 
 ### Keeping your token out of the file
 
@@ -160,7 +88,7 @@ pm-tools groups your work in two levels:
 - A **workstream** is a team or an area of work inside a product, for
   example "Secure Data Exchange".
 
-A workstream is found in Jira by its **Component**. That is the Component
+With component membership, a workstream is found in Jira by its **Component**. That is the Component
 field on your Epics. Anything under an Epic with that Component belongs to
 that workstream, and so does any ticket that carries the Component itself.
 You do not have to add the Component to every Story or Sub-task.
@@ -328,6 +256,8 @@ once. A page that appears in both is only listed once.
 
 ---
 
+**SharePoint has two separate paths.** Optional direct access uses configured Microsoft Graph credentials for operational pages. It does not populate the knowledge snapshot. A locally synchronized library can be an approved file root. Check [provider behaviour](docs/FILES.md#windows-folder-validation) before relying on it.
+
 ## Search approved evidence
 
 Only collect content you are authorized to retain locally. Check your configured projects, Confluence spaces, page trees and registers first. A Jira project alone is enough. No model is needed.
@@ -355,7 +285,7 @@ Ask uses the local snapshot without an automatic refresh. It follows explicit re
 
 - **Lexical** uses words and explicit links. Use `pm knowledge ask "What changed for APP-17?" --lexical` to prevent all model calls.
 - **Hybrid** adds matches based on meaning. It sends the question and scoped titles and passages to a local embedding server. Check its access, logging and retention settings first. Use `--hybrid` to authorize one question.
-- To prefer hybrid automatically, choose an approved, batch-capable `classification.endpoint` on 127.0.0.1 or ::1 and set `classification.model` to its model ID in your config. Then set the following permission. Existing installations stay lexical until authorized.
+- For automatic hybrid search, choose **E** in `pm setup --section model` and follow [embedding setup](INSTALL.md#embedding-search). This sets `classification.endpoint` and `classification.model`. Enable the following only with explicit permission.
 
 ```yaml
 knowledge:
@@ -380,63 +310,13 @@ Sync reads up to 20 inventory pages per source per run, plus comments and select
 
 ## The AI model
 
-Use `pm report --facts` or `pm brief --for Board --facts` to skip inference. If drafting fails, check the factual fallback and any missing summaries.
+Start without inference. Use `pm report --facts` or `pm brief --for Board --facts` to skip drafting and page summaries. With a topic, add `--lexical` to skip embeddings too. Optional drafting stops after a failure and labels the factual fallback. Verify earlier drafts.
 
-These commands use an AI model to write or judge text: `pm report`,
-`pm brief --debrief`, `pm refine`, `pm review`, `pm ready --deep`, the
-filing suggestions in `pm inbox --suggest` and `pm inbox create`, the written part of
-`pm release-notes`, and `pm warm`. `pm report` and `pm brief` also ask it to
-summarise changed Confluence pages while `pages.summaries` is `true` (the
-default). The experimental `pm discover` uses it only with its model
-options. Everything else works without one.
-
-A long command tells you what it is doing, such as reading Jira or writing
-a section. In a terminal that line counts the seconds, so you can see it is
-still working. A scheduled run writes the same steps to its log and, if a
-step is still going after 15 seconds, writes a reminder.
-
-Use an approved model running on your own computer. The simplest option is
-[Ollama](https://ollama.com):
-
-1. Install Ollama from [ollama.com/download](https://ollama.com/download).
-2. Download the default model (about 2.5 GB, fine for most laptops):
-
-   ```text
-   ollama pull qwen3:4b
-   ```
-
-3. Run `pm doctor` to check pm-tools can reach it.
-
-`pm setup --section model` finds model servers already running on your
-computer (Ollama, Lemonade, LM Studio, llama.cpp, and others), lists their
-models, and recommends one that fits your computer's memory. If none are
-running, it can install Ollama or Lemonade for you. It only does that after
-you type `yes`.
-
-A bigger model writes better summaries. On a computer with 32 GB of memory,
-a 27-billion-parameter model such as `qwen3.8:27b` works well, though it
-uses a lot of memory while it runs.
-
-If your model server needs a password (an API key), put it in
-`model.api_key`. Leave it blank if it does not.
-
-On Windows, `setup-windows-qwen-small.ps1` and
-`setup-windows-qwen-large.ps1` set up a llama.cpp server instead. They name
-the model `qwen-local` on port 8080, so set `model.endpoint` to
-`http://127.0.0.1:8080/v1/chat/completions` and `model.name` to
-`qwen-local` if you use them.
+For writing assistance, use [local model setup](INSTALL.md#local-model). Chat can help draft titles, review criteria, summarize pages, prepare release notes, or suggest an inbox filing. Keep private notes off any unapproved server. `pm ready --deep` reports suggestions separately from the rule-based verdict. Knowledge comparisons remain deterministic under [ADR 0003](docs/decisions/0003-hybrid-knowledge.md).
 
 ### Making it faster
 
-The first run of a model command can take a while. Answers are remembered,
-so the next run only asks about what changed. `pm warm` prepares those
-answers ahead of time:
-
-```text
-pm schedule add warm --at 07:00
-```
-
----
+`pm warm` prepares selected drafts ahead of time. It can take substantial memory and disk space. Only use it after checking source and model permissions. [Knowledge refresh](docs/AUTOMATION.md#knowledge-refresh) maintains a separate evidence snapshot.
 
 ## All commands
 
@@ -445,8 +325,8 @@ pm schedule add warm --at 07:00
 | Command | What it does |
 |---|---|
 | `pm today` | Your morning screen. [Current matters](docs/EVERYDAY.md#current-matters) are read only. `--all` includes private follow-up text, details, mentions and new bugs. |
-| `pm changes` | What changed since you last caught up. `--since` and `--sprint` do not move that memory. |
-| `pm do N` | Carries out item N from `pm today`, after showing you the change. |
+| `pm changes` | Compare the current selection with its own last catch-up. `--since` and `--sprint` do not move that memory. |
+| `pm do 17` | Use the number from the latest successful `pm today`. New lists reserve new numbers, so gaps are normal. |
 | `pm show KEY` | One ticket on screen. |
 | `pm note "..."` | Saves a quick note for later. |
 | `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
@@ -458,7 +338,7 @@ pm schedule add warm --at 07:00
 
 | Command | What it does |
 |---|---|
-| `pm knowledge` | [Collect, check, ask about, search, inspect or remove local evidence](#search-approved-evidence). |
+| `pm knowledge status` | [Collect, check, ask about, search, inspect or remove local evidence](#search-approved-evidence). |
 | `pm assess` | Scans all open issues in the Jira project, even outside workstreams. Prints a brief summary and writes a Markdown report to the output folder. By default it reads the projects your workstreams use, then `jira.project`; `--project APS,OPS` chooses them. Completed and excluded issues are counted separately, and an incomplete inventory is reported explicitly. |
 | `pm lint` | Checks every ticket against simple rules: estimate, parent, dates, acceptance criteria, stalled work. |
 | `pm ready` | Pass or fail per ticket against your team's ready rules. `--plan` groups that by Epic for planning. `--deep` also lists the AI model's suggestions on titles and criteria; they never change the pass or fail. |
@@ -486,8 +366,8 @@ pm schedule add warm --at 07:00
 
 | Command | What it does |
 |---|---|
-| `pm setup` | Guided setup, one question at a time. |
-| `pm doctor` | Checks everything and says how to fix problems. |
+| `pm setup --guided` | Connect Jira, then add scopes and registers one at a time. |
+| `pm doctor` | Check configured services and read the suggested fixes. |
 | `pm products` | Lists, adds, removes, or checks products. |
 | `pm workstreams` | Lists, adds, removes, or checks workstreams. |
 | `pm schedule` | Records read-only source commands. Knowledge refresh runs every 12 hours. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
@@ -500,17 +380,16 @@ pm schedule add warm --at 07:00
 
 Files are Markdown. The screen gets text instead: headings, lined-up tables, and a link on every Jira issue, Confluence page, and SharePoint file. The name is the link. PowerShell, CMD, Windows Terminal, VS Code, and most Mac and Linux terminals open it from that name, with no address printed beside it. A pipe and `--plain` show the address after the name, like `APS-10 <https://…/browse/APS-10>`. A table wider than the window becomes one labelled line per cell. `FORCE_HYPERLINK=1` or `0` overrides the guess about clickable links.
 
-`pm` and `pm help` list the commands for your role, when the settings file has one. `pm help all` lists every command. `pm <command> -h` shows how to run that command, including the required words and the flags. `pm help roles` explains the sets. `--advanced` is the same complete page.
+`pm` and `pm help` list the commands for your role, when the settings file has one. `pm help all` lists every command. `pm today -h` shows how to run that command, including the required words and the flags. `pm help roles` explains the sets. `--advanced` is the same complete page.
 
 ### Options on most commands
 
-These work on every command except `pm init`, `pm setup`, `pm update`, and
-`pm help`.
+Check `pm help COMMAND` for the options on that command. Some commands use only a subset. For example, `pm knowledge sync` uses `--source`. Project, product, and workstream filters apply to evidence lookup.
 
 | Option | What it does |
 |---|---|
-| `--product IP`, `--workstream SDX` | Only look at these. |
-| `--cached` | Reuse earlier results, even old ones. Handy when you are offline. |
+| `--product IP`, `--workstream SDX` | Limit supported views to these scopes. Use `--project APP` for a project where supported. |
+| `--cached` | Prefer cached operational results. Missing entries can still fail. This cannot extend knowledge verification. |
 | `--refresh` | Ignore earlier results and fetch everything again. |
 | `--out FOLDER` | Save this run's files in a different folder. |
 | `--plain` | No colours, symbols, or clickable links. Tables become one labelled line per cell. Setting the `NO_COLOR` environment variable does the same. |
@@ -524,7 +403,7 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 
 ## Safety: what pm-tools changes
 
-- It only changes Jira when you ask it to (`pm do`, `pm refine --apply`,
+- It only changes Jira when you ask it to (a numbered action, `pm refine --apply`,
   `pm inbox create`, and a few similar commands). Each one shows you the
   exact change and asks before it writes. `--dry-run` shows the change and
   stops.
@@ -546,11 +425,14 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 | Local knowledge | `~/.pm-tools/knowledge.sqlite` |
 | Remembered results | `~/.pm-tools/cache` |
 | Record of Jira changes | `~/.pm-tools/write-log.jsonl` |
-| This morning's numbered list | `~/.pm-tools/today.json` |
+| Daily actions and counter | `~/.pm-tools/today.json` and `today.json.numbers`. Back up both. |
+| Catch-up history | `~/.pm-tools/changes.json` and separate files with suffixes for filtered views |
+| Private questions and meetings | `~/.pm-tools/private/saved-NAME.json`. Forget separately after purging evidence. |
+| Report comparisons | `report_state.json` and profile variants under the output directory |
 | Scheduled jobs | `~/.pm-tools/schedule.json` and `schedule.cron` |
 | Snooze decisions, notes, and meeting memory | `~/.pm-tools/decisions.json`, `inbox.json`, and `briefs/` |
 
-`state.local_path` moves local state. Keep personal memory private. A synced `state.shared_path` can expose the inbox, snooze decisions and meeting memory to everyone with folder access. Use it only with explicit authorization for all included content.
+`state.local_path` moves local state such as knowledge, private selections, and catch-up history. Check separate `today.state_file`, `cache.path`, and `output.directory` settings. Keep personal memory private. A synced `state.shared_path` can expose the inbox, snooze decisions and meeting memory to everyone with folder access. Use it only with explicit authorization for all included content.
 
 pm-tools looks for settings in this order and uses the first it finds:
 `--config FILE`, the `PM_CONFIG` environment variable, `config.yaml` in the
@@ -609,7 +491,7 @@ review every change again.
   a different field. Run `pm doctor --discover-fields` to find the right
   one, or `pm doctor --discover-fields --yes` to fill in blank fields.
 - **A model command is slow or gives empty answers.** Run `pm doctor` to
-  check the model is reachable, then try `pm warm` or a smaller model.
+  check the selected model. Try a smaller model or `--facts` for reports and briefs. If knowledge is incomplete, check `pm knowledge status` and the [recovery steps](docs/AUTOMATION.md#knowledge-refresh).
 - **`pm -h` shows an older program called "Product Manager Helper".** An
   earlier tool is installed with the same command name. On Windows, run
   `python -m pip uninstall -y pm-helper` and open a new PowerShell window.
@@ -617,7 +499,7 @@ review every change again.
 
 Keep in mind:
 
-- `pm lint` and `pm ready` follow fixed rules, so their results are exact.
+- `pm lint` and `pm ready` apply fixed rules to the issues they can see. Check coverage.
   Anything written by the AI model is a suggestion. Read it before you act
   on it.
 - A ticket can appear in two workstreams if its Component differs from its

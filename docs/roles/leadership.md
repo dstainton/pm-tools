@@ -8,6 +8,8 @@ Put `role: leadership` in the settings file and the short report is the
 default. `--audience` still wins for one run. The leadership file leaves
 out assignees, comment authors, and decision owners.
 
+Start with `pm report --facts --audience leadership`. Check [coverage, commitments, and reviewed evidence](../EVERYDAY.md#director-update). A restricted or omitted source can leave a gap. Check recipients before distributing the file. Keep private meeting preparation separate.
+
 ## One team in the file
 
 When several teams share a Jira project and one settings file, name the
@@ -33,21 +35,18 @@ The first run has no "since last time". The next one remembers this meeting.
 ## Several teams, one config each
 
 Use a separate settings file when the teams do not share a Jira project, a
-Confluence space, or a token. Each file has its own products, workstreams,
-and output folder, so the reports do not overwrite each other.
+Confluence space, or a token. Choose products, workstreams, and an output folder for each team to avoid overwriting reports.
 
-Create one file per team, then fill it in. `pm setup` will not replace a
-value you have already set.
+Create one file per team. Separate config files still share default local state and output locations. Keep private data and accounts isolated. Use [guided setup](../../INSTALL.md#fill-in-the-config) for each team.
 
 ```text
 pm init --path ~/.pm-tools/aps.yaml
-pm setup --path ~/.pm-tools/aps.yaml
+pm setup --guided --path ~/.pm-tools/aps.yaml
 pm init --path ~/.pm-tools/des.yaml
-pm setup --path ~/.pm-tools/des.yaml
+pm setup --guided --path ~/.pm-tools/des.yaml
 ```
 
-Point both files at the same token in the environment, so the token is not
-copied into either file:
+Use an approved credential for each team. To keep a token outside the file, reference its environment variable under `jira`.
 
 ```yaml
 api_token: "${ENV:JIRA_TOKEN}"
@@ -87,7 +86,7 @@ pm doctor --config ~/.pm-tools/des.yaml
 
 ## What you can skip
 
-`pm lint`, `pm refine`, and `pm do` are the product manager's tools. The
+`pm lint`, `pm refine`, and numbered actions are the product manager's tools. The
 leadership file is `pm report`, `pm metrics`, `pm release-notes`, and
 `pm brief`.
 

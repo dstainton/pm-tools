@@ -5,6 +5,8 @@ or estimate, and a draft you can edit before anything is written to Jira.
 Keep personal notes private unless sharing is explicitly authorized. You
 do not need a report that names who on the team holds each ticket.
 
+[Resume an investigation](../EVERYDAY.md#return-to-an-investigation) before refinement. Compare the acceptance criteria with cited decisions. Record missing evidence as a question. Keep any [dated follow-up](../EVERYDAY.md#current-matters) private unless sharing is authorized.
+
 ## The refinement session
 
 ```text

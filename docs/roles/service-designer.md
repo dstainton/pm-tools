@@ -6,6 +6,8 @@ blueprints live in Confluence beside the backlog. You need the pages, the
 decisions, and the Epics. You do not need a report that names who holds
 each ticket.
 
+[Check the source](../EVERYDAY.md#return-to-an-investigation) of a design decision before a workshop. Keep [private preparation](../EVERYDAY.md#private-meeting-preparation) separate from shared findings. Record unresolved questions as dated follow-ups.
+
 ## What changed in the service
 
 ```text

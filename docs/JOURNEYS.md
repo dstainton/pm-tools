@@ -2,7 +2,7 @@
 
 Who uses pm-tools, and what a normal week looks like. The commands for each
 person are in [docs/roles](roles/README.md). This file is the reasoning
-behind those pages. The design is in
+behind those pages. The historical design is in
 [ROLE_REPORTS_PLAN.md](ROLE_REPORTS_PLAN.md).
 
 A role chooses the report. Privacy is separate: only the product-management
@@ -16,18 +16,21 @@ keeps its own file and its own memory of the last run.
 `pm`. `audiences.default` applies only when `role` is absent. `--audience`
 wins for one run.
 
-One install is one Jira user: the email and token in the settings file.
-`pm today` and `pm do` act for that person. A second person who wants their
-own morning list installs their own copy, or points `--config` at their own
-file.
+The email and token in the selected settings identify the Jira user. Use a separate protected account and state for each person's morning list. A different `--config` file alone can still reuse the same local paths.
+
+## Keep your place
+
+A filtered `pm changes` preserves the full catch-up date. Check global and scoped reminders in `pm today`. Use [dated notes](EVERYDAY.md#current-matters) to defer a follow-up, find it again, or complete it without losing the note.
+
+For a decision meeting, [resume an investigation](EVERYDAY.md#return-to-an-investigation) and check the cited Jira, Confluence, and file evidence. Check skips and conflicts even after a [scheduled refresh](AUTOMATION.md#knowledge-refresh). [Save private preparation](EVERYDAY.md#private-meeting-preparation) separately. Start with `pm report --facts` and review the audience before sharing. If optional drafting fails, check coverage and any earlier generated text.
 
 ## Where each role stands
 
 | Role | In the tool | Who runs the commands |
 |---|---|---|
-| Product manager | `role: pm`, or no `role` at all. The full report names people. `pm me --who` can show a colleague's open work. | They do. |
+| Product manager | `role: pm`, or no `role` at all. The full report names people. `pm me --who "Alex"` can show a colleague's open work. | They do. |
 | Leadership | `role: leadership`. The short Epic report. Names stay off the page. | The product manager, who then sends the file. A leader with several teams uses one settings file each. |
-| Partner | `role: partner`. The page that is safe to send. `pm metrics` stops if you ask for this audience. | The product manager. The brief is preparation, and the file says to keep it internal. |
+| Partner | `role: partner`. A shorter page to check before sharing. `pm metrics` stops if you ask for this audience. | The product manager. The brief is preparation, and the file says to keep it internal. |
 | Business analyst | `role: analyst`. The report leads with refinement, requirement changes, and decisions. `pm ready --plan` is the planning view. | They do, from their own settings file or a shared one. |
 | Developer | `role: developer`. The report leads with blockers, dependencies, ADRs, and what shipped. `pm me` is their own open work. | They do. |
 | Service designer | `role: service-designer`. Changed service documentation comes before Epic detail. The design-review brief includes those pages. | They do. |
@@ -69,8 +72,8 @@ What they need:
 
 A week, with the commands that exist today:
 
-1. Morning. `pm today` shows the Sprint Goal, what needs a decision, what moved, and what has stalled. `pm do 2` carries out item 2 after showing the change. `pm changes` is what changed since you last caught up: decisions visible in the period, the sprint, new demand, and decision, risk, and ADR pages. `pm schedule add today --at 08:30` can print the morning screen on weekday mornings. `pm changes` is not on that timer, so a scheduled run does not consume the window before you read it.
-2. During the day. `pm note "customer wants an SSO audit export"` catches a thought. `pm inbox` files it as a ticket later. `pm show APS-30` is one ticket. `pm triage` is the queue of mentions, blocked work, and new bugs.
+1. Morning. `pm today` shows the Sprint Goal, what needs a decision, what moved, and what has stalled. Use `pm do 17` only for action 17 on the latest successful list. Check the preview. Numbers can skip and change on each run. `pm changes` is what changed since you last caught up: decisions visible in the period, the sprint, new demand, and decision, risk, and ADR pages. `pm schedule add today --at 08:30` can print the morning screen on weekday mornings. `pm changes` is not on that timer, so a scheduled run does not consume the window before you read it.
+2. During the day. `pm note "customer wants an SSO audit export"` catches a thought. `pm inbox` lists the note. Review it before any Jira filing. `pm show APS-30` is one ticket. `pm triage` is the queue of mentions, blocked work, and new bugs.
 3. Daily Scrum. `pm daily` is what moved since yesterday, comments from that window, and work in progress.
 4. Before planning. `pm assess` reads every open issue in the project, including issues no workstream claims, when you need the whole picture. `pm lint` lists missing estimates, parents, and dates. `pm ready` is a pass or fail against the team's rules. `pm refine --workstream SDX` drafts titles, acceptance criteria, and estimates into a file. Edit the file, then `pm refine --apply --workstream SDX` sends back what you kept.
 5. Before a meeting. `pm brief --for "Monthly portfolio review"` is what changed since you last met that group. After the meeting, `pm brief --for "Monthly portfolio review" --debrief notes.md` turns the notes into decisions and actions.
@@ -98,7 +101,7 @@ What the product manager runs:
 3. The Sprint review of record. `pm report --sprint --audience leadership` uses the open Sprint as the window and writes the leadership file. Check the current commitments and register requests against the generated narrative. See [Director update](EVERYDAY.md#director-update) for reviewed evidence and coverage limits.
 4. When they ask for the numbers. `pm metrics --audience leadership` is rate, median cycle time, open count, and landing. It leaves out the aging ticket list and the forecast-points column.
 5. When they ask what shipped. `pm release-notes --audience leadership --since YYYY-MM-DD` groups finished work by Epic and counts it.
-6. After you have read the file. `pm publish` sends it. `pm brief --for "Leadership" --debrief notes.md` files what the room decided.
+6. After you have read the file. Use `pm publish FILE` with the reviewed file and confirm the destination. `pm brief --for "Leadership" --debrief notes.md` files what the room decided.
 
 The product manager's own `pm report` is a separate file with a separate memory. Running the leadership report does not move the product-management one.
 
@@ -163,7 +166,7 @@ If the analyst is a second person:
 What this journey does not change:
 
 - Ready and refine look at the workstream's backlog. They do not start from "assigned to the analyst". `pm me` is that personal list.
-- `pm do` and `pm refine --apply` write to Jira as the person whose token is in the file.
+- Numbered actions and `pm refine --apply` write to Jira as the person whose token is in the file.
 
 ## Developer
 
@@ -187,7 +190,7 @@ Commands:
 
 `pm me` is the open tickets assigned to the signed-in user. `pm today` stays the whole open Sprint, not that personal list.
 
-`pm do` and `pm refine --apply` change Jira as the configured user, after a confirmation. They stay the product manager's writes.
+Numbered actions and `pm refine --apply` change Jira as the configured user, after a confirmation. They stay the product manager's writes.
 
 A developer who installs pm-tools with their own token gets their own mentions inside `pm triage`, because mentions follow the account on that token. The Sprint list on `pm today` is still the whole open Sprint.
 

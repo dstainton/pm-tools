@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Getting started and everyday work
+
+- M0 through M5 established a local-first direction, guided Jira Cloud setup, project assessment, and more reliable personal workflows. Add workstreams, Confluence pages, and registers progressively. M1.3 independent adoption and workplace validation remain pending.
+- Search authorized Jira and Confluence evidence with citations, exact revision checks, and explicit gaps. Hybrid ranking is opt-in. [ADR 0003](docs/decisions/0003-hybrid-knowledge.md) keeps conclusions deterministic.
+- Prepare private meetings and audience-specific team and leadership reports. Keep reviewed excerpts, permissions, and publication decisions separate from private notes.
+- [PR #126](https://github.com/dstainton/pm-tools/pull/126) added approved file collection, optional knowledge refresh, saved investigations and meetings, dated reminders, and factual preparation. Daily numbers survive interruptions without reuse. Filtered catch-ups preserve the full comparison. Briefs filter leadership material before drafting. Scheduled file scans can recover once from a changed inventory. Improved citations preserve more applicable wording.
+
+### Local inference and upgrades
+
+- New installations start with chat off. `pm setup --section model` checks local servers, offers platform and memory guidance, and separates chat from authorized embedding search. Qwen4 is an option on suitable hardware. Smaller models remain useful. FLM embedding requests use one input at a time.
+- Updates preserve existing choices. Review changed defaults before switching. The chat and page caches now distinguish server and request settings, so the first run may need new calls. Legacy Windows Qwen scripts are historical. See [installation and recovery](INSTALL.md) and [first session](docs/START.md).
+
+### Other command changes
+
 - `pm changes` is the catch-up since you last ran it: decisions still open,
   issues added to or removed from the sprint, new Epics and backlog demand,
   and new or status-changed risks, decision notes, and ADRs. It writes a

@@ -25,7 +25,7 @@ pm ready --workstream SDX
 pm show APS-30
 ```
 
-`pm ready` is the team's working agreement as a pass or fail. `pm show`
+`pm ready` is the team's working agreement as a pass or fail. `pm show APP-17`
 is one ticket: status, assignee, type, due date, and link.
 
 ## What shipped
@@ -53,15 +53,14 @@ pm ready --workstream ITK
 
 When your team has its own Jira project, use your own settings file. The
 steps for a second file are on the [leadership](leadership.md) page:
-`pm init --path`, `pm setup --path`, then `--config` before or after the
+`pm init --path ~/.pm-tools/aps.yaml`, `pm setup --guided --path ~/.pm-tools/aps.yaml`, then `--config` before or after the
 command, as in `pm daily --config ~/.pm-tools/aps.yaml`. Pass it once.
 
 ## What to leave alone
 
-`pm do` and `pm refine --apply` write to Jira as the person whose token is
+Numbered actions and `pm refine --apply` write to Jira as the person whose token is
 in the file, after a confirmation. They are the product manager's writes.
-`pm today` is the whole open Sprint and the decisions in it, not the list
-of tickets assigned to you.
+`pm today` shows selected workstreams. Use `pm me` for your own tickets. [Check a dependency](../EVERYDAY.md#return-to-an-investigation) against its current sources before calling it a blocker.
 
 ## Your report
 

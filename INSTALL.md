@@ -1,127 +1,138 @@
-# Installing pm-tools
+# Install or update pm-tools
 
-Use Python 3.9+ and Git. Install from GitHub without a separate checkout. For a pre-merge trial, follow the [adoption checklist](docs/ADOPTION.md).
+**Already using pm-tools?** Go to [Update an existing installation](#update-an-existing-installation). For a pre-merge trial, follow the [adoption checklist](docs/ADOPTION.md).
+
+## What you need
+
+- Python 3.9 or newer, Git on your command path, and permission to install from GitHub and the Python package index. Use a maintained Python version with virtual environments and pip available. Ask your IT team for approved packages on a managed device.
+- An authorized Jira Cloud project link, your Atlassian email, and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens). Keep the token private.
+- Approved, encrypted local storage. Check access, retention, and backup policies before copying organizational information. Local files can contain sensitive content in plain text.
+
+Use a terminal outside any pm-tools checkout. Choose one installation method. No model, GPU, Confluence account, or scheduler is required.
 
 ## Windows
 
-From PowerShell:
+Open PowerShell. Check that `python --version` and `git --version` print versions. If Python opens the Store, install Python with its command path enabled or use your organization's Python distribution. Reopen PowerShell.
 
 ```powershell
-irm https://raw.githubusercontent.com/dstainton/pm-tools/main/install.ps1 | iex
+python -m pip install --user pipx
+python -m pipx ensurepath
 ```
 
-That installs pipx if it is missing, installs pm-tools from GitHub, and runs
-`pm init` when `~/.pm-tools/config.yaml` does not exist. It does not download a model.
-If pipx already has pm-tools, the script reinstalls it with
-`pipx install --force`. It runs the `pm.exe` pipx just installed,
-uninstalls `pm-helper`, and removes an older `pm.exe` left in Python's
-Scripts folder. `pm help all` should list `doctor` and `today`. If `pm`
-still lists `standup`, open a new PowerShell. `pm-tools -h` is the same
-program. From a clone, `.\install.ps1 -FromPath` installs that checkout
-instead of GitHub.
+Open a new PowerShell window, then run the [common installation commands](#install-and-check).
+
+The existing [Windows helper](install.ps1) is an alternative for approved environments. Review it before use. It can install pipx, replace an existing installation, remove an older pm-helper command, and initialize missing settings. It installs no model.
 
 ## macOS or Linux
 
-```bash
+Check `python3 --version` and `git --version`. On macOS, install the Command Line Tools if Git prompts you. With Homebrew, run `brew install pipx`. On Linux, install your distribution's pipx package, for example `sudo apt install pipx` on supported Ubuntu versions. If available, run `pipx ensurepath`, then reopen the terminal.
+
+## Install and check
+
+Run these commands once on any of the platforms above.
+
+```text
 pipx install git+https://github.com/dstainton/pm-tools.git
+pm help all
 pm init
 ```
 
-If pipx is unavailable, use a dedicated virtual environment. Run the activation line again in each new terminal.
+Look for `doctor` and `today` in the command list. Initialization creates `~/.pm-tools/config.yaml` under your home folder and keeps an existing file. Leave the template untouched for guided setup.
 
-```bash
-python3 -m venv ~/.pm-tools-venv
-source ~/.pm-tools-venv/bin/activate
-python -m pip install git+https://github.com/dstainton/pm-tools.git
-pm init
-```
+**Command missing?** Run `pipx list`, then `pipx ensurepath` and open a new terminal. Use `Get-Command pm` in PowerShell or `command -v pm` on macOS or Linux to check which program runs. Try `pm-tools help all` if an older program owns `pm`. If Git or a package download fails, check your approved network and repository access. Keep certificate verification enabled.
+
+**Without pipx**, on macOS or Linux run `python3 -m venv ~/.pm-tools-venv` and `source ~/.pm-tools-venv/bin/activate`. On Windows use `python -m venv "$HOME\.pm-tools-venv"` and `& "$HOME\.pm-tools-venv\Scripts\Activate.ps1"` if scripts are permitted. Then run `python -m pip install git+https://github.com/dstainton/pm-tools.git`, `pm help all`, and `pm init`. Repeat activation in each new terminal.
 
 ## Fill in the config
 
-For project-only assessment use [guided setup](README.md#set-it-up) with a new file or an unchanged starter template. Run `pm setup --guided`, `pm doctor`, then `pm assess`. The manual path below is optional.
-
-`pm init` copies a template to `~/.pm-tools/config.yaml` and stops. Open that file
-and replace the placeholders:
-
-- `jira.base_url`, `jira.email`, `jira.api_token`, `jira.project`
-- the sample `products:` and `workstreams:` entries
-
-A token can be `${ENV:SOME_VAR}` instead of a literal. SharePoint and Teams
-stay off until you turn them on. Confluence has no on switch: the sample
-workstreams set `confluence_space`, so remove those keys if you do not use
-Confluence. `pm setup --section confluence` records
-the shared space (its name or key) and your team page, then shows the product
-and workstream folders it found under the team page. A space set on a
-workstream, with no page, still reads that whole space. `pm update` does not
-insert those keys, because the template only shows them in a comment.
-
 ```text
+pm setup --guided
 pm doctor
-pm today
+pm assess
 ```
 
-`pm doctor` checks the login, the project, the field IDs, and the workstream
-components. It does not rewrite the file, except that
-`pm doctor --discover-fields --yes` fills blank field IDs. `pm today` is the
-first real use.
+Paste the Jira project link. Verify the site before entering credentials. Use an environment variable for the token where possible. Review the hidden-token preview before saving. Setup checks project access. If denied, confirm the site, account, token, and project permissions. Doctor checks the connection. Assessment shows a project summary and the location of its detailed report. Review any coverage limits.
 
-If `~/.pm-tools/config.yaml` already exists, `pm init` leaves it alone. Later
-releases are installed with `pm update`, which upgrades the program and then
-migrates the config with that new program. It adds every setting the new
-template has and your file lacks, without replacing the file, and lists
-defaults that changed. One run is enough. `pm setup --review` then steps
-through those changes one at a time.
+Return to `pm setup --guided` to add one item at a time.
 
-## Protect your working data
+1. Add a product, then a workstream. Select its product and Jira component. Check membership with `pm workstreams check`, then run `pm today`. If components are missing, continue with `pm assess`.
+2. Optionally add a Confluence page or register using a link on the same site. For decisions, risks, or architecture decisions, choose the parent of the entry pages. Confirm the scope and account. Run `pm doctor` again.
+3. Follow the [first session](docs/START.md). For existing custom settings, see [additional setup options](README.md#existing-setup-options).
 
-Keep `~/.pm-tools` or your configured local state, cache and private output on an approved encrypted device. Check folder permissions, synchronization, backups, terminal capture and retention. Local files include source content, identifiers, access details and personal information. Keep them out of shared report destinations and approved input folders. `state.shared_path` can share the inbox and meeting comparisons. Leave it blank for personal use. Keep one inbox writer.
+## Optional knowledge collection
 
-After updating, verify scope, `pm inbox`, `pm today --refresh` and `pm knowledge status`. Run a fresh report with `--refresh` before relying on old operational caches. Older cache keys may miss, even in cached mode. Check connectivity first. A change to access or membership settings, including added defaults, can withhold earlier evidence. Check the settings and run `pm knowledge sync` for fresh verification. Keep the database and comparison files in place.
+Confirm permission to retain and index each source. For local, network, or synchronized folders, first read the [folder safeguards](docs/FILES.md), then run `pm knowledge add-folder`. This is separate from direct SharePoint access for operational reporting.
 
-If a code upgrade succeeded but settings could not be updated, check the config path, write access and a private backup before `pm update --config-only`. Keep the daily number counter with its list when restoring. Review new numbers after recovery. Recheck scheduler registration after changing environment or installation paths.
+```text
+pm knowledge sync
+pm knowledge status
+pm knowledge ask "What changed for APP-17?" --lexical
+```
 
-Files and [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh) are opt-in. The installation includes lightweight XML and PDF readers. Folder collection and `--facts` preparation need no model.
+Replace APP-17 with an issue you can check. Repeat sync for unfinished page budgets. Check for complete coverage, warnings, and skipped files. Investigate missing permissions or connectivity before retrying. Verification expires 24 hours after a scan starts. Review [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh) only after the manual run works and unattended collection is authorized. No schedule is created by installation.
 
 ## Local model
 
-Generated drafting and assessment use a model, including narrative in `pm report`,
-`pm brief --debrief`, `pm refine`, `pm review`, `pm ready --deep`, `pm inbox`
-filing suggestions, `pm release-notes`, and `pm warm`. Confluence page
-summaries in `pm report` and `pm brief` use it too. The default
-is Ollama at `http://127.0.0.1:11434/v1/chat/completions` with `qwen3:4b`
-(about 2.5 GB, so a low-end laptop can run it). Install Ollama, then
-`ollama pull qwen3:4b`. `pm setup --section model` checks the usual local
-servers (Ollama, Lemonade, LM Studio, llama.cpp, and the others in
-`local_models.endpoints`), lists the models each one is serving, and can
-install Ollama or Lemonade Server after you type `yes`. Set `model.api_key`
-when that server expects a bearer token.
+**Optional.** New settings leave chat off and search lexical. If an approved local model already works, keep it. For a new setup, start the server you want to use, then run `pm setup --section model`.
 
-On Windows, `setup-windows-qwen-small.ps1` and `setup-windows-qwen-large.ps1`
-set up a llama.cpp server under `~/.pm-tools` instead. They need Python but
-do not install pm-tools. They publish the alias `qwen-local` on port 8080,
-so set `model.endpoint` to `http://127.0.0.1:8080/v1/chat/completions` and
-`model.name` to `qwen-local`. Each script also takes `-SkipModelDownload`,
-`-ContextSize`, `-Threads`, `-GpuLayers`, and `-Port`.
+1. Check the hardware and server list. Unknown means pm-tools could not verify it. Choose a chat server by number or press Enter to keep your settings. Choose **I** for installation help. Only supported installer commands run after you type `yes`. Other platforms show the provider instructions. Start the server and repeat setup if necessary.
+2. Choose an installed model or a listed download. Check disk space, memory, and licensing before approving a download. A completed download remains even if you cancel saving. Choose only local models with remote routing and tools disabled. A loopback address alone cannot guarantee local processing.
+3. If required, enter the name of an environment variable holding the server key. Review the endpoint, model, key change, and sampling choice. Type `yes` to save. Run `pm doctor` with a configured workstream to test chat. A first load can exceed its 30-second request timeout. Load the model in the server, then retry.
+4. Run setup again and choose **E** only for [embedding search](#embedding-search). **OFF** clears the chat selection and key and disables automatic evidence embeddings after confirmation. It leaves downloaded files and saved vectors on disk.
 
-```powershell
-.\setup-windows-qwen-small.ps1
-.\setup-windows-qwen-small.ps1 -StartServer
+### Choose a server
+
+| Computer | Start here | Alternative or limit |
+|---|---|---|
+| Windows 11 with Ryzen AI or Radeon | [Lemonade MSI](https://github.com/lemonade-sdk/lemonade/releases/latest). Check supported graphics drivers and the NPU in Lemonade. | [Ollama for Windows](https://ollama.com/download/windows) or CPU. Radeon alone does not establish NPU support. |
+| Windows with NVIDIA | Ollama with a supported driver | Lemonade with a supported backend |
+| Apple Silicon macOS | [Lemonade macOS package](https://github.com/lemonade-sdk/lemonade/releases/latest) | [Ollama for Mac](https://ollama.com/download/mac). Graphics and apps share memory. |
+| Intel macOS 14 or later | [Ollama on x86](https://github.com/ollama/ollama/blob/v0.40.22/docs/macos.mdx), CPU only | Use a small model or stay factual. |
+| Linux with AMD | [Lemonade Linux packages](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/docs/guide/install/linux.md). On supported Ubuntu with Snap, use `sudo snap install lemonade-server`. | Check driver and recipe support. Ollama is also available. |
+| Linux with NVIDIA | [Ollama for Linux](https://github.com/ollama/ollama/blob/v0.40.22/docs/linux.mdx) with supported drivers | Lemonade where supported |
+| CPU only or limited memory | Keep chat off or try a small quantized model on a supported server. | Prefer factual work when memory is tight. |
+
+On a supported Windows or Linux x64 computer without device information, setup suggests Lemonade first. Check the platform table if hardware was missed. For Ollama, open the app or use `ollama serve` if it is stopped. The Linux installer uses the provider's download script. Review it and confirm permission before running it.
+
+### Choose a chat model
+
+Treat these as starting points. Keep disk space for temporary files and room in memory for the OS, other programs, the runtime, and the prompt and reply. Dedicated GPU memory, shared memory, and system RAM cannot simply be added together.
+
+- **Larger machines.** Prefer [Qwen4-35B-A3B](https://github.com/QwenLM/Qwen4) when compatible. Lemonade's [catalogue](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/src/cpp/resources/server_models.json) lists `Qwen4-35B-A3B-GGUF` (UD-Q4_K_XL, about 37.1 GB). Setup uses at least 60 GiB installed and, when known, 44 GiB available as conservative download guidance. The roughly 3B active parameters per token exclude most of the 35B model and do not describe the additional n-gram table. Begin with a modest context such as 8,192 tokens where supported. Leave room for up to 2,048 output tokens and reduce input or review batch size if clipped.
+- **Supported AMD XDNA2 NPU.** Check the exact ID returned by Lemonade. [FastFlowLM's Qwen model cards](https://github.com/ROCm/FastFlowLM/blob/v1.0.16/docs/docs/models/qwen.md) describe `qwen4:35b-a3b` (about 45 GB including a 21.8 GB n-gram table, 22.2 GB pinned, 64 GB system recommended). [LowMem in FLM 1.0.16](https://github.com/ROCm/FastFlowLM/releases/tag/v1.0.16) is `qwen4-lowmem:35b-a3b`. It uses IQ3_XXS experts on the CPU, pins 4 GB for the NPU, and downloads about 38.4 GB. Setup requires 16 GiB available and a matching local catalogue entry for the LowMem download. The 128k FLM context limit is not a memory budget. These are native FLM tags. Use the server's listed name in pm-tools.
+- **Ordinary laptops.** Keep a working `Qwen3.5-4B-FLM` on compatible Ryzen AI hardware. Lemonade also lists `Qwen3.5-4B-GGUF` (about 3.58 GB) and `Qwen3.5-2B-GGUF` (about 2 GB). On Ollama try `ollama pull qwen3.5:2b` if approved, or choose an installed local model. [Ollama added Qwen4](https://github.com/ollama/ollama/releases/tag/v0.40.21). Verify the installed tag and runtime support locally.
+
+### Embedding search
+
+Chat drafts text. An embedding model ranks passages by similarity. Approval for one does not cover the other. Setup can select `embed-gemma-300m-FLM` on compatible AMD systems, `Qwen3-Embedding-0.6B-GGUF` on Lemonade, or `embeddinggemma` on Ollama. Verify availability in the installed server. Setup asks separately before enabling `knowledge.allow_embeddings`. Confirm authorization to send questions and scoped passages and store vectors locally. Otherwise keep lexical search.
+
+Use a private, unauthenticated numeric loopback endpoint ending in `/v1/embeddings`. The server must return indexed float arrays. FLM uses single strings because earlier batch trials timed out. Other models receive lists of up to 16 inputs. Use a distinct model ID for changed weights. Check the reported retrieval mode. Incomplete ranking falls back to lexical search. See [evidence and limits](README.md#search-approved-evidence).
+
+### Advanced server settings
+
+[Lemonade](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/docs/api/openai.md) uses `http://127.0.0.1:13305/v1`. The older `/api/v1` chat base remains discoverable. [Ollama](https://github.com/ollama/ollama/blob/v0.40.22/docs/api/openai-compatibility.mdx) uses `http://127.0.0.1:11434/v1`. For [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) or another approved local server, add its base to `local_models.endpoints`. The usual llama.cpp base is `http://127.0.0.1:8080/v1`. Check `/models` under that base. Store the full `/chat/completions` URL in `model.endpoint`. Use `model.api_key` for chat authentication. The two Windows Qwen scripts are historical llama.cpp examples.
+
+Interactive setup selects server sampling for new Qwen4 and Qwen3.5 choices. This omits numeric sampling overrides, including JSON temperature. Existing tuning remains stored. Set `model.server_sampling` to false to apply configured values. Verify non-thinking behaviour, context size, and structured replies in your runtime. The default ports select the thinking controls. Custom ports may require server-side configuration. No platform or model recommendation establishes workplace performance or qualification.
+
+## Update an existing installation
+
+Close running commands, pause scheduled work, and make a protected backup of the locations below. In your usual terminal or activated environment, run the preview, check the installation source and settings path, then update.
+
+```text
+pm update --dry-run
+pm update
+pm setup --review
+pm doctor
 ```
 
-The larger model the prompts are written for:
+The normal Git installation updates the program, then fills missing settings. Review keeps existing values on Enter. Keep a working model, endpoint, credentials, and tuning. A changed template default is only a suggestion. Saved `local_models` lists can retain old recommendations. Check them against [current model guidance](#choose-a-chat-model) before loading a model. Check `pm inbox`, `pm today --refresh` once a workstream exists, and `pm knowledge status`. Check comparison dates. A changed model cache key may require fresh calls. Changed source settings may require a new sync.
 
-```powershell
-.\setup-windows-qwen-large.ps1
-.\setup-windows-qwen-large.ps1 -StartServer
-```
+## Protect your working data
+
+Back up the [actual settings, state, and output paths](README.md#where-your-files-are), including separate shared directories, credential references, notes, meeting and report checkpoints, filtered catch-up histories, the daily list and its `.numbers` counter, private selections, and the knowledge database. Keep the counter and list together. Keep state outside approved document roots. Review sharing and backups before restoring. Avoid concurrent writers.
+
+If software updated but settings did not, verify the path and write permissions, then run `pm update --config-only`. For lost data, stop writers and restore the matching backup before retrying. Recheck credentials, scope, permissions, the daily list, and schedule paths. Follow [inbox recovery](docs/EVERYDAY.md#inbox-recovery) before retrying a Jira write.
 
 ## Development
 
-From a clone, when you are changing pm-tools itself:
-
-```bash
-pip install -e .
-```
-
-An editable install does not get `pm update`'s code upgrade. Pull the
-repository yourself. `pm update` will still migrate `~/.pm-tools/config.yaml`.
+From a checkout in an isolated environment, run `python -m pip install -e .`. Update the checkout with Git. Editable installations use `pm update --config-only` for settings.

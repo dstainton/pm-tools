@@ -10,10 +10,9 @@ Authorize only after reviewing all configured sources and local retention. Run t
 pm schedule add knowledge --at 06:30
 pm schedule
 pm knowledge status
-pm schedule remove knowledge
 ```
 
-The last command stops the job on Windows. Check Task Scheduler under `pm` and verify registration, last result and the next run. Windows requests catch-up after a missed start and skips overlap. The task needs the same user, executable, environment variables, approved paths and network access. Use an absolute local state path or the default. Re-register if the executable or config moves.
+To stop the job, run `pm schedule remove knowledge`. This removes the Windows task. Check Task Scheduler under `pm` and verify registration, last result and the next run. Windows requests catch-up after a missed start and skips overlap. The task needs the same user, executable, environment variables, approved paths and network access. Use an absolute local state path or the default. Re-register if the executable or config moves.
 
 Elsewhere, merge the generated entries from `schedule.cron` into your own crontab and ensure `pm` is on its PATH. Remove the matching installed line when stopping. A saved snippet alone never activates or removes a job. Cron can miss runs while asleep.
 
@@ -25,7 +24,7 @@ If an unfinished folder inventory changes, the next eligible scheduled run can s
 
 ## Overnight warm
 
-`pm warm` fills the model cache in this order: review, page summaries, the report, then the inbox. Schedule it before the report so the morning run is a cache hit:
+For approved [local chat](../INSTALL.md#local-model) only. Warming may send private notes and operational content to the configured server. It does not refresh knowledge or authorize evidence embeddings. `pm warm` fills the model cache in this order: review, page summaries, the report, then the inbox. Schedule it before the report to improve the chance of a cache hit. Check access and output paths before scheduling. A scheduled report can advance report history.
 
 ```
 pm schedule add warm --at 06:30
@@ -38,7 +37,7 @@ pm schedule add report --at 07:30
 
 Some read commands accept `--json` where a script needs structure. `pm lint --json` and `pm metrics --json` write a JSON file and print its path. `pm report --json` writes a JSON file beside the Markdown report. Product management retains its detailed export. For all other profiles, update scripts that read raw products, team pages or issue objects. Those could reveal material absent from the audience file. Use `audience`, `window` (label, start, end and explicit) and the ordered `sections` instead. Each section has a heading, level and lines. Where present, `tables` give columns and rows of displayed cells. Keep both files under the same distribution controls. `pm show KEY --json` prints JSON. `pm today --json` prints only the numbered actions as JSON on standard output; progress goes to standard error, and the list is still saved to `today.json`. `pm schedule` can update local state. It refuses Jira writes and publishing.
 
-Exit status: `pm lint --fail-on error` and `pm ready --fail-under` exit non-zero when the gate fails. `pm coverage` exits non-zero when work is unclaimed. Other commands exit non-zero when they cannot do what you asked.
+Exit status: `pm lint --fail-on error` and `pm ready --fail-under 80` exit non-zero when the gate fails. `pm coverage` exits non-zero when work is unclaimed. Other commands exit non-zero when they cannot do what you asked.
 
 ## Power Automate
 
@@ -49,4 +48,4 @@ A cloud flow cannot start a program on your laptop. Two patterns work:
 
 ## MCP
 
-`pm mcp` speaks newline-delimited JSON on stdin. It is off until you pass `--yes-i-understand`. `tools/list` names the read-only commands in `commands/schedule.py` (`SAFE`), except `brief`. `tools/call` runs that command with the same settings file and returns what it prints: JSON for `today`, plain text for the rest. Each tool accepts only the scope options its command takes (`workstream`, `product`, `sprint`, `since`, `days`). A tool that writes a file or memory does so as it would on a timer; `report` moves the last-report memory unless `since` or `sprint` is given. `pm do`, `pm refine`, and the other write commands are not tools. Copilot is not local: a tool result leaves the machine. Confirm authorization for each destination and audience before enabling automation. Keep private state out of shared output folders.
+`pm mcp` speaks newline-delimited JSON on stdin. It is off until you pass `--yes-i-understand`. `tools/list` names the read-only commands in `commands/schedule.py` (`SAFE`), except `brief`. `tools/call` runs that command with the same settings file and returns what it prints: JSON for `today`, plain text for the rest. Each tool accepts only the scope options its command takes (`workstream`, `product`, `sprint`, `since`, `days`). A tool that writes a file or memory does so as it would on a timer; `report` moves the last-report memory unless `since` or `sprint` is given. Numbered actions, `pm refine`, and the other write commands are not tools. Copilot is not local: a tool result leaves the machine. Confirm authorization for each destination and audience before enabling automation. Keep private state out of shared output folders.

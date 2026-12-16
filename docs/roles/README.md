@@ -1,6 +1,6 @@
 # Roles
 
-These guides describe current commands. See [workflow limitations](../EVERYDAY.md) for notes, catch-up and reports. The longer
+Begin with the [first session](../START.md). Use `pm report --facts` for a factual report in your role. Check scope, restrictions, and coverage before sharing. See [workflow limitations](../EVERYDAY.md) for notes, catch-up and reports. The longer
 reasoning is in [the journeys](../JOURNEYS.md). The design of `role`,
 `pm me`, and the two help pages is in [the historical plan](../ROLE_REPORTS_PLAN.md).
 
@@ -15,6 +15,6 @@ reasoning is in [the journeys](../JOURNEYS.md). The design of `role`,
 
 The examples on these pages are commands you can run. `role` in the
 settings file chooses the report. `pm` and `pm help` show the commands for
-that role. `pm help roles` lists every role. `pm <command> -h` shows how to
+that role. `pm help roles` lists every role. `pm report -h` shows how to
 run it.
 `pm me` is your own open work.

@@ -4,8 +4,7 @@ A partner reads a page you are willing to forward. The page names the work
 they are allowed to see, in plain status words. It leaves out ticket keys,
 links, and people's names unless the settings say otherwise.
 
-The brief for that meeting stays with you. The report and the release notes
-are the pages you can send.
+Keep the brief and private terminal output with you. Start with `pm report --facts --audience partner`. Verify the filtered report or release notes, recipient permissions, and destination before sending anything.
 
 ## Mark what they may see
 
