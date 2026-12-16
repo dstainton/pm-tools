@@ -12,6 +12,8 @@ import datetime as dt
 import re
 import sys
 
+import requests
+
 from core import audience, checklist, citations, comments, epics, output, pages as page_core, progress, registers, report_render, sources, model, state, terminal, workstreams
 from core import products as product_core
 
@@ -105,6 +107,17 @@ def _increment_lines(cfg, product):
     return lines
 
 
+def _read(cfg, source, fallback, function, *args, **kwargs):
+    try:
+        return function(*args, **kwargs)
+    except (requests.RequestException, OSError, ValueError):
+        if "_report_limits" not in cfg:
+            raise
+        cfg["_report_limits"].add(source)
+        progress.note(f"{source} unavailable. Check access and retry with --refresh.")
+        return fallback
+
+
 def _report_config(cfg, privacy):
     # Keep report-only coverage tracking out of knowledge settings and other commands.
     limits = set()
@@ -136,6 +149,9 @@ def _visible_issues(cfg, issues):
 
 def _report_pages(cfg, pages, reserved=None):
     privacy = cfg.get("_report_privacy")
+    if cfg.get("_register_incomplete") and privacy in ("leadership", "partner"):
+        # Unidentified register entries must never fall through to general summaries.
+        pages = [p for p in pages if p.get("source") == "SharePoint"]
     if reserved and privacy in ("leadership", "partner"):
         pages = [page for page in pages if page.get("source") == "SharePoint"
                  or (str(page.get("page_id")) not in reserved
@@ -312,7 +328,7 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     elif cutoff is not None:
         page_window.setdefault("start", cutoff.date() if hasattr(cutoff, "date") else cutoff)
     phase("reading Confluence")
-    got = page_core.gather(cfg, ws, window=page_window, skip_ids=skip_ids,
+    got = _read(cfg, "Confluence", [], page_core.gather, cfg, ws, window=page_window, skip_ids=skip_ids,
                            limited=cfg.get("_report_limits"))
     from core import page_summaries
     got = _report_pages(cfg, got, skip_ids)
@@ -322,7 +338,7 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     sharepoint = cfg.get("sharepoint") or {}
     if sharepoint.get("enabled") and ws.get("sharepoint_query"):
         phase("reading SharePoint")
-    got, idx = sources.fetch_sharepoint(cfg["sharepoint"],
+    got, idx = _read(cfg, "SharePoint", ([], idx), sources.fetch_sharepoint, sharepoint,
                                         ws.get("sharepoint_query"), prefix, idx)
     items += _report_pages(cfg, got)
     first_run = prefix not in previous
@@ -891,7 +907,7 @@ def run(cfg, args):
 
     if cfg.get("registers"):
         progress.start("Reading registers")
-    found_registers, skip_ids = registers.gather(cfg, window, previous)
+    found_registers, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
     register_memory = registers.saved_memory(cfg, found_registers)
     cfg.pop("_register_memory", None)
     found_registers = _report_registers(cfg, found_registers, skip_ids)
@@ -919,10 +935,10 @@ def run(cfg, args):
     team = []
     if len(selected) == len(cfg["workstreams"]) and _has_team_page(cfg):
         progress.start("Reading team pages")
-        team = team_pages(cfg, prepared, window, skip_ids)
+        team = _read(cfg, "Confluence", [], team_pages, cfg, prepared, window, skip_ids)
     if _will_read_product_pages(cfg):
         progress.start("Reading product pages")
-    _attach_product_pages(cfg, groups, prepared, window, skip_ids)
+    _read(cfg, "Confluence", None, _attach_product_pages, cfg, groups, prepared, window, skip_ids)
 
     sections = []
     all_items = []
@@ -1075,8 +1091,6 @@ def run(cfg, args):
         print("Register coverage incomplete. Previous report memory unchanged.")
     elif limited:
         print("Source coverage incomplete. Previous report memory unchanged.")
-    elif not window.get("explicit"):
-        state.save_state(state_path, new_state)
     calls = int((cfg.get("model") or {}).get("_calls") or 0)
     hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
     print(f"{calls} model call(s), {hits} already cached.")
@@ -1086,6 +1100,9 @@ def run(cfg, args):
     terminal.show(shown, args)
     if rest:
         print(f"\n({rest} more lines in the file.)")
+    sys.stdout.flush()
+    if not (window.get("explicit") or limited or cfg.get("_register_incomplete")):
+        state.save_state(state_path, new_state)
     if getattr(args, "publish", False):
         from commands import publish as pub
         print("Local report complete. Starting external publishing.")

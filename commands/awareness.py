@@ -186,7 +186,7 @@ def daily(cfg, args, bundle, actions, knowledge_status):
     show(links)
     show(warnings)
     if bundle.get("jira_limited"):
-        lines.append("  Jira result limit reached. Check the full workstream in Jira.")
+        lines.append("  Jira incomplete. Check access and limits, then retry with --refresh.")
     try:
         active = notes(cfg, args)
         follow = [n for n in active if n.get("follow_up")]

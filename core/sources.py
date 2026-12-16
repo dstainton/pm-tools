@@ -153,7 +153,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
     key = None
     if cache is not None and not with_metadata:
         # Older list-only cache entries carry no proof of complete pagination.
-        kind = "report-complete" if report_limits is not None else "search"
+        kind = "verified-search-v2" if report_limits is not None else "search"
         key = cache_key(kind, jql, _field_list(fields), expand, max_items)
         hit = cache.get(key)
         if hit is not None:
@@ -161,6 +161,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
 
     url = _api(cfg, "search/jql")
     issues, token, seen_tokens, pages = [], None, set(), 0
+    seen_keys = set()
     membership_keys = set() if cfg.get("_require_complete_keys") and fields == ["key"] else None
     complete, reason = False, ""
     while True:
@@ -178,13 +179,20 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
             if not isinstance(data, dict) or not isinstance(data.get("issues"), list):
                 raise ValueError("Jira search response has no issues list")
         except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
-            if not with_metadata:
+            if not with_metadata and report_limits is None:
                 raise
             reason = f"Jira search failed: {type(exc).__name__}: {exc}"
             break
 
         pages += 1
         page = data["issues"]
+        if report_limits is not None:
+            keys = [row.get("key") for row in page if isinstance(row, dict)]
+            if (len(keys) != len(page) or not all(isinstance(k, str) and k for k in keys)
+                    or len(set(keys)) != len(keys) or seen_keys.intersection(keys)):
+                reason = "Invalid or repeated Jira page"
+                break
+            seen_keys.update(keys)
         issues.extend(page)
         next_token = data.get("nextPageToken")
         if membership_keys is not None:
@@ -1272,6 +1280,7 @@ def fetch_confluence_results(cfg, cql, since=None, limit=None):
     def fetch():
         url = f"{block['base_url'].rstrip('/')}/rest/api/content/search"
         found = []
+        seen, links = set(), set()
         start = 0
         while len(found) < cap:
             page_size = min(25, cap - len(found))
@@ -1289,15 +1298,31 @@ def fetch_confluence_results(cfg, cql, since=None, limit=None):
             )
             resp.raise_for_status()
             payload = resp.json()
-            batch = payload.get("results") or []
+            batch = payload.get("results")
+            if (not isinstance(batch, list) or payload.get("start", start) != start
+                    or payload.get("size", len(batch)) != len(batch)):
+                raise ValueError("Incomplete Confluence page. Retry with --refresh.")
+            for row in batch:
+                key = str(row.get("id") or "")
+                if not key or key in seen:
+                    raise ValueError("Invalid or repeated Confluence page. Retry with --refresh.")
+                seen.add(key)
             found.extend(batch)
-            if not batch or not (payload.get("_links") or {}).get("next"):
+            following = (payload.get("_links") or {}).get("next")
+            if not following:
+                if int(payload.get("totalSize", len(found))) > len(found):
+                    raise ValueError("Missing Confluence continuation. Retry with --refresh.")
                 break
+            if not batch or not isinstance(following, str) or following in links:
+                raise ValueError("Invalid Confluence continuation. Retry with --refresh.")
+            links.add(following)
             start += len(batch)
+            from core import progress
+            progress.note(f"Confluence: {start} pages read (limit {cap})")
         return found[:cap]
 
     from core import pages as page_core
-    return page_core.cache_fetch(cfg, "confluence", (full_cql, cap), fetch)
+    return page_core.cache_fetch(cfg, "confluence-verified-v2", (full_cql, cap), fetch)
 
 
 def confluence_read_unrestricted(cfg, page_id):

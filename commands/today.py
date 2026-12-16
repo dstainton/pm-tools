@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import textwrap
 
@@ -287,7 +288,8 @@ def gather(cfg):
     streams = cfg.get("_workstreams") or cfg.get("workstreams") or []
     groups = product_core.group_workstreams(cfg, streams)
 
-    jira_limited = False
+    limits = set()
+    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits))
     open_items = []
     moved = []
     ready_gaps = []
@@ -311,8 +313,6 @@ def gather(cfg):
             lint_jql = workstreams.scope_jql(cfg, ws, "lint")
             issues = (sources.fetch_jira_detailed(cfg["jira"], lint_jql, include_links=True)
                       if lint_jql else [])
-            if len(issues) >= int(cfg["jira"].get("max_results") or 100):
-                jira_limited = True
             inherited = workstreams.uses_component_scope(cfg, ws)
             not_ready = 0
             for issue in issues:
@@ -348,7 +348,7 @@ def gather(cfg):
         sprint_items[project] = sources.fetch_jira_detailed(cfg["jira"], jql)
 
     gathered = {
-        "jira_limited": jira_limited,
+        "jira_limited": bool(limits),
         "open_items": open_items,
         "moved": moved,
         "ready_gaps": ready_gaps,
@@ -410,7 +410,7 @@ def build_needs(open_items, opts, today=None, cfg=None, sprint_end=None,
 
     actions = []
     for n, (_rank, _age, issue, kind) in enumerate(
-            chosen[: opts["max_needs_you"]], start=1):
+            chosen if include_triage else chosen[: opts["max_needs_you"]], start=1):
         if kind in ("mention", "new-bug"):
             from commands import triage as triage_cmd
             description = triage_cmd.describe(kind, issue)
@@ -668,12 +668,34 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     return "\n".join(lines)
 
 
+def _reserve_numbers(path, actions):
+    """Reserve before display. Even interrupted and concurrent runs cannot reuse a number."""
+    if not actions:
+        return
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with contextlib.closing(sqlite3.connect(path + ".numbers")) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS counter(last INTEGER)")
+            prior = state.load_checkpoint(path)
+            highest = max((a["n"] for a in prior.get("actions", [])), default=0)
+            last = max(highest, db.execute("SELECT max(last) FROM counter").fetchone()[0] or 0)
+            for index, action in enumerate(actions, last + 1):
+                action["n"] = index
+            db.execute("DELETE FROM counter")
+            db.execute("INSERT INTO counter VALUES (?)", (last + len(actions),))
+    except (OSError, sqlite3.Error, TypeError, KeyError):
+        sys.exit("Cannot reserve daily numbers. Check local storage and retry pm today.")
+
+
 def run_today(cfg, args):
     machine = getattr(args, "json", False)
     if machine:
         # Progress and warnings go to stderr so stdout is only the JSON.
         with contextlib.redirect_stdout(sys.stderr):
             bundle, actions, aging = _prepare_today(cfg, args)
+        if bundle.get("jira_limited"):
+            print("Jira incomplete. Check access and limits, then retry with --refresh.", file=sys.stderr)
         text = json.dumps({"actions": actions}, indent=2, default=str)
     else:
         from commands import awareness
@@ -687,6 +709,7 @@ def run_today(cfg, args):
     path = bundle["opts"]["state_file"]
     save_actions(path, {
         "date": dt.date.today().isoformat(),
+        "jira_site": cfg["jira"].get("base_url"),
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "actions": actions,
     })
@@ -698,11 +721,14 @@ def _prepare_today(cfg, args):
     print("Gathering today's picture ...")
     bundle = gather(cfg)
     sprint_end = _open_sprint_end(bundle["sprints"])
+    if getattr(args, "all", False):
+        bundle["opts"].update(max_aging=len(bundle["open_items"]), max_moved=len(bundle["moved"]))
     actions, needs_total = build_needs(
         bundle["open_items"], bundle["opts"], cfg=cfg,
         sprint_end=sprint_end,
         include_triage=bool(getattr(args, "all", False)))
     bundle["needs_total"] = needs_total
+    _reserve_numbers(bundle["opts"]["state_file"], actions)
     aging = build_aging(bundle["open_items"], bundle["stale_days"],
                         bundle["opts"]["max_aging"])
     return bundle, actions, aging
@@ -718,6 +744,8 @@ def run_do(cfg, args):
         sys.exit(f"No numbered list at {opts['state_file']}. "
                  f"Run `pm today` first.")
 
+    if stored.get("jira_site") != cfg["jira"].get("base_url"):
+        sys.exit("Jira site changed or unknown. Review a fresh pm today list.")
     when = stored.get("date") or "an unknown day"
     print(f"This numbered list is from {when}.")
     if stored.get("date") and stored.get("date") != dt.date.today().isoformat():
@@ -727,7 +755,7 @@ def run_do(cfg, args):
     action = next((a for a in stored["actions"] if a.get("n") == n), None)
     if action is None:
         available = ", ".join(str(a["n"]) for a in stored["actions"])
-        sys.exit(f"No action {n}. Available: {available}. "
+        sys.exit(f"No action {n}. List replaced or number unknown. Review pm today. Available: {available}. "
                  f"(List from {stored.get('date') or 'the last pm today'}.)")
 
     preview = dict(action.get("preview") or {})

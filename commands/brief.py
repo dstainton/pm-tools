@@ -127,6 +127,8 @@ def gather(cfg, audience_name, window=None, author=True):
         changed_scope = bool(prior_products and (prior_products != set(scope) or partial_product))
     cfg["_brief_scope_changed"] = changed_scope
     limited = set()
+    jira_limits = set()
+    cfg["jira"] = dict(cfg["jira"], _report_limits=jira_limits)
     sections = []
     cfg["_brief_incomplete"] = False
     seen = 0
@@ -140,7 +142,7 @@ def gather(cfg, audience_name, window=None, author=True):
             jql = workstreams.scope_jql(cfg, ws, "lint")
             issues = (sources.fetch_jira_detailed(cfg["jira"], jql, include_links=True)
                       if jql else [])
-            if len(issues) >= int(cfg["jira"].get("max_results") or 100):
+            if jira_limits:
                 cfg["_brief_incomplete"] = True
             comments.attach(
                 cfg, cfg.get("jira") or {}, issues,
@@ -202,7 +204,7 @@ def gather(cfg, audience_name, window=None, author=True):
             "dropped": len(dropped),
         })
     cfg["_brief_page_limits"] = sorted(limited)
-    if limited or cfg.get("_dropped_content_types"):
+    if limited or jira_limits or cfg.get("_dropped_content_types"):
         cfg["_brief_incomplete"] = True
     found = awareness.scoped_registers(cfg, window, prev)
     from core import page_summaries

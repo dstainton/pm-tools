@@ -114,7 +114,7 @@ def build_change_block(new, changed, dropped, first_run, *, meeting=False):
                          f"(was: {old or 'n/a'}; now: {it['watch'] or 'n/a'})")
     if dropped:
         lines.append("Previously listed work absent from this view. Verify status in Jira."
-                     if meeting else "Dropped out of scope this week (likely done or moved on):")
+                     if meeting else "Absent from this view. Status unknown. Check the source.")
         for uid, snap in dropped:
             tag = f"[{uid}] " if _KEY.match(str(uid)) else ""
             lines.append(f"  - {tag}{snap.get('title', '(unknown item)')}")
