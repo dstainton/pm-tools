@@ -8,7 +8,7 @@ import requests
 
 from core import answers, knowledge, knowledge_vectors as vectors
 from tests import knowledge_qualification as qualification
-from tests.knowledge_challenges import challenges, DEV
+from tests.knowledge_challenges import challenges, DEV, HOLDOUT
 from tests.knowledge_random import VARIED_PILOT, sample
 
 
@@ -20,6 +20,25 @@ class HybridTests(unittest.TestCase):
 
     def ask(self, question, **scope):
         return answers.ask(self.f.db, self.f.cfg, question, retrieval="hybrid", **scope)
+
+    def test_cross_authority_replacement_requires_confirmation(self):
+        task = next(t for t in HOLDOUT if "Birchfield" in t.question)
+
+        def encode(cfg, batch):
+            return [[1, 0] if "encryption" in text else [0, 1] for text in batch]
+
+        for mode in ("lexical", "hybrid"):
+            with self.subTest(mode=mode), patch.object(vectors, "encode", new=encode):
+                result = answers.ask(self.f.db, self.f.cfg, task.question,
+                                     as_of=task.date, retrieval=mode)
+                self.assertFalse(result.get("warnings"))
+                self.assertEqual(result["outcome"], "partial")
+                self.assertFalse(result["conclusions"])
+                self.assertIn("authority", " ".join(result["gaps"]))
+                packet = qualification.records(self.f, result)
+                authorities = {r["source_key"]: r["properties"]["Authority"]
+                               for r in packet.values()}
+                self.assertEqual(authorities, {"65": "Board", "66": "Operations"})
 
     def test_lead_is_inspectable_without_claim(self):
         q = DEV[-1].question
