@@ -108,6 +108,41 @@ class Library(unittest.TestCase):
         self.assertIn("line 2 | Orchid approval pending", passages["record.txt"])
         self.assertIn("[Background](board.pdf)", passages["plan.md"])
 
+    def test_file_cautions_keep_independent_decisions_but_cannot_prove_them(self):
+        from tests.knowledge_cases import corpus
+        with corpus() as f:
+            f.cfg.update(file_roots=self.cfg["file_roots"])
+            (self.folder / "bad.pdf").write_text("invalid")
+            for add_file in (False, True):
+                if add_file:
+                    (self.folder / "notice.txt").write_text("Juniper automatic routing was approved.")
+                self.assertEqual(f.sync("files:Plans")["status"], "complete")
+                result = answers.ask(f.db, f.cfg, "What was approved for Juniper?")
+                self.assertEqual(result["outcome"], "partial")
+                self.assertIn("cannot replace", str(result["conclusions"]))
+                self.assertIn("files were skipped", str(result["gaps"]))
+                self.assertIn("Jira and Confluence", str(result["warnings"]))
+                self.assertFalse(answers.ask(f.db, f.cfg, "Juniper", source="files")["conclusions"])
+                self.assertFalse(answers.ask(f.db, f.cfg, "Dune")["conclusions"])
+
+    def test_file_measurement_cannot_establish_or_replace_a_jira_observation(self):
+        fixture = test_knowledge.EvidenceTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.cfg.update(file_roots=self.cfg["file_roots"])
+        fixture.pages["56"] = test_knowledge.page("56", "<p>Elm reliability target is at least 95%.</p>")
+        fixture.issues = [test_knowledge.issue(title="Elm observed reliability 91%")]
+        (self.folder / "update.txt").write_text("Elm observed reliability 99%")
+        for source in ("jira", "confluence", "files:Plans"):
+            self.assertEqual(fixture.sync(source)["status"], "complete")
+        question = "Did Elm meet its reliability target?"
+        result = answers.ask(fixture.db, fixture.cfg, question)
+        self.assertEqual(result["outcome"], "partial")
+        self.assertIn("4 percentage points below", str(result["conclusions"]))
+        fixture.issues = [test_knowledge.issue(title="Elm reliability pending")]
+        fixture.sync("jira", restart=True)
+        self.assertFalse(answers.ask(fixture.db, fixture.cfg, question)["conclusions"])
+
     def test_incremental_revisions_duplicates_and_access(self):
         left = self.folder / "one.csv"
         right = self.folder / "two.csv"

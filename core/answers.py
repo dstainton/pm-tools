@@ -160,7 +160,24 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
     return selected, capped or bool(queue) or len(rows) > limit, hints
 
 
-def _citation(row, terms, number, window=None):
+def _citations(rows, terms, hints):
+    cites = [_citation(row, terms, i, hints.get(row["reference"])) for i, row in enumerate(rows, 1)]
+    if hints:
+        return cites
+    # Use explicit expansions in verified, displayed passages. Never expand
+    # retrieval scope or turn a private clarification into a source alias.
+    definitions = {c["number"]: [target.casefold() for name, target in reasoning.aliases(c["quote"], terms)
+                                 if name.isupper()]
+                   for c in cites if c["kind"] == "page" and not c["truncated"]}
+    expansions = {phrase for phrases in definitions.values() for phrase in phrases}
+    if expansions:
+        for i, (row, cite) in enumerate(zip(rows, cites)):
+            if row["kind"] == "page" and not definitions.get(cite["number"]):
+                cites[i] = _citation(row, terms, cite["number"], expansions=expansions)
+    return cites
+
+
+def _citation(row, terms, number, window=None, expansions=()):
     meta = row["metadata"]
     props = _props(row)
     kind = row["kind"]
@@ -180,6 +197,7 @@ def _citation(row, terms, number, window=None):
                 def relevance(pair):
                     text = pair[1].casefold()
                     return (bool(window and text in window.casefold()),
+                            any(phrase in text for phrase in expansions),
                             sum(t in text for t in terms), len(text) if window else 0)
                 i, quote = max(blocks, key=relevance)
                 location = f"block {i}"
@@ -188,6 +206,17 @@ def _citation(row, terms, number, window=None):
                         and structure[i][0] in ("p", "li", "div")):
                     quote += " / " + structure[i][1]
                     location += f" and {i+1}"
+                    i += 1
+                if expansions and any(phrase in quote.casefold() for phrase in expansions):
+                    # Keep an adjacent exception with the rule it qualifies.
+                    while i < len(structure) and structure[i][0] in ("p", "li", "div") and re.match(
+                            r"\s*(?:except|unless|however|only|excluding|subject to|but|does not)\b",
+                            structure[i][1], re.I):
+                        quote += " / " + structure[i][1]
+                        i += 1
+                        location += f" and {i}"
+                        if len(quote) > 360:
+                            break
             else:
                 location, quote = "table", row["passage"]
         elif kind == "issue":
@@ -415,9 +444,16 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     if not rows:
         gaps.append("Insufficient matching evidence in the available scope.")
         return result
-    cites = [_citation(row, terms, i, hints.get(row["reference"])) for i, row in enumerate(rows, 1)]
+    cites = _citations(rows, terms, hints)
     result["citations"] = cites
+    # Folder cautions affect overall completeness, independently of facts
+    # supported solely by verified Jira and Confluence records.
+    verified = bool(coverage) and all(v["status"] == "complete" for s, v in coverage.items()
+                                      if not s.startswith("files:"))
+    file_warning = any(s.startswith("files:") and (v.get("limitations") or v["status"] != "complete")
+                       for s, v in coverage.items())
     if any(c["kind"] == "file" for c in cites):
+        file_warning = True
         gaps.append("File extracts are leads. Confirm authority, effective dates and competing copies at source.")
         result["next_action"] = "Inspect the location with pm knowledge show REFERENCE. Check the original."
     if any(s.startswith("files:") and v.get("limitations") for s, v in coverage.items()):
@@ -441,7 +477,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     if all(c["body_empty"] for c in cites):
         gaps.append("No extractable body. Check the original document.")
         return result
-    if capped or any(c["truncated"] for c in cites):
+    clipped = capped or any(c["truncated"] for c in cites)
+    if clipped:
         gaps.append("Selection or passage limit reached. Narrow the subject or inspect more evidence.")
     conclusions, issues = _decisions(rows, cites, day)
     findings, limits, clarify = reasoning.assess(question, terms, rows, cites)
@@ -452,13 +489,16 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     if any((_day(c["properties"].get("Effective") or c["properties"].get("Effective date"))
             or day) > day for c in cites) and not conclusions:
         issues.append("A future effective date cannot establish current applicability.")
-    if not gaps and not issues and not clarify:
+    if verified and not clipped and not issues and not clarify:
         result["conclusions"] = conclusions + findings
+        if file_warning and result["conclusions"]:
+            result.setdefault("warnings", []).append(
+                "Comparisons cover the cited Jira and Confluence records only. Check competing files separately.")
     gaps.extend(limits)
     gaps.extend(issues)
     if any(c["kind"] == "comment" for c in cites) and result["conclusions"]:
         result["conclusions"].append("Comments are context. Confirm any disagreement with the decision owner.")
-    gaps.extend(_gaps(question, cites))
+    gaps.extend(_gaps(question, [c for c in cites if c["kind"] != "file"]))
     if context:
         decisions = [c for c in cites if (c["properties"].get("Status") or "").casefold() in _DECIDED]
         if decisions:

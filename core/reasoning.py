@@ -42,7 +42,7 @@ def _measurements(citations):
     """Only compare explicit bounds and observations in the same units."""
     pattern = r"\b(at least|at most|measured|observed|achieved)\b[^\d.\n]{0,45}(\d+(?:\.\d+)?)\s*(%|minutes?\b)"
     for c in citations:
-        if (c["body_empty"] or c["kind"] in ("comment", "event")
+        if (c["body_empty"] or c["kind"] in ("comment", "event", "file")
                 or c["properties"].get("Status", "").casefold() not in ("", "approved", "accepted")):
             continue
         if re.search(r"\b(not|never|no|estimated|forecast|if|expected)\b", c["quote"], re.I):
@@ -62,11 +62,19 @@ def assess(question, terms, rows, cites):
             continue
         for name, target in aliases(c["quote"], terms):
             meanings.setdefault(name, set()).add(target)
-            for other in cites:
-                if other is not c and target.lower() in other["quote"].lower():
-                    conclusions.append(f"[{c['number']}] connects {name} to {target}. "
-                                       f"See [{other['number']}] under that name.")
-                    break
+            related = [other for other in cites if other is not c and other["kind"] != "file"
+                       and target.casefold() in other["quote"].casefold()]
+            if related:
+                conclusions.append(f"[{c['number']}] connects {name} to {target}. "
+                                   f"See [{related[0]['number']}] under that name.")
+            if name.isupper():
+                # A glossary match alone cannot establish an applicable value.
+                passages = " ".join(item["quote"] for item in [c, *related])
+                value_needed = re.search(r"\b(limit|threshold|duration|deadline)\b", target, re.I)
+                if ((not related and c["quote"].strip(" .") == f"{target} ({name})")
+                        or (value_needed and not re.search(r"\d", passages.replace(name, "")))
+                        or re.search(r"\b(unknown|pending|tbd|undetermined|not yet set)\b", passages, re.I)):
+                    gaps.append(f"The expansion of {name} alone cannot confirm the applicable rule or value.")
     if any(len(options) > 1 for options in meanings.values()):
         return [], ["Please clarify which of the cited meanings you intend."], True
 
