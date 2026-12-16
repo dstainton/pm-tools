@@ -143,6 +143,11 @@ class SelectionTests(unittest.TestCase):
                 patch("commands.publish.publish_file") as publish, \
                 patch("commands.inbox._load", side_effect=AssertionError("private")):
             report.run(cfg, args)
+            from core import private_context
+            private_context.save(cfg, "question", "question", references=args.leadership_ref)
+            args.leadership_ref = []
+            args.leadership_selection = "question:1,2"
+            report.run(cfg, args)
         path = Path(publish.call_args.args[2])
         for file in (path, path.with_suffix(".json")):
             text = file.read_text(encoding="utf-8")

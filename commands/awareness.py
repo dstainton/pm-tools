@@ -60,7 +60,7 @@ def snapshot(cfg, args):
                 coverage = knowledge.status(db, cfg, knowledge_sources.configured(cfg))
                 refresh = knowledge.last_refresh(db)
                 issues = [f"{s} {v['status']}" for s, v in coverage.items() if v["status"] != "complete"]
-                if refresh and refresh["result"] != "complete":
+                if refresh and refresh["result"] != "complete" and issues:
                     issues.append("last refresh " + refresh["result"])
                 if not coverage:
                     return "Knowledge unconfigured. See pm knowledge status."

@@ -5,12 +5,13 @@ from pathlib import Path
 import yaml
 
 from commands import guided, setup, knowledge
-from core import config_edit, file_sources, knowledge_sources
+from core import config_edit, file_sources, knowledge_sources, progress
 
 
 def configure(cfg, args):
     if not setup._tty() or args.json or args.yes:
         raise ValueError("Run pm knowledge add-folder in a private terminal for guided approval.")
+    progress.finish()
     path = Path(cfg["_config_path"])
     original = path.read_bytes()
     text = original.decode("utf-8")

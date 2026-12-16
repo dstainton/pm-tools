@@ -237,7 +237,7 @@ def gather(cfg, audience_name, window=None, author=True):
         section["document_count"] = len({str(p["page_id"]) for p in docs} - registered)
         # Keep the original selection boundary for operational model summaries.
         section["documents"] = [p for p in docs if str(p["page_id"]) not in registered]
-        section["pages"] = section["documents"][:5]
+        section["pages"] = [p for p in docs[:5] if str(p["page_id"]) not in registered]
         page_summaries.fill(cfg, section["pages"])
         for record in found:
             scope = record["scope"]
@@ -546,7 +546,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
                 print("Coverage incomplete. Check unavailable documents directly.")
         if selected:
             try:
-                active = {n["n"]: n for n in awareness.notes(cfg, args)}
+                active = {n["n"]: n for n in awareness.notes(cfg, args, include_global=True)}
             except SystemExit:
                 print("Inbox unavailable. Check pm inbox.")
             else:
@@ -597,6 +597,8 @@ def run_prep(cfg, args):
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
     if getattr(args, "reopen", None):
+        for line in render_prep(audience, sections, last, level, cfg=cfg).splitlines():
+            print(knowledge_cli._safe(line))
         evidence = awareness.snapshot(evidence_cfg, args) if args.topic else None
         _private_prep(cfg, args, sections, privacy, evidence)
         return
@@ -802,7 +804,7 @@ def run(cfg, args):
         return run_debrief(cfg, args)
     try:
         return run_prep(cfg, args)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError):
         if getattr(args, "save_private", None):
-            sys.exit(f"Check private storage or choose another name. {exc}")
+            sys.exit("Could not finish preparation. Check storage or choose another private name.")
         raise

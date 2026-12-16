@@ -38,6 +38,16 @@ class SummaryTests(unittest.TestCase):
             page_summaries.summarise(self.cfg, _page(), refresh=True)
         self.assertEqual(calls["n"], 3)
 
+    def test_older_and_other_account_summaries_are_not_reused(self):
+        from pathlib import Path
+        folder = Path(page_summaries.store_path(self.cfg))
+        (folder / "1001-1.json").write_text('{"summary":"older"}')
+        self.assertIsNone(page_summaries.load(self.cfg, _page()))
+        page_summaries.save(self.cfg, _page(), {"summary": "current"})
+        self.assertIsNone(page_summaries.load(self.cfg, _page(text="Updated")))
+        self.cfg["confluence"] = {"base_url": "https://different.example"}
+        self.assertIsNone(page_summaries.load(self.cfg, _page()))
+
     def test_the_cap_lists_the_rest(self):
         def fake_json(model_cfg, system, user):
             return [{"summary": "One.", "kind": "decision"}], None

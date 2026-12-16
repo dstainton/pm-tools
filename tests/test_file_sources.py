@@ -80,6 +80,30 @@ class Library(unittest.TestCase):
             self.assertIn("table 1 row 1", row["passage"])
             self.assertEqual(row["metadata"]["document"]["creator"], "Board")
 
+    def test_pdf_markdown_and_plain_text_locators(self):
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+        writer = PdfWriter()
+        writer.add_blank_page(width=300, height=300)
+        page = writer.add_blank_page(width=300, height=300)
+        content = DecodedStreamObject()
+        content.set_data(b"BT /F1 12 Tf 10 80 Td (Orchid paused) Tj ET")
+        page[NameObject("/Contents")] = content
+        font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                                 NameObject("/Subtype"): NameObject("/Type1"),
+                                 NameObject("/BaseFont"): NameObject("/Helvetica")})
+        page[NameObject("/Resources")][NameObject("/Font")] = DictionaryObject({NameObject("/F1"): font})
+        with (self.folder / "board.pdf").open("wb") as output:
+            writer.write(output)
+        (self.folder / "plan.md").write_text("# Orchid\n[Background](board.pdf)")
+        (self.folder / "record.txt").write_text("Change\nOrchid approval pending")
+        self.assertEqual(self.sync()["indexed"], 3)
+        passages = {row["title"]: self.find(reference=row["reference"])[0]["passage"]
+                    for row in self.find("Orchid")}
+        self.assertIn("page 2 | Orchid paused", passages["board.pdf"])
+        self.assertIn("line 2 | Orchid approval pending", passages["record.txt"])
+        self.assertIn("[Background](board.pdf)", passages["plan.md"])
+
     def test_incremental_revisions_duplicates_and_access(self):
         left = self.folder / "one.csv"
         right = self.folder / "two.csv"

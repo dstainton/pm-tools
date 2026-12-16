@@ -20,7 +20,11 @@ def store_path(cfg):
 
 
 def _record_path(cfg, page):
-    return os.path.join(store_path(cfg), f"{page.get('page_id')}-{page.get('version')}.json")
+    account = cfg.get("confluence") or {}
+    key = cache_core.cache_key("page-summary", account.get("base_url"), account.get("email"),
+                               account.get("api_token"), page.get("page_id"), page.get("version"),
+                               page.get("title"), page.get("body_text"))
+    return os.path.join(store_path(cfg), key + ".json")
 
 
 def load(cfg, page):
@@ -67,7 +71,8 @@ def summarise(cfg, page, refresh=False):
     record = {"summary": summary, "kind": kind,
               "model": (cfg.get("model") or {}).get("name") or "",
               "stored_at": dt.datetime.now(dt.timezone.utc).isoformat()}
-    save(cfg, page, record)
+    if summary:
+        save(cfg, page, record)
     return {"summary": summary, "kind": kind}
 
 
@@ -77,8 +82,9 @@ def pick_epic(cfg, page, candidates):
     if not keys or not page.get("summary"):
         return ""
     digest = hashlib.sha256(",".join(keys).encode("utf-8")).hexdigest()[:12]
-    path = os.path.join(store_path(cfg),
-                        f"{page.get('page_id')}-{page.get('version')}-epic-{digest}.json")
+    if model.facts_only(cfg):
+        return ""
+    path = _record_path(cfg, page) + f"-epic-{digest}.json"
     try:
         with open(path, encoding="utf-8") as fh:
             stored = json.load(fh)
@@ -145,11 +151,13 @@ def fill(cfg, pages_in, budget=None):
         progress.start(label)
         before = load(cfg, page)
         result = summarise(cfg, page)
-        if result.get("summary") and before is None:
+        if before is None:
             calls += 1
         page["summary"] = result.get("summary") or ""
         if not page["summary"]:
             page["unsummarised"] = True
         page["_summary_kind"] = result.get("kind") or ""
         apply_kind(page)
+    if any(p.get("unsummarised") for p in ordered):
+        cfg.setdefault("model", {})["_missing_summaries"] = True
     return calls

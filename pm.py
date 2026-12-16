@@ -24,7 +24,7 @@ Commands:
     pm review            Without --apply, the old model judgement. With --apply,
                          the refine worksheet. Deprecated.
     pm note              Capture a thought offline; file it later.
-    pm knowledge         Sync, search and ask about local Jira and Confluence evidence.
+    pm knowledge         Sync, search and ask about approved Jira, Confluence and file evidence.
     pm discover          Review configured product and workstream knowledge.\n    pm coverage          Open issues no workstream claims, and unused components.
     pm inbox             List, edit, create or drop captured notes.
     pm metrics           Delivery numbers per product and workstream.
@@ -755,7 +755,7 @@ def build_parser():
     p_assess.set_defaults(func=assess.run, needs_config=True)
 
     p_knowledge = sub.add_parser(
-        "knowledge", parents=[help_opts], help="Sync, search and ask about local Jira and Confluence evidence")
+        "knowledge", parents=[help_opts], help="Sync, search and ask about approved Jira, Confluence and file evidence")
     p_knowledge.add_argument("action", choices=("sync", "refresh", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
     p_knowledge.add_argument("--save", metavar="NAME", help="Keep this private question and citation numbers")

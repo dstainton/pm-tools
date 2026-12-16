@@ -198,6 +198,7 @@ def _print(data):
         if meta.get("historical"):
             print("Historical event")
         if row["kind"] == "file":
+            print(_safe(f"Collected {row['retrieved']}"))
             print(_safe(f"File modified {when} | SHA-256 {meta['sha256']}"))
             print(_safe(f"Document metadata {meta['document']} | scope {row['scopes']}"))
             print("Confirm authority and effective date independently.")

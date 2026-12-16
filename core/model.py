@@ -255,6 +255,8 @@ def drafting_notice(cfg):
     if settings.get("_unavailable"):
         return ("Factual fallback. Drafting stopped. Some generated summaries are unavailable. "
                 "Verify any earlier drafts against the records. Use --facts to skip drafting.")
+    if settings.get("_missing_summaries"):
+        return "Some generated page summaries are unavailable. Check the source documents."
     return ""
 
 
@@ -276,6 +278,9 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
     if use_cache:
         cached = model_cache.lookup(model_cfg, system_prompt, user_content, used)
         if cached is not None:
+            if optional and (not cached or cached.startswith(("_Could not reach", "_The model"))):
+                model_cfg["_unavailable"] = True
+                return ""
             model_cfg["_cache_hits"] = int(model_cfg.get("_cache_hits") or 0) + 1
             return cached
     if _over_budget(model_cfg):
