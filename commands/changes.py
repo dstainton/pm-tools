@@ -9,6 +9,8 @@ sprint, or the whole backlog, as new.
 """
 
 import datetime as dt
+import hashlib
+import json
 import sys
 
 from core import comments, metrics, output, page_summaries, pages, paths, progress
@@ -257,7 +259,9 @@ def gather(cfg, window, previous):
     end = _date(window.get("end")) or dt.date.today()
     previous = previous or {}
     streams = list(cfg.get("_workstreams") or [])
-    jira = cfg.get("jira") or {}
+    limits = set()
+    cfg = dict(cfg, jira=dict(cfg.get("jira") or {}, _report_limits=limits))
+    jira = cfg["jira"]
     estimates_known = bool(jira.get("story_points_field"))
     prev_goals = previous.get("_sprint_goals") or {}
     prev_high = previous.get("_high") or {}
@@ -357,7 +361,7 @@ def gather(cfg, window, previous):
     progress.start("Reading registers")
     errors = []
     try:
-        found, skip_ids = registers.gather(cfg, {"start": start}, previous)
+        found, skip_ids = registers.gather(cfg, {"start": start}, previous, tolerate_errors=True)
     except Exception as exc:
         errors.append(f"Reading registers failed: {exc}")
         found, skip_ids = [], set()
@@ -387,7 +391,7 @@ def gather(cfg, window, previous):
         progress.start(progress.numbered(
             index, total, f"Reading Confluence: {ws.get('name') or ws.get('abbrev')}"))
         try:
-            got = pages.gather(cfg, ws, window={"start": start}, skip_ids=skip_ids)
+            got = pages.gather(cfg, ws, window={"start": start}, skip_ids=skip_ids, limited=limits)
         except Exception as exc:
             errors.append(
                 f"Reading Confluence for {ws.get('abbrev') or ws.get('name')} failed: {exc}")
@@ -442,7 +446,8 @@ def gather(cfg, window, previous):
         "high": high_out,
         "page_status": status_out,
         "registers": registers.saved_memory(cfg, found),
-        "errors": errors,
+        "errors": errors + (["Incomplete Jira or Confluence results. Check access and limits, then retry with --refresh."]
+                            if limits or cfg.get("_dropped_content_types") else []),
     }
 
 
@@ -642,9 +647,23 @@ def _memory(payload, previous):
     }
 
 
+def _checkpoint(cfg):
+    """Seed a new subset from the full catch-up, then compare it independently."""
+    primary = paths.changes_path(cfg)
+
+    def scope(streams):
+        return sorted((ws.get("product") or "", ws["abbrev"]) for ws in streams)
+
+    selected = scope(cfg.get("_workstreams") or [])
+    if selected == scope(cfg.get("workstreams") or []):
+        return primary, state.load_checkpoint(primary)
+    key = hashlib.sha256(json.dumps(selected).encode()).hexdigest()[:20]
+    path = primary + "." + key
+    return path, state.load_checkpoint(path) or state.load_checkpoint(primary)
+
+
 def run(cfg, args):
-    path = paths.changes_path(cfg)
-    previous = state.load_checkpoint(path)
+    path, previous = _checkpoint(cfg)
     if not isinstance(previous, dict):
         previous = {}
     last = _date(previous.get("_through"))
@@ -671,7 +690,8 @@ def run(cfg, args):
         getattr(args, "out", None))
     with output.required_file(out_path, path) as fh:
         fh.write(text)
+    terminal.show(text, args)
+    sys.stdout.flush()
     if not resolved.get("explicit") and not payload.get("errors"):
         state.save_state(path, _memory(payload, previous))
-    terminal.show(text, args)
     print(f"\nDone. Changes written to: {out_path}")

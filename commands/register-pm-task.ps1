@@ -27,7 +27,9 @@ $hour = [int]$parts[0]
 $minute = [int]$parts[1]
 $at = Get-Date -Hour $hour -Minute $minute -Second 0
 
-if ($Kind -eq "weekdays") {
+if ($Kind -eq "daily") {
+    $trigger = New-ScheduledTaskTrigger -Once -At $at -RepetitionInterval (New-TimeSpan -Hours 12)
+} elseif ($Kind -eq "weekdays") {
     $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At $at
 } else {
     $map = @{
@@ -43,5 +45,6 @@ if ($Kind -eq "weekdays") {
     $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $chosen -At $at
 }
 
-Register-ScheduledTask -TaskPath $taskPath -TaskName $Name -Action $action -Trigger $trigger -Force -ErrorAction Stop | Out-Null
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew
+Register-ScheduledTask -Settings $settings -TaskPath $taskPath -TaskName $Name -Action $action -Trigger $trigger -Force -ErrorAction Stop | Out-Null
 Write-Output "Registered $taskPath$Name"

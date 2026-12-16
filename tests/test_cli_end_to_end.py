@@ -1161,4 +1161,5 @@ class ChangesCommandTests(CliTestCase):
         self.assertIn("Done. Changes written to:", out)
         text = self.read_output(r"changes_.*\.md")
         self.assertIn("# Changes", text)
-        self.assertTrue(os.path.exists(os.path.join(self.dir, "changes.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "changes.json")))
+        self.assertEqual(len([n for n in os.listdir(self.dir) if n.startswith("changes.json.")]), 1)

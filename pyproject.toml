@@ -30,6 +30,8 @@ requires-python = ">=3.9"
 dependencies = [
     "requests",
     "pyyaml",
+    "defusedxml>=0.7.1",
+    "pypdf>=5",
 ]
 
 [project.scripts]

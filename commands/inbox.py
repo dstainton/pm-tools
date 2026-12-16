@@ -25,6 +25,49 @@ def _unique_fields(pairs):
     return obj
 
 
+def _date(value):
+    day = dt.date.fromisoformat(value)
+    if day.isoformat() != value:
+        raise ValueError
+    return day
+
+
+def _timing(note, args):
+    follow = getattr(args, "follow_up", None)
+    if follow is False and getattr(args, "action", None) == "edit":
+        if getattr(args, "review", None) or getattr(args, "due", None):
+            sys.exit("Choose dates or --clear-follow-up. Nothing changed.")
+        note["follow_up"] = False
+        for field in ("review", "due"):
+            note.pop(field, None)
+    elif follow:
+        note["follow_up"] = True
+    for field in ("review", "due"):
+        value = getattr(args, field, None)
+        if value is not None:
+            try:
+                _date(value)
+            except (TypeError, ValueError):
+                sys.exit(f"Use YYYY-MM-DD for --{field}. Nothing changed.")
+            note[field] = value
+            note["follow_up"] = True
+
+
+def reminder(note, today):
+    """Deferral cannot conceal a deadline due today or in the next three days."""
+    due = _date(note["due"]) if note.get("due") else None
+    review = _date(note["review"]) if note.get("review") else None
+    days = (due - today).days if due else None
+    if due and days <= 3:
+        label = "Overdue" if days < 0 else "Due today" if not days else "Due soon"
+        return (0 if days < 0 else 1 if not days else 2, due, f"{label} {due}")
+    if review and review > today:
+        return None
+    if review:
+        return (3, review, f"Review {review}" + (f" | due {due}" if due else ""))
+    return (4, due, f"Due {due}") if due else (5, today, "")
+
+
 def _validate(store):
     if not isinstance(store, dict) or not isinstance(store.get("notes"), list):
         raise ValueError
@@ -39,6 +82,11 @@ def _validate(store):
         if type(n) is not int or not 0 < n < following or n in seen:
             raise ValueError
         seen.add(n)
+        for field in ("review", "due"):
+            if field in note:
+                if not isinstance(note[field], str):
+                    raise ValueError
+                _date(note[field])
         if not isinstance(note.get("at", ""), str):
             raise ValueError
         if not isinstance(note.get("follow_up", False), bool):
@@ -120,8 +168,7 @@ def _note(cfg, args):
         "workstream": getattr(args, "workstream", None),
         "product": getattr(args, "product", None),
     })
-    if getattr(args, "follow_up", False):
-        store["notes"][-1]["follow_up"] = True
+    _timing(store["notes"][-1], args)
     _save(cfg, store)
     print(f"Captured #{n}. Nothing else needed now.")
 
@@ -158,6 +205,15 @@ def _suggest(cfg, note):
 def _list(cfg, args):
     store = _load(cfg)
     notes = [n for n in store.get("notes") or [] if not n.get("dropped")]
+    words = (getattr(args, "find", None) or "").casefold().split()
+    target = getattr(args, "target", None)
+    if words or target is not None:
+        notes = [n for n in notes if (target is None or n["n"] == target)
+                 and all(word in " ".join(n.get(f) or "" for f in
+                         ("title", "criteria", "text", "workstream", "product")).casefold() for word in words)]
+        if not notes:
+            print("No matching active notes. Try pm inbox.")
+            return
     if not notes:
         print("Inbox is empty. Capture with:  pm note \"...\"")
         return
@@ -168,7 +224,9 @@ def _list(cfg, args):
         if suggest:
             model.tick(cfg["model"], f"note {note['n']}")
         if note.get("follow_up"):
-            print("Private follow-up")
+            print("Private follow-up", *(f"{field} {note[field]}" for field in ("review", "due") if field in note))
+        if os.path.exists(_marker(cfg, note["n"])):
+            print("Filing pending. Check Jira before retrying. Keep the marker if unsure.")
         print(f"#{note['n']}  {note['text']}")
         print(f"    {note.get('at', '')[:16].replace('T', ' ')}")
         suggestion = _suggest(cfg, note) if suggest else {}
@@ -216,6 +274,9 @@ def _create(cfg, args):
                  and not x.get("dropped")), None)
     if note is None:
         sys.exit(f"No inbox note #{n}.")
+    if os.path.exists(_marker(cfg, n)) and not getattr(args, "dry_run", False):
+        sys.exit(f"An earlier filing is pending. Nothing sent this time. Check Jira and the write log. "
+                 f"If the issue exists, run pm inbox drop {n} to retire the note.")
     suggestion = _suggest(cfg, note)
     # Stored edits win over the model, so a correction made before create
     # is the one that gets filed. The model does not overwrite them.
@@ -317,15 +378,15 @@ def _edit(cfg, args):
     stream = getattr(args, "workstream", None)
     criteria = getattr(args, "criteria", None)
     follow = getattr(args, "follow_up", None)
-    if title is None and stream is None and criteria is None and follow is None:
+    if (title is None and stream is None and criteria is None and follow is None
+            and getattr(args, "due", None) is None and getattr(args, "review", None) is None):
         sys.exit("What should change? Pass --title, --workstream, or --criteria.")
     store = _load(cfg)
     note = next((x for x in store.get("notes") or [] if x.get("n") == n
                  and not x.get("dropped")), None)
     if note is None:
         sys.exit(f"No inbox note #{n}.")
-    if follow is not None:
-        note["follow_up"] = follow
+    _timing(note, args)
     if title is not None:
         note["title"] = title
     if stream is not None:
@@ -337,7 +398,9 @@ def _edit(cfg, args):
 
 
 def run_inbox(cfg, args):
-    if getattr(args, "follow_up", None) is not None and args.action != "edit":
+    if getattr(args, "find", None) and args.action != "list":
+        sys.exit("Use --find only when listing notes.")
+    if any(getattr(args, k, None) is not None for k in ("follow_up", "review", "due")) and args.action != "edit":
         sys.exit("Use pm inbox edit N to change a follow-up.")
     action = getattr(args, "action", "list") or "list"
     if action == "list":

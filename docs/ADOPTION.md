@@ -13,3 +13,16 @@ For a pre-merge trial, use a disposable environment and install the reviewed che
 5. Observe updating, reopening the note and repeating the assessment. Verify saved settings and scope.
 
 For each attempt record an anonymous session code, date, platform, version, task, completion, assistance required and unresolved barriers. Distinguish independent completion from assisted completion. Review barriers with the product owner before wider adoption.
+
+## Windows operational check before routine use
+
+Use approved synthetic material first. Keep real identifiers, content and credentials out of the record.
+
+- [ ] Check device encryption, NTFS permissions, local unsynchronized state, allowed retention and recipient permissions. Open a new terminal after installation and after upgrade. Check settings, credential references, inbox numbers, previous comparisons and snapshot status.
+- [ ] Use keyboard only, narrow plain text and the preferred screen reader. Cancel folder approval, then approve a training folder. Check prompt labels, progress, interruptions and the next action.
+- [ ] Run the [Windows folder validation](FILES.md#windows-folder-validation) on a local folder, UNC path and synchronized library with an online-only placeholder. Check network activity, access changes, disconnect and recovery. Confirm no unintended download. Inspect a slide note, page and spreadsheet identifier.
+- [ ] Register a training refresh if approved. Verify the user, environment, task path, next run, wake or missed run, overlap and last result. Measure duration, memory, disk and battery on the work laptop. Check completion within 24 hours and remove the training job.
+- [ ] On the authorized tenant check Jira paging, an older pending decision beyond 200 entries, restricted ancestors and changed permissions. Compare with source counts. Preview a daily action, cancel it and verify that a replaced number is refused.
+- [ ] Find an overdue global reminder while filtered. Resume a private question and meeting. Disconnect inference, then inspect the director file and JSON for factual coverage and absence of private content. Keep private output off screen shares.
+
+Record barriers and stop any unsafe trial. These checks supplement the observed adoption sessions above. M1.3 remains pending.

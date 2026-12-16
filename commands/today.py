@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import textwrap
 
@@ -287,7 +288,8 @@ def gather(cfg):
     streams = cfg.get("_workstreams") or cfg.get("workstreams") or []
     groups = product_core.group_workstreams(cfg, streams)
 
-    jira_limited = False
+    limits = set()
+    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits))
     open_items = []
     moved = []
     ready_gaps = []
@@ -311,8 +313,6 @@ def gather(cfg):
             lint_jql = workstreams.scope_jql(cfg, ws, "lint")
             issues = (sources.fetch_jira_detailed(cfg["jira"], lint_jql, include_links=True)
                       if lint_jql else [])
-            if len(issues) >= int(cfg["jira"].get("max_results") or 100):
-                jira_limited = True
             inherited = workstreams.uses_component_scope(cfg, ws)
             not_ready = 0
             for issue in issues:
@@ -348,7 +348,7 @@ def gather(cfg):
         sprint_items[project] = sources.fetch_jira_detailed(cfg["jira"], jql)
 
     gathered = {
-        "jira_limited": jira_limited,
+        "jira_limited": bool(limits),
         "open_items": open_items,
         "moved": moved,
         "ready_gaps": ready_gaps,
@@ -395,7 +395,11 @@ def build_needs(open_items, opts, today=None, cfg=None, sprint_end=None,
             continue
         age = _age_days(issue) or 0
         rank = KIND_RANK.get(kind, 9)
-        candidates.append((rank, -age, issue, kind))
+        due = issue.get("due_date") or ""
+        now = today or dt.date.today()
+        imminent = due and due <= (now + dt.timedelta(days=3)).isoformat()
+        priority = (0, due, rank) if imminent else (1, "", rank)
+        candidates.append((priority, -age, issue, kind))
     candidates.sort(key=lambda row: (row[0], row[1], row[2].get("key") or ""))
 
     seen = set()
@@ -410,7 +414,7 @@ def build_needs(open_items, opts, today=None, cfg=None, sprint_end=None,
 
     actions = []
     for n, (_rank, _age, issue, kind) in enumerate(
-            chosen[: opts["max_needs_you"]], start=1):
+            chosen if include_triage else chosen[: opts["max_needs_you"]], start=1):
         if kind in ("mention", "new-bug"):
             from commands import triage as triage_cmd
             description = triage_cmd.describe(kind, issue)
@@ -536,6 +540,12 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         "",
     ]
 
+    if bundle.get("scope"):
+        lines.insert(1, "Scope | " + bundle["scope"])
+    limited = bundle.get("jira_limited")
+    if limited:
+        lines.insert(0, "Jira incomplete. Check access and limits, then retry with --refresh.")
+
     def _ended(sprint):
         raw = sprint.get("end")
         if not raw:
@@ -605,7 +615,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     lines.append(f"MOVED SINCE YESTERDAY ({len(moved)}"
                  f"{'' if len(bundle['moved']) <= len(moved) else ' of ' + str(len(bundle['moved']))})")
     if not moved:
-        lines.append("  No status changes.")
+        lines.append("  Status changes unconfirmed." if limited else "  No status changes.")
     for card in moved:
         last = (card.get("transitions") or [{}])[-1]
         arrow = f"{last.get('from', '?')} → {last.get('to', '?')}"
@@ -627,7 +637,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     extra = f" of {aging_total}" if aging_total > len(aging_rows) else ""
     lines.append(f"AGING ({len(aging_rows)}{extra})")
     if not aging_rows:
-        lines.append("  Nothing in progress past the stale threshold.")
+        lines.append("  Aging unconfirmed." if limited else "  Nothing in progress past the stale threshold.")
     for row in aging_rows:
         issue = row["issue"]
         loc = issue.get("product_name") or issue.get("workstream") or ""
@@ -652,7 +662,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
                 f"{stream['total']} items still fail the team's ready "
                 f"agreement     pm refine -w {stream['abbrev']}")
     if not any_gaps:
-        lines.append("  Every in-scope item meets the team's ready agreement.")
+        lines.append("  Readiness unconfirmed." if limited else
+                     "  Every in-scope item meets the team's ready agreement.")
     lines.append("")
     lines.append("`pm do N` previews, then writes after one confirmation.")
     if dependencies is not None:
@@ -665,7 +676,32 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         for line in dependencies:
             lines.append(f"  {terminal.render_line(line, caps)}")
         lines.append("")
+    if width and width < 90:
+        # Preserve existing goal indentation and never split terminal hyperlinks.
+        lines = [textwrap.fill(line, width=width, subsequent_indent="    ",
+                               break_long_words=False, break_on_hyphens=False)
+                 if len(line) > width and "\x1b" not in line else line for line in lines]
     return "\n".join(lines)
+
+
+def _reserve_numbers(path, actions):
+    """Reserve before display. Even interrupted and concurrent runs cannot reuse a number."""
+    if not actions:
+        return
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with contextlib.closing(sqlite3.connect(path + ".numbers")) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE IF NOT EXISTS counter(last INTEGER)")
+            prior = state.load_checkpoint(path)
+            highest = max((a["n"] for a in prior.get("actions", [])), default=0)
+            last = max(highest, db.execute("SELECT max(last) FROM counter").fetchone()[0] or 0)
+            for index, action in enumerate(actions, last + 1):
+                action["n"] = index
+            db.execute("DELETE FROM counter")
+            db.execute("INSERT INTO counter VALUES (?)", (last + len(actions),))
+    except (OSError, sqlite3.Error, TypeError, KeyError):
+        sys.exit("Cannot reserve daily numbers. Check local storage and retry pm today.")
 
 
 def run_today(cfg, args):
@@ -674,11 +710,15 @@ def run_today(cfg, args):
         # Progress and warnings go to stderr so stdout is only the JSON.
         with contextlib.redirect_stdout(sys.stderr):
             bundle, actions, aging = _prepare_today(cfg, args)
+        if bundle.get("jira_limited"):
+            print("Jira incomplete. Check access and limits, then retry with --refresh.", file=sys.stderr)
         text = json.dumps({"actions": actions}, indent=2, default=str)
     else:
         from commands import awareness
         status = awareness.snapshot(cfg, args)
         bundle, actions, aging = _prepare_today(cfg, args)
+        bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
+                                                     getattr(args, "workstream", None)))) or "All configured workstreams"
         bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
         text = render_screen(bundle, actions, aging, cfg=cfg,
                              links=terminal_links() and not getattr(args, "plain", False),
@@ -687,6 +727,7 @@ def run_today(cfg, args):
     path = bundle["opts"]["state_file"]
     save_actions(path, {
         "date": dt.date.today().isoformat(),
+        "jira_site": cfg["jira"].get("base_url"),
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "actions": actions,
     })
@@ -698,11 +739,14 @@ def _prepare_today(cfg, args):
     print("Gathering today's picture ...")
     bundle = gather(cfg)
     sprint_end = _open_sprint_end(bundle["sprints"])
+    if getattr(args, "all", False):
+        bundle["opts"].update(max_aging=len(bundle["open_items"]), max_moved=len(bundle["moved"]))
     actions, needs_total = build_needs(
         bundle["open_items"], bundle["opts"], cfg=cfg,
         sprint_end=sprint_end,
         include_triage=bool(getattr(args, "all", False)))
     bundle["needs_total"] = needs_total
+    _reserve_numbers(bundle["opts"]["state_file"], actions)
     aging = build_aging(bundle["open_items"], bundle["stale_days"],
                         bundle["opts"]["max_aging"])
     return bundle, actions, aging
@@ -718,6 +762,8 @@ def run_do(cfg, args):
         sys.exit(f"No numbered list at {opts['state_file']}. "
                  f"Run `pm today` first.")
 
+    if stored.get("jira_site") != cfg["jira"].get("base_url"):
+        sys.exit("Jira site changed or unknown. Review a fresh pm today list.")
     when = stored.get("date") or "an unknown day"
     print(f"This numbered list is from {when}.")
     if stored.get("date") and stored.get("date") != dt.date.today().isoformat():
@@ -727,7 +773,7 @@ def run_do(cfg, args):
     action = next((a for a in stored["actions"] if a.get("n") == n), None)
     if action is None:
         available = ", ".join(str(a["n"]) for a in stored["actions"])
-        sys.exit(f"No action {n}. Available: {available}. "
+        sys.exit(f"No action {n}. List replaced or number unknown. Review pm today. Available: {available}. "
                  f"(List from {stored.get('date') or 'the last pm today'}.)")
 
     preview = dict(action.get("preview") or {})

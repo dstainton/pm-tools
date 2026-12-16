@@ -77,7 +77,7 @@ class EvidenceTests(unittest.TestCase):
 
     def send(self, method, url, **kwargs):
         if method == "POST":
-            return Response({"issues": self.issues})
+            return Response({"issues": self.issues, "isLast": True})
         if url.endswith("/comment"):
             return Response({"comments": self.comments, "total": len(self.comments)})
         if url.endswith("/changelog"):
@@ -158,7 +158,7 @@ class EvidenceTests(unittest.TestCase):
                       [dict(issues=[])], [dict(issues=[], nextPageToken=42)],
                       [first, requests.ConnectionError("interrupted")]):
             with self.subTest(pages=pages), patch("core.sources.send", side_effect=[
-                    Response({"issues": self.issues}), *[Response(r) if isinstance(r, dict) else r for r in pages]]):
+                    Response({"issues": self.issues, "isLast": True}), *[Response(r) if isinstance(r, dict) else r for r in pages]]):
                 self.assertEqual(self.sync()["status"], "unavailable")
                 result = k.retrieve(self.db, self.cfg, "Orchid", workstream="W")
                 self.assertIn("membership", result["coverage"]["jira"]["reason"])
@@ -168,7 +168,7 @@ class EvidenceTests(unittest.TestCase):
         self.keys.side_effect = ORIGINAL_KEYS
         empty = Response(dict(issues=[], isLast=True))
         with patch("core.sources.send", side_effect=[
-                Response({"issues": self.issues}), empty, empty,
+                Response({"issues": self.issues, "isLast": True}), empty, empty,
                 Response(dict(issues=[{"key": "APP-2"}], nextPageToken="next", isLast=False)),
                 Response(dict(issues=[{"key": "APP-1"}], isLast=True)),
                 Response(dict(comments=[], total=0)), Response(dict(values=[], isLast=True))]):

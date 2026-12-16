@@ -24,7 +24,7 @@ Commands:
     pm review            Without --apply, the old model judgement. With --apply,
                          the refine worksheet. Deprecated.
     pm note              Capture a thought offline; file it later.
-    pm knowledge         Sync, search and ask about local Jira and Confluence evidence.
+    pm knowledge         Sync, search and ask about approved Jira, Confluence and file evidence.
     pm discover          Review configured product and workstream knowledge.\n    pm coverage          Open issues no workstream claims, and unused components.
     pm inbox             List, edit, create or drop captured notes.
     pm metrics           Delivery numbers per product and workstream.
@@ -477,6 +477,9 @@ def build_parser():
     p_report.add_argument("--sources", choices=["compact", "full"], default=None,
                           help="compact keeps inline citations (default). "
                                "full adds the source tables.")
+    p_report.add_argument("--facts", action="store_true", help="Use factual reporting without models")
+    p_report.add_argument("--leadership-selection", metavar="NAME:1,2",
+                          help="Original citation numbers from a saved private question")
     p_report.add_argument("--leadership-ref", action="append", metavar="REFERENCE",
                           help="Reviewed Confluence reference from pm knowledge search (up to five)")
     p_report.add_argument("--confirm-leadership-sharing", action="store_true",
@@ -565,6 +568,10 @@ def build_parser():
                         help="With edit, mark a private follow-up")
     follow.add_argument("--clear-follow-up", dest="follow_up", action="store_false",
                         default=None, help="With edit, clear the flag and keep the note")
+    for capture in (p_note, p_inbox):
+        capture.add_argument("--review", metavar="YYYY-MM-DD", help="Bring the note back on this date")
+        capture.add_argument("--due", metavar="YYYY-MM-DD", help="Record a deadline independently of review")
+    p_inbox.add_argument("--find", metavar="WORDS", help="Find text in active notes and saved edits")
     p_inbox.set_defaults(func=inbox.run_inbox, needs_config=True)
 
     p_metrics = sub.add_parser(
@@ -592,6 +599,10 @@ def build_parser():
                                   "Prep includes comments since you last met them")
     p_brief.add_argument("--for", dest="for_audience", metavar="AUDIENCE",
                          help="Who the page is for (memory is per audience)")
+    p_brief.add_argument("--facts", action="store_true", help="Skip model summaries and use lexical evidence")
+    p_brief.add_argument("--documents", action="store_true", help="List all collected documents privately")
+    p_brief.add_argument("--save-private", metavar="NAME", help="Retain topic, scope and note numbers locally")
+    p_brief.add_argument("--reopen", metavar="NAME", help="Recheck private preparation without publishing")
     p_brief.add_argument("--topic", help="Look up evidence for private preparation only")
     p_brief.add_argument("--note", type=int, action="append", metavar="N",
                          help="Show private inbox note N during prep only. Repeat to select more.")
@@ -631,7 +642,7 @@ def build_parser():
     p_sched.add_argument("target", nargs="?",
                          help="The command to add or the job to remove")
     p_sched.add_argument("--at", metavar="HH:MM",
-                         help="Weekday time, e.g. 08:30")
+                         help="Weekday time, e.g. 08:30 (knowledge repeats every 12 hours)")
     p_sched.add_argument("--weekly", metavar="DAY@HH:MM",
                          help="One day a week, e.g. fri@16:00")
     p_sched.add_argument("--audience", choices=["pm", "work", "leadership", "partner"],
@@ -744,9 +755,11 @@ def build_parser():
     p_assess.set_defaults(func=assess.run, needs_config=True)
 
     p_knowledge = sub.add_parser(
-        "knowledge", parents=[help_opts], help="Sync, search and ask about local Jira and Confluence evidence")
-    p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "ask", "purge"))
+        "knowledge", parents=[help_opts], help="Sync, search and ask about approved Jira, Confluence and file evidence")
+    p_knowledge.add_argument("action", choices=("sync", "refresh", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
+    p_knowledge.add_argument("--save", metavar="NAME", help="Keep this private question and citation numbers")
+    p_knowledge.add_argument("--inspect", type=int, metavar="N", help="With resume, check original citation N")
     p_knowledge.add_argument("--as-of", help="Compare decision effective dates on YYYY-MM-DD (ask)")
     modes = p_knowledge.add_mutually_exclusive_group()
     modes.add_argument("--hybrid", dest="retrieval", action="store_const", const="hybrid",
@@ -757,7 +770,7 @@ def build_parser():
                              help="Try question-only loopback model terms after a miss (ask)")
     p_knowledge.add_argument("--context", help="One-time clarification or correction (ask)")
     p_knowledge.add_argument("--config", help="Settings file")
-    p_knowledge.add_argument("--source", choices=("jira", "confluence"))
+    p_knowledge.add_argument("--source", choices=("jira", "confluence", "files"))
     p_knowledge.add_argument("--project", help="Filter results by Jira project")
     p_knowledge.add_argument("--product", "-p", help="Filter results by product")
     p_knowledge.add_argument("--workstream", "-w", help="Filter results by workstream")
@@ -967,7 +980,7 @@ def main():
             knowledge.run(cfg, args)
         return
     if not cfg["workstreams"] and command not in (
-            "assess", "doctor", "workstreams", "products", "note", "inbox"):
+            "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule"):
         sys.exit("This command needs a workstream. Use pm assess for the project "
                  "or pm setup --guided to add a workstream.")
     # `pm workstreams add/remove` edits this file, and every command mentions it

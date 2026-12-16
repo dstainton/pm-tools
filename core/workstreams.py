@@ -241,6 +241,8 @@ def membership_jql(cfg, ws, include):
             if cfg["jira"].get("_require_complete_keys"):
                 raise sources.IncompleteMembership(
                     "Incomplete Jira membership. Review membership.max_parent_keys and retry sync.")
+            if cfg["jira"].get("_report_limits") is not None:
+                cfg["jira"]["_report_limits"].add("Jira membership")
             print(f"  (note: {len(tagged)} directly tagged issues in "
                   f"{ws.get('abbrev', '?')} — not expanding their sub-tasks; "
                   f"raise membership.max_parent_keys to include them)")

@@ -9,13 +9,14 @@ list and an action list; `--apply` creates the action tickets after a preview.
 import contextlib
 import datetime as dt
 import json
+import hashlib
 import os
 import re
 import sys
 
 import requests
 
-from commands import awareness, knowledge as knowledge_cli, today as today_cmd
+from commands import awareness, knowledge as knowledge_cli, report, today as today_cmd
 from core import (
     checklist, citations, comments, conventions, filters, model, output, paths, progress, prompts, queries, registers,
     render, sources, state, terminal, workstreams, writes,
@@ -31,6 +32,27 @@ def _slug(name):
 
 def _state_path(cfg, audience):
     return os.path.join(paths.briefs_dir(cfg), f"{_slug(audience)}.json")
+
+
+def _meeting_path(cfg, name):
+    """Retain compatible legacy memory and keep alternate selections separate."""
+    primary = _state_path(cfg, name)
+    previous = state.load_checkpoint(primary)
+    streams = cfg.get("_workstreams") or []
+    scope = {p["abbrev"]: sorted(w["abbrev"] for w in group)
+             for p, group in product_core.group_workstreams(cfg, streams)}
+    mismatch = previous.get("_audience", name) != name
+    if "_scope" in previous:
+        mismatch |= previous["_scope"] != scope
+    else:
+        old = {key for key in previous if not key.startswith("_")}
+        groups = product_core.group_workstreams(cfg, cfg.get("workstreams", streams))
+        mismatch |= bool(old and (old != set(scope) or any(
+            p["abbrev"] in scope and len(group) != len(scope[p["abbrev"]]) for p, group in groups)))
+    if not mismatch:
+        return primary
+    key = hashlib.sha256(json.dumps([name, scope], sort_keys=True).encode()).hexdigest()[:20]
+    return primary + "." + key
 
 
 def _as_items(issues):
@@ -111,7 +133,7 @@ def prep_level(cfg, args, previous):
 
 def gather(cfg, audience_name, window=None, author=True):
     streams = cfg.get("_workstreams") or []
-    prev = state.load_checkpoint(_state_path(cfg, audience_name))
+    prev = state.load_checkpoint(cfg.get("_meeting_path") or _state_path(cfg, audience_name))
     last = prev.get("_last")
     groups = product_core.group_workstreams(cfg, streams)
     scope = {p["abbrev"]: sorted(ws["abbrev"] for ws in group) for p, group in groups}
@@ -127,11 +149,15 @@ def gather(cfg, audience_name, window=None, author=True):
         changed_scope = bool(prior_products and (prior_products != set(scope) or partial_product))
     cfg["_brief_scope_changed"] = changed_scope
     limited = set()
+    privacy = cfg.get("_report_privacy")
+    jira_limits = cfg.get("_report_limits", set())
+    cfg["jira"] = dict(cfg["jira"], _report_limits=jira_limits)
     sections = []
     cfg["_brief_incomplete"] = False
     seen = 0
     for product, group in groups:
         product_issues = []
+        private_issues = []
         product_pages = []
         for ws in group:
             seen += 1
@@ -140,8 +166,15 @@ def gather(cfg, audience_name, window=None, author=True):
             jql = workstreams.scope_jql(cfg, ws, "lint")
             issues = (sources.fetch_jira_detailed(cfg["jira"], jql, include_links=True)
                       if jql else [])
-            if len(issues) >= int(cfg["jira"].get("max_results") or 100):
+            if jira_limits:
                 cfg["_brief_incomplete"] = True
+            if privacy:
+                private_issues.extend(today_cmd._tag_issue(i, ws, product) for i in issues)
+                # Detailed Jira reads call the parent field "epic". Strip denied
+                # parents and links on copies, preserving the private delivery view.
+                issues = report._visible_issues(cfg, [dict(i, parent=i.get("epic")) for i in issues])
+                for issue in issues:
+                    issue["epic"] = issue.pop("parent")
             comments.attach(
                 cfg, cfg.get("jira") or {}, issues,
                 comments.audience_cutoff(last, comments.settings(cfg)),
@@ -177,6 +210,13 @@ def gather(cfg, audience_name, window=None, author=True):
                     "url": issue.get("url") or "",
                 })
             epic_rows.extend(epic_core.build(cfg, ws, report_items, window, ([], [], [])))
+        if privacy == "leadership":
+            opts = audience_core.settings(cfg)[privacy]
+            epic_rows = [e for e in epic_rows if audience_core.leadership_visible(e, opts)]
+            visible_keys = {e["key"] for e in epic_rows if e.get("key")}
+            for issue in product_issues:
+                if issue.get("epic") not in visible_keys:
+                    issue["epic"] = None
         key = product.get("abbrev") or "UNASSIGNED"
         prev_snap = prev.get(key) or {}
         first = key not in prev
@@ -189,6 +229,7 @@ def gather(cfg, audience_name, window=None, author=True):
             "streams": {ws["abbrev"] for ws in group},
             "product": product,
             "issues": product_issues,
+            "private_issues": private_issues if privacy else product_issues,
             "needs": _needs(product_issues, cfg),
             "change": state.build_change_block(new, changed, dropped, first, meeting=True),
             "first": first,
@@ -202,18 +243,29 @@ def gather(cfg, audience_name, window=None, author=True):
             "dropped": len(dropped),
         })
     cfg["_brief_page_limits"] = sorted(limited)
-    if limited or cfg.get("_dropped_content_types"):
+    if limited or jira_limits or cfg.get("_dropped_content_types"):
         cfg["_brief_incomplete"] = True
-    found = awareness.scoped_registers(cfg, window, prev)
+    reserved = set()
+    found = awareness.scoped_registers(cfg, window, prev, reserved=reserved)
     from core import page_summaries
     registered = {str(row["page_id"]) for r in found
                   for row in [r["root"], *r.get("snapshot_catalog", r["catalog"]), *r["entries"]]}
+    if privacy:
+        found = report._report_registers(cfg, found, reserved)
+        cfg["_register_memory"] = registers.snapshot(found)
     for section in sections:
         docs = section["pages"]
-        section["document_count"] = len({str(p["page_id"]) for p in docs} - registered)
-        # Keep the original selection boundary for operational model summaries.
-        section["pages"] = [p for p in docs[:5] if str(p["page_id"]) not in registered]
-        page_summaries.fill(cfg, section["pages"])
+        section["documents"] = [p for p in docs if str(p["page_id"]) not in registered]
+        visible = report._report_pages(cfg, section["documents"], reserved)
+        section["document_count"] = len({str(p["page_id"]) for p in visible})
+        # Filtering must not widen the original five-page model input.
+        section["pages"] = [p for p in docs[:5] if p in visible]
+        drafts = section["pages"]
+        if privacy == "leadership":
+            names, keys = _leadership_scope([section])
+            drafts = [p for p in drafts if not audience_core.redact(
+                " ".join(str(p.get(k) or "") for k in ("title", "labels", "body_text")), names, keys)[1]]
+        page_summaries.fill(cfg, drafts)
         for record in found:
             scope = record["scope"]
             if (scope.get("product") == section["product"]["abbrev"]
@@ -267,6 +319,12 @@ def _link_tags(cfg, section, text):
         cmap.setdefault(key, (key, render.browse_url(cfg, key, _sample_url(section))))
     linked, _removed = citations.resolve(text or "", cmap)
     return linked
+
+
+def _leadership_scope(sections):
+    names = {i.get("assignee") for s in sections for i in s.get("private_issues", [])}
+    keys = {e["key"] for s in sections for e in s.get("epics", []) if e.get("key")}
+    return names, keys
 
 
 def _leadership_prep(section, cfg=None):
@@ -475,8 +533,10 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
         lines.extend(["## Team", ""])
         report_render.append_registers(lines, sections[0]["team_registers"], level, "",
                                        lambda scope: True, fold_current=True)
-    if cfg and cfg.get("_brief_scope_changed"):
-        lines.append("Meeting scope changed. Use the original selection to update meeting memory.")
+    if cfg and cfg.get("_separate_scope"):
+        lines.append("Meeting scope changed. Separate comparison history for this selection.")
+    elif cfg and cfg.get("_brief_scope_changed"):
+        lines.append("Meeting scope changed. Verify the selection before comparing.")
     if cfg and cfg.get("_brief_page_limits") and level != "partner":
         streams = ", ".join(cfg["_brief_page_limits"])
         start = sections[0].get("page_start") if sections else None
@@ -488,6 +548,11 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
     text = "\n".join(lines)
     if level == "partner":
         return text
+    if level == "leadership":
+        # A visible title or register line can still name a hidden Jira item.
+        text, removed = audience_core.redact(text, *_leadership_scope(sections))
+        if removed:
+            text += "\nSome lines were omitted for this audience. Check the sources privately."
     known = {issue["key"]: (issue["key"], issue["url"])
              for section in sections for issue in section.get("issues") or []
              if issue.get("key") and issue.get("url")}
@@ -497,19 +562,29 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
 def _private_prep(cfg, args, sections, privacy, evidence):
     """Keep private context out of Markdown, comparison state and publishing."""
     selected = getattr(args, "note", None) or []
-    if privacy == "partner" and not (selected or evidence):
+    if privacy == "partner" and not (selected or evidence or getattr(args, "documents", False)):
         return
     with contextlib.redirect_stdout(sys.stderr):
         print("\nPRIVATE PREPARATION | Do not distribute. Excluded from the brief file.")
         if privacy != "partner":
-            issues = [i for section in sections for i in section["issues"]]
+            issues = [i for section in sections for i in section.get("private_issues", section["issues"])]
             dates, links, warnings = awareness.delivery(cfg, issues)
             print(awareness.freshness(cfg))
             for line in dates + links + warnings:
                 print(knowledge_cli._safe(line))
+        if getattr(args, "documents", False):
+            print("Collected documents | check original revisions before relying on them.")
+            for section in sections:
+                for doc in section.get("documents", []):
+                    print(knowledge_cli._safe(f"{doc.get('title')} | page {doc.get('page_id')} "
+                          f"revision {doc.get('version') or 'unknown'} | {doc.get('url') or ''}"))
+                    for line in (doc.get("body_text") or doc.get("detail") or "No readable text.").splitlines():
+                        print(knowledge_cli._safe(line))
+            if cfg.get("_brief_incomplete") or cfg.get("_register_incomplete"):
+                print("Coverage incomplete. Check unavailable documents directly.")
         if selected:
             try:
-                active = {n["n"]: n for n in awareness.notes(cfg, args)}
+                active = {n["n"]: n for n in awareness.notes(cfg, args, include_global=True)}
             except SystemExit:
                 print("Inbox unavailable. Check pm inbox.")
             else:
@@ -520,7 +595,10 @@ def _private_prep(cfg, args, sections, privacy, evidence):
                         print(f"{label} #{number} | " + knowledge_cli._safe(note["text"]))
                     else:
                         print(f"Note #{number} unavailable in this scope. Check pm inbox.")
-        if isinstance(evidence, dict):
+        if isinstance(evidence, list):
+            for result in evidence:
+                knowledge_cli._print_answer(result)
+        elif isinstance(evidence, dict):
             knowledge_cli._print_answer(evidence)
         elif evidence:
             print(evidence)
@@ -531,7 +609,11 @@ def run_prep(cfg, args):
     audience = getattr(args, "for_audience", None) or getattr(args, "for", None)
     if not audience:
         sys.exit("Which audience? e.g.  pm brief --for \"Monthly portfolio review\"")
-    previous = state.load_checkpoint(_state_path(cfg, audience))
+    cfg = model.optional_drafting(cfg, args)
+    checkpoint = _meeting_path(cfg, audience)
+    cfg["_meeting_path"] = checkpoint
+    cfg["_separate_scope"] = checkpoint != _state_path(cfg, audience)
+    previous = state.load_checkpoint(checkpoint)
     level = prep_level(cfg, args, previous)
     from core import report_profiles
     privacy = (report_profiles.privacy(level)
@@ -550,20 +632,37 @@ def run_prep(cfg, args):
     # Component membership resolution mutates the live workstream dictionaries.
     # Preserve the original settings for M4 verification just before display.
     evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg.get("workstreams", [])])
+    if privacy in ("leadership", "partner"):
+        cfg = report._report_config(cfg, privacy)
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
+    if getattr(args, "reopen", None):
+        for line in render_prep(audience, sections, last, level, cfg=cfg).splitlines():
+            print(knowledge_cli._safe(line))
+        evidence = awareness.snapshot(evidence_cfg, args) if args.topic else None
+        _private_prep(cfg, args, sections, privacy, evidence)
+        return
     text = render_prep(audience, sections, last, level, cfg=cfg)
+    notice = model.drafting_notice(cfg)
+    if notice:
+        text = text.replace("\n", "\n\n" + notice + "\n\n", 1)
     snapshot["_audience_level"] = privacy
     snapshot["_profile"] = level
     path = output.place(
         cfg, f"brief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    checkpoint = _state_path(cfg, audience)
     with output.required_file(path, checkpoint) as fh:
         fh.write(text)
     terminal.show(text, args)
     evidence = awareness.snapshot(evidence_cfg, args) if getattr(args, "topic", None) else None
     _private_prep(cfg, args, sections, privacy, evidence)
+    if getattr(args, "save_private", None):
+        from core import private_context
+        private_context.save(cfg, args.save_private, "meeting", audience=audience, profile=level,
+                             product=args.product, workstream=args.workstream, topic=args.topic,
+                             note=args.note, since=str(window["start"]) if window.get("start") else None,
+                             streams=sorted(w["abbrev"] for w in cfg["_workstreams"]))
+        print("Private selection saved. Recheck with pm brief --reopen NAME.", file=sys.stderr, flush=True)
     sys.stdout.flush()
     if window and window.get("explicit"):
         print(f"Window: {window['label']} (this run does not move the "
@@ -578,7 +677,7 @@ def run_prep(cfg, args):
     if getattr(args, "publish", False):
         from commands import publish as pub
         public_args = type(args)(**{k: v for k, v in vars(args).items()
-                                   if k not in ("topic", "note", "retrieval")})
+                                   if k not in ("topic", "note", "retrieval", "documents", "save_private", "reopen")})
         pub.publish_file(cfg, public_args, path, title=f"{audience} — {dt.date.today().isoformat()}",
                          labels=["pm-report", "pm-brief"])
     return path
@@ -704,11 +803,48 @@ def run_debrief(cfg, args):
             sys.exit(f"Write failed: {err}")
 
 
+def _reopen(cfg, args):
+    from core import private_context, knowledge
+    if any(getattr(args, k, None) for k in ("publish", "apply", "debrief", "out", "save_private",
+                                           "workstream", "product", "topic", "note", "for_audience",
+                                           "since", "sprint", "audience", "retrieval")):
+        sys.exit("Use pm brief --reopen NAME alone. This is private and read-only.")
+    saved = private_context.load(cfg, args.reopen, "meeting")
+    cfg = knowledge._uncached(cfg)
+    cfg["_workstreams"] = [w for w in cfg["workstreams"] if w["abbrev"] in saved["streams"]]
+    if sorted(w["abbrev"] for w in cfg["_workstreams"]) != saved["streams"]:
+        sys.exit("Meeting scope changed. Prepare a new brief.")
+    args.for_audience, args.audience = saved["audience"], saved["profile"]
+    args.product, args.workstream = saved["product"], saved["workstream"]
+    args.note, args.topic, args.since = saved["note"], saved["topic"], saved["since"]
+    args.documents = args.facts = True
+    args.retrieval = "lexical"
+    with contextlib.redirect_stdout(sys.stderr):
+        print(knowledge_cli._safe(f"Private selection from {saved['saved']}. Rechecking current sources, "
+                                  "not reproducing the historical brief."))
+        return run_prep(cfg, args)
+
+
 def run(cfg, args):
+    if getattr(args, "reopen", None):
+        try:
+            return _reopen(cfg, args)
+        except (ValueError, OSError, KeyError):
+            sys.exit("Cannot reopen private preparation. Check its name, settings and local storage.")
+    if getattr(args, "facts", False):
+        if getattr(args, "debrief", None) or getattr(args, "retrieval", None) == "hybrid":
+            sys.exit("Use --facts for preparation without --debrief or --hybrid.")
+        if getattr(args, "topic", None):
+            args.retrieval = "lexical"
     if getattr(args, "retrieval", None) and not getattr(args, "topic", None):
         sys.exit("Use --lexical or --hybrid with --topic.")
     if getattr(args, "debrief", None):
-        if getattr(args, "topic", None) or getattr(args, "note", None):
+        if any(getattr(args, key, None) for key in ("topic", "note", "documents", "save_private")):
             sys.exit("Use --topic and --note for preparation only.")
         return run_debrief(cfg, args)
-    return run_prep(cfg, args)
+    try:
+        return run_prep(cfg, args)
+    except (OSError, ValueError):
+        if getattr(args, "save_private", None):
+            sys.exit("Could not finish preparation. Check storage or choose another private name.")
+        raise

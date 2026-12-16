@@ -1,5 +1,6 @@
 """Read-only context for the daily screen and private meeting preparation."""
 
+import datetime as dt
 import sqlite3
 import sys
 from pathlib import Path
@@ -8,19 +9,21 @@ from commands import inbox, knowledge as knowledge_cli
 from core import answers, dependencies, knowledge, knowledge_sources, paths, products, progress, registers
 
 
-def scoped_registers(cfg, window, previous, *, current_only=False):
+def scoped_registers(cfg, window, previous, *, current_only=False, reserved=None):
     streams = cfg.get("_workstreams", cfg.get("workstreams", []))
     cfg["_products"] = [p for p, group in products.group_workstreams(cfg, streams)]
     progress.start("Checking current register status", hold=not cfg.get("registers"))
     try:
-        found, _ = registers.gather(cfg, window, previous, current_only=current_only,
-                                    tolerate_errors=True)
+        found, skip = registers.gather(cfg, window, previous, current_only=current_only,
+                                       tolerate_errors=True)
+        if reserved is not None:
+            reserved.update(skip)
         return found
     finally:
         progress.finish()
 
 
-def notes(cfg, args):
+def notes(cfg, args, *, include_global=False):
     """An untagged note belongs to the whole inbox, never to an inferred product."""
     active = [n for n in inbox._load(cfg)["notes"] if not n.get("dropped")]
     if not (getattr(args, "product", None) or getattr(args, "workstream", None)):
@@ -33,6 +36,8 @@ def notes(cfg, args):
 
     def visible(note):
         product, stream = note.get("product"), note.get("workstream")
+        if not (product or stream):
+            return include_global
         for p, group in groups:
             if product and not matches(product, p):
                 continue
@@ -55,19 +60,39 @@ def snapshot(cfg, args):
         with knowledge.connect(cfg) as db:
             if not topic:
                 coverage = knowledge.status(db, cfg, knowledge_sources.configured(cfg))
-                labels = [f"{s} {v['status']} {v.get('started', '')}".strip()
-                          + (" (limits)" if v.get("limitations") else "")
-                          for s, v in coverage.items()]
-                return "Knowledge " + (", ".join(labels) or "unconfigured") + ". See pm knowledge status."
-            scope = {}
-            if getattr(args, "workstream", None):
-                scope["workstream"] = knowledge_cli._scope(cfg["workstreams"], args.workstream)
-            if getattr(args, "product", None):
-                scope["product"] = knowledge_cli._scope(cfg["products"], args.product)
-            return answers.ask(db, cfg, topic, retrieval=getattr(args, "retrieval", None) or "auto",
-                               note=progress.note, **scope)
+                refresh = knowledge.last_refresh(db)
+                issues = [f"{s} {v['status']}" for s, v in coverage.items() if v["status"] != "complete"]
+                if refresh and refresh["result"] != "complete" and issues:
+                    issues.append("last refresh " + refresh["result"])
+                if not coverage:
+                    return "Knowledge unconfigured. See pm knowledge status."
+                verified = min((v.get("finished", "") for v in coverage.values()
+                                if v["status"] == "complete"), default="")
+                if issues:
+                    last = ", ".join(f"{s} {v['last_complete'][:16]}" for s, v in coverage.items()
+                                     if v.get("last_complete"))
+                    return ("Knowledge incomplete | " + ", ".join(issues)
+                            + (" | last verified UTC " + last if last else "")
+                            + ". Run pm knowledge status for recovery.")
+                skipped = [s for s, v in coverage.items() if s.startswith("files:") and v.get("limitations")]
+                return ("Knowledge ready | verified since " + verified[:16] + " UTC"
+                        + (" | skips in " + ", ".join(skipped) + ". See pm knowledge status." if skipped else ""))
+            products_in = [knowledge_cli._scope(cfg["products"], v.strip())
+                           for v in (getattr(args, "product", None) or "").split(",") if v.strip()]
+            streams = [knowledge_cli._scope(cfg["workstreams"], v.strip())
+                       for v in (getattr(args, "workstream", None) or "").split(",") if v.strip()]
+            scopes = [dict(product=p) for p in products_in] or [{}]
+            if streams:
+                scopes = [dict(workstream=w["abbrev"], product=w.get("product") if products_in else None)
+                          for w in cfg["workstreams"] if w["abbrev"] in streams
+                          and (not products_in or w.get("product") in products_in)]
+            if not scopes:
+                raise ValueError
+            results = [answers.ask(db, cfg, topic, retrieval=getattr(args, "retrieval", None) or "auto",
+                                   note=progress.note, **scope) for scope in scopes]
+            return results[0] if len(results) == 1 else results
     except ValueError:
-        return "Knowledge unavailable. Check the topic, choose a single scope and run pm knowledge status."
+        return "Knowledge unavailable. Check the topic, check the selected scopes and run pm knowledge status."
     except (sqlite3.Error, OSError, KeyError, TypeError):
         return "Knowledge unavailable. Check local access and run pm knowledge status."
     finally:
@@ -176,7 +201,11 @@ def daily(cfg, args, bundle, actions, knowledge_status):
                 ref = f"page {row['page_id']}"
                 if full:
                     ref += f" v{row.get('version') or '?'} {row.get('url') or ''}"
-                current.append((state == "unknown", not row.get("high"),
+                from core import report_render
+                requested = report_render._marked_for(row, "leadership")
+                if requested:
+                    label = "Leadership requested | " + label
+                current.append(((not requested, state == "unknown"), not row.get("high"),
                                 f"{label} {kind} ({status or 'status missing'}) | {where} | "
                                 f"{title if full else title[:65]} | {ref}"))
         show([line for _, _, line in sorted(current)])
@@ -185,16 +214,25 @@ def daily(cfg, args, bundle, actions, knowledge_status):
     show(dates)
     show(links)
     show(warnings)
-    if bundle.get("jira_limited"):
-        lines.append("  Jira result limit reached. Check the full workstream in Jira.")
     try:
-        active = notes(cfg, args)
+        active = notes(cfg, args, include_global=True)
         follow = [n for n in active if n.get("follow_up")]
         lines.append(f"  Private inbox | {len(active)} active, {len(follow)} follow-ups. See pm inbox.")
-        if full or sys.stdout.isatty():
-            show([f"Follow-up #{n['n']} | {n['text'] if full else n['text'][:70]}" for n in follow])
-        elif follow:
-            show([f"Follow-up #{n['n']} (text hidden in redirected output)" for n in follow])
+        groups = {"Global reminders": [], "Scoped reminders": []}
+        for n in follow:
+            timing = inbox.reminder(n, dt.date.today())
+            if not timing and not full:
+                continue
+            rank, day, why = timing or (6, dt.date.max, f"Deferred to {n['review']}")
+            text = n["text"] if full else n["text"][:70] if sys.stdout.isatty() else "(text hidden in redirected output)"
+            scope = n.get("workstream") or n.get("product")
+            group = "Scoped reminders" if scope else "Global reminders"
+            label = " | ".join(filter(None, (why, scope, f"Follow-up #{n['n']}", text)))
+            groups[group].append((rank, day, n["n"], label))
+        for title, rows in groups.items():
+            if rows:
+                lines.append("  " + title)
+                show([row[-1] for row in sorted(rows)])
     except SystemExit:
         lines.append("  Inbox unavailable. Run pm inbox for recovery instructions.")
     lines.extend(["  " + freshness(cfg), "  " + knowledge_status])

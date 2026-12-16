@@ -341,11 +341,47 @@ class GatherTests(unittest.TestCase):
 
 
 class MemoryTests(unittest.TestCase):
+    def test_filtered_catch_up_preserves_unexamined_changes(self):
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+            cfg = _cfg(folder)
+            for stream, product in zip(cfg["workstreams"], ("P", "Q")):
+                stream["product"] = product
+            starts = []
+            seen = []
+
+            def gather(config, window, previous):
+                starts.append(window["start"])
+                examined = [ws["product"] for ws in config["_workstreams"]]
+                if "Q" in examined and window["start"] <= dt.date(2026, 11, 26) <= window["end"]:
+                    seen.append("Q changed on November 26")
+                return {}
+
+            class Clock(dt.date):
+                day_number = 24
+
+                @classmethod
+                def today(cls):
+                    return cls(2026, 11, cls.day_number)
+
+            def run(day, filtered=False, **kwargs):
+                Clock.day_number = day
+                cfg["_workstreams"] = cfg["workstreams"][:1] if filtered else cfg["workstreams"]
+                changes.run(cfg, SimpleNamespace(product="P" if filtered else None, **kwargs))
+
+            with patch.object(dt, "date", Clock), patch.object(changes, "gather", side_effect=gather):
+                run(24)
+                run(27, True)
+                run(28, True, since="2026-11-10")
+                run(29)
+                run(30, True)
+            self.assertEqual(seen, ["Q changed on November 26"])
+            self.assertEqual([day.day for day in starts[1:]], [24, 10, 24, 27])
+
     def test_plain_run_saves_and_since_does_not(self):
         folder = tempfile.mkdtemp()
         self.addCleanup(lambda: None)
         cfg = _cfg(folder)
-        cfg["_workstreams"] = cfg["_workstreams"][:1]
+        cfg["workstreams"] = cfg["_workstreams"] = cfg["_workstreams"][:1]
         quiet = patch.multiple(
             "commands.changes.sources",
             fetch_sprints=lambda *a, **k: [],
@@ -380,7 +416,7 @@ class MemoryTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 changes.run(cfg, SimpleNamespace(
                     since=None, sprint=None, days=None, weeks=None, out=folder))
-        self.assertFalse(os.path.exists(os.path.join(folder, "changes.json")))
+        self.assertFalse(any(name.startswith("changes.json") for name in os.listdir(folder)))
 
 
 if __name__ == "__main__":

@@ -46,6 +46,28 @@ class IntelligenceTests(unittest.TestCase):
         self.assertNotIn("gateway", str(restricted))
         self.assertFalse(reasoning.dependencies({"metadata": {}}, "Release no longer requires OPS-1."))
 
+    def test_linked_acronym_passage_and_unverified_value(self):
+        from tests.test_knowledge import EvidenceTests, page
+        fixture = EvidenceTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.pages["70"] = page("70", "<p>River Response Limit (RRL)</p>")
+        def check(body):
+            fixture.pages["71"] = page("71", "<h2>Service</h2><p>General overview</p>" + body)
+            self.assertEqual(fixture.sync("confluence", restart=True)["status"], "complete")
+            return answers.ask(fixture.db, fixture.cfg, "What is RRL?", source="confluence")
+
+        result = check("<li>River Response Limit is 12 minutes.</li><p>Except on holidays.</p>")
+        value = next(c for c in result["citations"] if c["source_key"] == "71")
+        self.assertIn("12 minutes", value["quote"])
+        self.assertIn("Except on holidays", value["quote"])
+        self.assertEqual(value["location"], "block 3 and 4")
+        for text in ("<p>Unknown.</p>", "<p>River Response Limit pending.</p>",
+                     "<p>River Response Limit is 12 minutes.</p><p>Except " + "holidays " * 80 + "</p>"):
+            incomplete = check(text)
+            self.assertNotEqual(incomplete["outcome"], "answer")
+            self.assertTrue(incomplete["gaps"])
+
     def test_metric_collision(self):
         result = cases.run(self.f, cases.DEV[7])
         cites = result["citations"]

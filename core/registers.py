@@ -7,7 +7,12 @@ import requests
 from core import audience, pages, queries, sources
 
 
-CATALOG_LIMIT = 200
+CATALOG_LIMIT = 2000
+
+
+def catalogue_limit(cfg):
+    return max(1, min(10000, int((cfg.get("confluence") or {}).get("catalogue_limit") or CATALOG_LIMIT)))
+
 TYPES = ("decision", "risk", "adr")
 _STATUS_LABELS = {
     "proposed", "accepted", "rejected", "superseded", "deprecated",
@@ -192,7 +197,7 @@ def list_entries(cfg, reg, root_id):
     rows = []
     base = (cfg.get("confluence") or {}).get("base_url") or ""
     wanted = _entry_fields(reg)
-    for raw in sources.fetch_confluence_results(cfg, cql, since="1970-01-01", limit=CATALOG_LIMIT):
+    for raw in sources.fetch_confluence_results(cfg, cql, since="1970-01-01", limit=catalogue_limit(cfg)):
         page = pages.normalise(raw, base)
         page["fields"] = properties(page.get("storage"), wanted)
         row = {key: page[key] for key in ("page_id", "title", "version", "updated", "labels", "url")}
@@ -302,7 +307,7 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
         else:
             page["change"] = "changed"
         changed.append(page)
-    capped = len(listed) >= CATALOG_LIMIT
+    capped = len(listed) >= catalogue_limit(cfg)
     removed = []
     if snap and not capped:
         for page_id, stored in snap.items():
@@ -333,7 +338,7 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
         "partner_visible": bool(reg.get("partner_visible")),
         "root": root,
         "total": len(listed),
-        "incomplete": capped or (not current_only and any(
+        "incomplete": capped or len(changes) >= opts["max_pages"] or (not current_only and any(
             row["page_id"] not in changed_by_id and (not since or row["updated"] >= since)
             for row in listed)),
         "entries": changed,

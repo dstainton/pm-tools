@@ -234,6 +234,32 @@ def _remember_rate(model_cfg, elapsed):
     os.replace(tmp, path)
 
 
+def optional_drafting(cfg, args):
+    """Keep failure state local to one report or meeting preparation."""
+    model_cfg = dict(cfg.get("model") or {})
+    model_cfg["_optional"] = True
+    model_cfg["_facts"] = bool(getattr(args, "facts", False))
+    model_cfg["_unavailable"] = False
+    return dict(cfg, model=model_cfg)
+
+
+def facts_only(cfg):
+    settings = cfg.get("model") or {}
+    return settings.get("_facts") or settings.get("_unavailable")
+
+
+def drafting_notice(cfg):
+    settings = cfg.get("model") or {}
+    if settings.get("_facts"):
+        return "Factual view. Generated narrative and page summaries are off."
+    if settings.get("_unavailable"):
+        return ("Factual fallback. Drafting stopped. Some generated summaries are unavailable. "
+                "Verify any earlier drafts against the records. Use --facts to skip drafting.")
+    if settings.get("_missing_summaries"):
+        return "Some generated page summaries are unavailable. Check the source documents."
+    return ""
+
+
 def call_model(model_cfg, system_prompt, user_content, temperature=None,
                use_cache=True):
     """Send one system+user turn and return the visible assistant text.
@@ -242,13 +268,25 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
     does not sink a whole run. A cached reply is returned without a call.
     `pm doctor` passes use_cache=False so a ping times the model itself.
     """
+    optional = model_cfg.get("_optional")
+    if optional and not all(k in model_cfg for k in ("name", "temperature", "max_tokens", "timeout", "endpoint")):
+        model_cfg["_unavailable"] = True
+        return ""
+    if optional and (model_cfg.get("_facts") or model_cfg.get("_unavailable")):
+        return ""
     used = _used_temperature(model_cfg, temperature)
     if use_cache:
         cached = model_cache.lookup(model_cfg, system_prompt, user_content, used)
         if cached is not None:
+            if optional and (not cached or cached.startswith(("_Could not reach", "_The model"))):
+                model_cfg["_unavailable"] = True
+                return ""
             model_cfg["_cache_hits"] = int(model_cfg.get("_cache_hits") or 0) + 1
             return cached
     if _over_budget(model_cfg):
+        if optional:
+            model_cfg["_unavailable"] = True
+            return ""
         return BUDGET_MESSAGE
     payload = build_payload(model_cfg, system_prompt, user_content, temperature)
     model_cfg["_calls"] = int(model_cfg.get("_calls") or 0) + 1
@@ -257,12 +295,25 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
     if owned:
         progress.start("Asking the model", hold=True)
     try:
+        timeout = model_cfg["timeout"]
+        if optional:
+            timeout = min(float(timeout), 30)
+            if model_cfg.get("_deadline"):
+                timeout = min(timeout, max(0.1, model_cfg["_deadline"] - time.monotonic()))
         resp = requests.post(model_cfg["endpoint"], json=payload,
-                             headers=headers, timeout=model_cfg["timeout"])
+                             headers=headers, timeout=timeout)
         resp.raise_for_status()
         text = message_text(resp.json())
+        if optional and not text:
+            model_cfg["_unavailable"] = True
+            return ""
         text = text or "_The model returned an empty reply._"
-    except requests.RequestException as err:
+    except (requests.RequestException, ValueError, TypeError, AttributeError, KeyError) as err:
+        if optional:
+            model_cfg["_unavailable"] = True
+            return ""
+        if not isinstance(err, requests.RequestException):
+            raise
         return (f"_Could not reach the model endpoint ({err}). "
                 f"Is the local OpenAI-compatible server running?_")
     finally:

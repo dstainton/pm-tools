@@ -18,6 +18,8 @@ import hashlib
 import json
 import os
 import time
+import tempfile
+from contextlib import suppress
 
 from core.paths import HOME
 
@@ -53,6 +55,8 @@ class FetchCache:
         self.mode = mode if mode in ("default", "cached", "refresh") else "default"
 
     def _file(self, key):
+        if hasattr(self, "scope"):
+            key = cache_key(self.scope, key)
         return os.path.join(self.path, f"{key}.json")
 
     def get(self, key):
@@ -77,10 +81,17 @@ class FetchCache:
         os.makedirs(self.path, exist_ok=True)
         record = {"key": key, "stored_at": time.time(), "payload": payload}
         path = self._file(key)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(record, fh)
-        os.replace(tmp, path)
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path,
+                                             delete=False) as fh:
+                tmp = fh.name
+                json.dump(record, fh)
+            os.replace(tmp, path)
+        finally:
+            if tmp:
+                with suppress(FileNotFoundError):
+                    os.unlink(tmp)
 
     def entry_count(self):
         if not os.path.isdir(self.path):
@@ -111,7 +122,11 @@ def attach(cfg, mode="default"):
     opts = settings(cfg)
     if not opts["enabled"]:
         return None
+    # Separate tenants, accounts and pre-restriction cache entries without deleting them.
+    scope = cache_key("v2", *[(cfg.get(s) or {}).get(k) for s in ("jira", "confluence")
+                              for k in ("base_url", "email", "api_token")])
     cache = FetchCache(opts["path"], opts["ttl_seconds"], mode=mode)
+    cache.scope = scope
     jira = cfg.setdefault("jira", {})
     jira["_fetch_cache"] = cache
     cfg["_fetch_cache"] = cache

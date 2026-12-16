@@ -2,6 +2,27 @@
 
 `pm` stays a program you run. It does not listen on a port.
 
+## Knowledge refresh
+
+Authorize only after reviewing all configured sources and local retention. Run these commands yourself on the machine that holds your private snapshot.
+
+```text
+pm schedule add knowledge --at 06:30
+pm schedule
+pm knowledge status
+pm schedule remove knowledge
+```
+
+The last command stops the job on Windows. Check Task Scheduler under `pm` and verify registration, last result and the next run. Windows requests catch-up after a missed start and skips overlap. The task needs the same user, executable, environment variables, approved paths and network access. Use an absolute local state path or the default. Re-register if the executable or config moves.
+
+Elsewhere, merge the generated entries from `schedule.cron` into your own crontab and ensure `pm` is on its PATH. Remove the matching installed line when stopping. A saved snippet alone never activates or removes a job. Cron can miss runs while asleep.
+
+Knowledge runs every 12 hours including weekends. It calls `pm knowledge refresh --pages 200` with the saved config path. Each source gets up to 200 inventory pages. The local writer lock rejects overlaps with sync and purge. This capability stays outside MCP. It makes no Jira edits and publishes nothing.
+
+Check `pm today` for coverage and `pm knowledge status` for the last refresh attempt and source details. A failed start may leave no new attempt. Check the scheduler too. Active or interrupted scans withhold that source. After a page budget or interruption, the next run continues. A recent completed source can be skipped while another continues. For an expired unfinished scan, narrow the approved scope or increase the budget and run `pm knowledge sync --restart --pages 400`. Verification still expires 24 hours after the scan began. If the source cannot finish within a day, keep it withheld and check originals.
+
+If an unfinished folder inventory changes, the next eligible scheduled run can start a fresh scan once within the same approved scope. It rechecks every file and starts its own 24-hour window. The page budget still applies. A second change or a hard collection limit pauses automatic retries for that root. Wait for stability or narrow the folder, then run `pm knowledge sync --source files --restart`. For a disconnected folder or denied access, restore the approved connection or permissions and sync again. Check skips even after completion.
+
 ## Overnight warm
 
 `pm warm` fills the model cache in this order: review, page summaries, the report, then the inbox. Schedule it before the report so the morning run is a cache hit:
@@ -15,7 +36,7 @@ pm schedule add report --at 07:30
 
 ## Scripts
 
-Some read commands accept `--json` where a script needs structure. `pm lint --json` and `pm metrics --json` write a JSON file and print its path. `pm report --json` writes a JSON file beside the Markdown report. Product management retains its detailed export. For all other profiles, update scripts that read raw products, team pages or issue objects. Those could reveal material absent from the audience file. Use `audience`, `window` (label, start, end and explicit) and the ordered `sections` instead. Each section has a heading, level and lines. Where present, `tables` give columns and rows of displayed cells. Keep both files under the same distribution controls. `pm show KEY --json` prints JSON. `pm today --json` prints only the numbered actions as JSON on standard output; progress goes to standard error, and the list is still saved to `today.json`. `pm schedule` registers read-only commands and refuses anything that writes.
+Some read commands accept `--json` where a script needs structure. `pm lint --json` and `pm metrics --json` write a JSON file and print its path. `pm report --json` writes a JSON file beside the Markdown report. Product management retains its detailed export. For all other profiles, update scripts that read raw products, team pages or issue objects. Those could reveal material absent from the audience file. Use `audience`, `window` (label, start, end and explicit) and the ordered `sections` instead. Each section has a heading, level and lines. Where present, `tables` give columns and rows of displayed cells. Keep both files under the same distribution controls. `pm show KEY --json` prints JSON. `pm today --json` prints only the numbered actions as JSON on standard output; progress goes to standard error, and the list is still saved to `today.json`. `pm schedule` can update local state. It refuses Jira writes and publishing.
 
 Exit status: `pm lint --fail-on error` and `pm ready --fail-under` exit non-zero when the gate fails. `pm coverage` exits non-zero when work is unclaimed. Other commands exit non-zero when they cannot do what you asked.
 

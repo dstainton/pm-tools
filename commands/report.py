@@ -12,6 +12,8 @@ import datetime as dt
 import re
 import sys
 
+import requests
+
 from core import audience, checklist, citations, comments, epics, output, pages as page_core, progress, registers, report_render, sources, model, state, terminal, workstreams
 from core import products as product_core
 
@@ -105,6 +107,17 @@ def _increment_lines(cfg, product):
     return lines
 
 
+def _read(cfg, source, fallback, function, *args, **kwargs):
+    try:
+        return function(*args, **kwargs)
+    except (requests.RequestException, OSError, ValueError):
+        if "_report_limits" not in cfg:
+            raise
+        cfg["_report_limits"].add(source)
+        progress.note(f"{source} unavailable. Check access and retry with --refresh.")
+        return fallback
+
+
 def _report_config(cfg, privacy):
     # Keep report-only coverage tracking out of knowledge settings and other commands.
     limits = set()
@@ -136,6 +149,9 @@ def _visible_issues(cfg, issues):
 
 def _report_pages(cfg, pages, reserved=None):
     privacy = cfg.get("_report_privacy")
+    if cfg.get("_register_incomplete") and privacy in ("leadership", "partner"):
+        # Unidentified register entries must never fall through to general summaries.
+        pages = [p for p in pages if p.get("source") == "SharePoint"]
     if reserved and privacy in ("leadership", "partner"):
         pages = [page for page in pages if page.get("source") == "SharePoint"
                  or (str(page.get("page_id")) not in reserved
@@ -312,7 +328,7 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     elif cutoff is not None:
         page_window.setdefault("start", cutoff.date() if hasattr(cutoff, "date") else cutoff)
     phase("reading Confluence")
-    got = page_core.gather(cfg, ws, window=page_window, skip_ids=skip_ids,
+    got = _read(cfg, "Confluence", [], page_core.gather, cfg, ws, window=page_window, skip_ids=skip_ids,
                            limited=cfg.get("_report_limits"))
     from core import page_summaries
     got = _report_pages(cfg, got, skip_ids)
@@ -322,7 +338,8 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     sharepoint = cfg.get("sharepoint") or {}
     if sharepoint.get("enabled") and ws.get("sharepoint_query"):
         phase("reading SharePoint")
-    got, idx = sources.fetch_sharepoint(cfg["sharepoint"],
+    got, idx = _read(cfg, "SharePoint", ([], idx), sources.fetch_sharepoint,
+                     dict(sharepoint, _report_limits=cfg.get("_report_limits")),
                                         ws.get("sharepoint_query"), prefix, idx)
     items += _report_pages(cfg, got)
     first_run = prefix not in previous
@@ -682,6 +699,9 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
             if other:
                 text += ("\n\nOther open decisions (not marked for leadership):\n"
                          + "\n".join(other[:8]))
+        if model.facts_only(cfg):
+            summaries.append("")
+            continue
         model.tick(cfg["model"],
                    f"{product.get('abbrev') or 'product'} — writing the summary")
         if who == "leadership":
@@ -850,6 +870,14 @@ def _register_records_from(prepared):
     return []
 
 
+def _facts(row):
+    if row["first_run"]:
+        return "First snapshot. No prior comparison."
+    return (f"Observed changes | {len(row['new'])} newly listed, "
+            f"{len(row['changed'])} changed, {len(row['dropped'])} absent. "
+            "Check absent records at source.")
+
+
 def run(cfg, args):
     """Entry point called by pm.py."""
     selected = cfg["_workstreams"]
@@ -864,6 +892,17 @@ def run(cfg, args):
                  "Publish it with: pm publish <file>")
     refs = getattr(args, "leadership_ref", None) or []
     confirmed = getattr(args, "confirm_leadership_sharing", False)
+    selection = getattr(args, "leadership_selection", None)
+    if selection:
+        from core import private_context
+        if refs or privacy != "leadership" or not confirmed:
+            sys.exit("Use --leadership-selection without --leadership-ref, only with --audience leadership "
+                     "and --confirm-leadership-sharing after review.")
+        try:
+            name, positions = selection.split(":")
+            refs = private_context.references(cfg, name, [int(n) for n in positions.split(",")])
+        except (ValueError, KeyError, TypeError):
+            sys.exit("Check the saved question and original numbers. Use --leadership-selection NAME:1,2.")
     if refs or confirmed:
         if privacy != "leadership" or not confirmed or not 1 <= len(refs) <= 5:
             sys.exit("Use one to five --leadership-ref selections with --audience leadership "
@@ -871,7 +910,7 @@ def run(cfg, args):
         evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg["workstreams"]],
                             _report_cached=bool(getattr(args, "cached", False)),
                             _report_stream_filter=bool(getattr(args, "workstream", None)))
-    cfg = _report_config(cfg, privacy)
+    cfg = model.optional_drafting(_report_config(cfg, privacy), args)
     cfg["_products"] = [p for p, _ in product_core.group_workstreams(cfg, selected)]
     state_path = audience.state_path(cfg, who, args)
     previous = state.load_checkpoint(state_path)
@@ -891,7 +930,7 @@ def run(cfg, args):
 
     if cfg.get("registers"):
         progress.start("Reading registers")
-    found_registers, skip_ids = registers.gather(cfg, window, previous)
+    found_registers, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
     register_memory = registers.saved_memory(cfg, found_registers)
     cfg.pop("_register_memory", None)
     found_registers = _report_registers(cfg, found_registers, skip_ids)
@@ -919,20 +958,20 @@ def run(cfg, args):
     team = []
     if len(selected) == len(cfg["workstreams"]) and _has_team_page(cfg):
         progress.start("Reading team pages")
-        team = team_pages(cfg, prepared, window, skip_ids)
+        team = _read(cfg, "Confluence", [], team_pages, cfg, prepared, window, skip_ids)
     if _will_read_product_pages(cfg):
         progress.start("Reading product pages")
-    _attach_product_pages(cfg, groups, prepared, window, skip_ids)
+    _read(cfg, "Confluence", None, _attach_product_pages, cfg, groups, prepared, window, skip_ids)
 
     sections = []
     all_items = []
     section_roles = report_profiles.sections(who)
-    if section_roles:
+    if section_roles and not model.facts_only(cfg):
         model.announce(cfg["model"], len(prepared), "pm report")
 
     for ws, row in prepared:
-        if not section_roles:
-            sections.append((ws, ""))
+        if not section_roles or model.facts_only(cfg):
+            sections.append((ws, _facts(row) if section_roles else ""))
             all_items += row["items"]
             continue
         model.tick(cfg["model"],
@@ -945,6 +984,10 @@ def run(cfg, args):
             cfg=cfg, material=section_material(
                 cfg, row, names=report_profiles.names_people(who)),
             section_roles=section_roles)
+        if model.facts_only(cfg):
+            body = _facts(row)
+        elif body:
+            body = "_Generated draft for review._\n\n" + body
         cmap = citations.citation_map(row["items"])
         body, removed = citations.resolve(body, cmap)
         body = citations.link_keys(body, cmap)
@@ -1015,6 +1058,9 @@ def run(cfg, args):
             cfg, groups, prepared, sections, window, scope_note, who=who,
             team_pages=team, sources=report_profiles.sources_mode(who, args),
             dependencies=dependency_lines)
+    notice = model.drafting_notice(cfg)
+    if notice:
+        report = report.replace("\n", "\n\n" + notice + "\n\n", 1)
     if cfg.get("_register_incomplete") and privacy == "partner":
         report += "\nCoverage incomplete. Confirm outstanding requests before sharing.\n"
     if cfg.get("_register_incomplete") and privacy != "partner":
@@ -1022,7 +1068,9 @@ def run(cfg, args):
     report = _append_delivery(cfg, report, profile)
     limited = cfg["_report_limits"] or cfg.get("_dropped_content_types")
     if limited:
-        report += "\nSource coverage incomplete. Check Jira and Confluence for missing changes.\n"
+        report += "\nSource coverage incomplete. Check Jira, Confluence and configured document sources.\n"
+        if privacy != "partner":
+            report += "Check access and limits for " + ", ".join(sorted(str(s) for s in limited)) + ".\n"
     if privacy != "partner":
         known = _known_issues(prepared)
         if privacy == "leadership":
@@ -1066,6 +1114,9 @@ def run(cfg, args):
                         "section": section,
                     })
                 payload["products"].append(block)
+        if privacy == "pm" and (notice or limited or cfg.get("_register_incomplete")):
+            payload["warnings"] = ([notice] if notice else []) + (
+                ["Source coverage incomplete."] if limited or cfg.get("_register_incomplete") else [])
         json_path = out_path.replace(".md", ".json")
         if json_path == out_path:
             json_path = out_path + ".json"
@@ -1075,8 +1126,6 @@ def run(cfg, args):
         print("Register coverage incomplete. Previous report memory unchanged.")
     elif limited:
         print("Source coverage incomplete. Previous report memory unchanged.")
-    elif not window.get("explicit"):
-        state.save_state(state_path, new_state)
     calls = int((cfg.get("model") or {}).get("_calls") or 0)
     hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
     print(f"{calls} model call(s), {hits} already cached.")
@@ -1086,6 +1135,9 @@ def run(cfg, args):
     terminal.show(shown, args)
     if rest:
         print(f"\n({rest} more lines in the file.)")
+    sys.stdout.flush()
+    if not (window.get("explicit") or limited or cfg.get("_register_incomplete")):
+        state.save_state(state_path, new_state)
     if getattr(args, "publish", False):
         from commands import publish as pub
         print("Local report complete. Starting external publishing.")

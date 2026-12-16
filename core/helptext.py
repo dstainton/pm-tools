@@ -26,13 +26,13 @@ CATALOGUE = {
         "summary": "Save a thought locally. Nothing is sent to Jira.",
         "examples": ('pm note "customer wants an SSO audit export"',),
         "related": ("inbox",),
-        "common": ("product", "workstream"),
+        "common": ("product", "workstream", "review", "due", "follow_up"),
     },
     "inbox": {
         "summary": "List notes, edit one, file it in Jira, or drop it.",
         "examples": ("pm inbox", "pm inbox --suggest", "pm inbox edit 1 --title \"Export the audit log\""),
         "related": ("note",),
-        "common": ("criteria",),
+        "common": ("find", "review", "due", "follow_up", "criteria"),
     },
     "show": {
         "summary": "One issue: status, assignee, dates, and the link.",
@@ -96,11 +96,11 @@ CATALOGUE = {
     },
     "knowledge": {
         "summary": "Ask questions, search approved evidence and check local coverage.",
-        "examples": ("pm knowledge sync", "pm knowledge status", 'pm knowledge ask "What changed for APP-17?"',
+        "examples": ("pm knowledge add-folder", "pm knowledge sync", "pm knowledge status", 'pm knowledge ask "What changed for APP-17?"',
                      'pm knowledge search "capacity"',
-                     "pm knowledge show REFERENCE", "pm knowledge purge --yes"),
+                     "pm knowledge show REFERENCE", "pm knowledge resume routing --inspect 1", "pm knowledge purge --yes"),
         "related": ("setup", "doctor", "assess"),
-        "common": ("source", "project", "product", "workstream", "limit", "as_of", "context", "assist", "hybrid", "lexical", "json"),
+        "common": ("source", "project", "product", "workstream", "limit", "save", "inspect", "as_of", "context", "assist", "hybrid", "lexical", "json"),
     },
     "discover": {
         "summary": "Review configured products and workstreams, without Jira requests.",
@@ -121,13 +121,13 @@ CATALOGUE = {
                      "pm report --sources full"),
         "related": ("brief", "metrics", "me"),
         "common": ("product", "workstream", "sprint", "since", "audience",
-                   "publish", "json", "sources"),
+                   "facts", "publish", "json", "sources"),
     },
     "brief": {
         "summary": "What changed since you last met that group.",
         "examples": ('pm brief --for "Design review"',),
         "related": ("report",),
-        "common": ("for_audience", "audience", "sprint", "since", "debrief"),
+        "common": ("for_audience", "audience", "sprint", "since", "facts", "documents", "save_private", "reopen", "debrief"),
     },
     "metrics": {
         "summary": "Delivery facts. --sprint is the Sprint review.",
@@ -176,7 +176,7 @@ CATALOGUE = {
     },
     "schedule": {
         "summary": "List, add, or remove a weekday job.",
-        "examples": ("pm schedule", "pm schedule add today --at 08:30"),
+        "examples": ("pm schedule", "pm schedule add today --at 08:30", "pm schedule add knowledge --at 06:30"),
         "related": ("today", "warm"),
         "common": ("at",),
     },

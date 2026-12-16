@@ -45,4 +45,6 @@ class RequiredOutputTests(CliTestCase):
                 out = self.run_pm(cmd, "-w", "SDX", *flags, expect=1)
                 self.assertIn("Previous memory unchanged", out)
                 self.assertEqual(checkpoint.read_bytes(), b'{"other": {}}')
+                if cmd == "changes":
+                    self.assertFalse(list(Path(self.dir).glob("changes.json.*")))
                 blocked.rmdir()

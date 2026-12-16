@@ -96,9 +96,9 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
                 r["kind"] == "event", r["kind"] == "issue")
 
     queue = sorted(rows.values(), key=rank, reverse=True)
+    # Bound relationship traversal independently from the requested view.
+    # Keep direct hits available for exact verification even beyond that budget.
     capped |= len(queue) > 12
-    queue = queue[:12]
-    rows = {r["reference"]: r for r in queue}
     visited = set()
     budget = 24
 
@@ -129,14 +129,14 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
             for other in read(meta["issue_key"]):
                 if other["metadata"].get("parent") == meta["issue_key"]:
                     include(other)
-        if row["kind"] not in ("page", "issue", "blogpost"):
+        if row["kind"] not in ("page", "issue", "blogpost", "file"):
             continue
         detail = read(reference=row["reference"])
         if not detail:
             return [], True, {}
         text = detail[0]["passage"][:32000]
         capped |= len(detail[0]["passage"]) > len(text)
-        if scope.get("source") != "confluence":
+        if scope.get("source") in (None, "jira"):
             for key in reasoning.dependencies(row, text):
                 for other in read(key, source="jira"):
                     if other["metadata"].get("issue_key") == key:
@@ -160,20 +160,44 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
     return selected, capped or bool(queue) or len(rows) > limit, hints
 
 
-def _citation(row, terms, number, window=None):
+def _citations(rows, terms, hints):
+    cites = [_citation(row, terms, i, hints.get(row["reference"])) for i, row in enumerate(rows, 1)]
+    if hints:
+        return cites
+    # Use explicit expansions in verified, displayed passages. Never expand
+    # retrieval scope or turn a private clarification into a source alias.
+    definitions = {c["number"]: [target.casefold() for name, target in reasoning.aliases(c["quote"], terms)
+                                 if name.isupper()]
+                   for c in cites if c["kind"] == "page" and not c["truncated"]}
+    expansions = {phrase for phrases in definitions.values() for phrase in phrases}
+    if expansions:
+        for i, (row, cite) in enumerate(zip(rows, cites)):
+            if row["kind"] == "page" and not definitions.get(cite["number"]):
+                cites[i] = _citation(row, terms, cite["number"], expansions=expansions)
+    return cites
+
+
+def _citation(row, terms, number, window=None, expansions=()):
     meta = row["metadata"]
     props = _props(row)
     kind = row["kind"]
     location = "title or metadata"
     quote = row["title"] or ", ".join(meta.get("labels", []))
     if not meta["body_empty"]:
-        if row["source"] == "confluence":
+        if kind == "file":
+            def score(block):
+                text = " ".join(block).casefold()
+                return (sum(term in text for term in terms), bool(window and block[1] in window),
+                        min(360, len(block[1])))
+            location, quote = max(row["structure"], key=score)
+        elif row["source"] == "confluence":
             blocks = [(i, block[1]) for i, block in enumerate(row["structure"], 1)
                       if block[0] not in ("td", "th")]
             if blocks:
                 def relevance(pair):
                     text = pair[1].casefold()
                     return (bool(window and text in window.casefold()),
+                            any(phrase in text for phrase in expansions),
                             sum(t in text for t in terms), len(text) if window else 0)
                 i, quote = max(blocks, key=relevance)
                 location = f"block {i}"
@@ -182,6 +206,17 @@ def _citation(row, terms, number, window=None):
                         and structure[i][0] in ("p", "li", "div")):
                     quote += " / " + structure[i][1]
                     location += f" and {i+1}"
+                    i += 1
+                if expansions and any(phrase in quote.casefold() for phrase in expansions):
+                    # Keep an adjacent exception with the rule it qualifies.
+                    while i < len(structure) and structure[i][0] in ("p", "li", "div") and re.match(
+                            r"\s*(?:except|unless|however|only|excluding|subject to|but|does not)\b",
+                            structure[i][1], re.I):
+                        quote += " / " + structure[i][1]
+                        i += 1
+                        location += f" and {i}"
+                        if len(quote) > 360:
+                            break
             else:
                 location, quote = "table", row["passage"]
         elif kind == "issue":
@@ -191,8 +226,19 @@ def _citation(row, terms, number, window=None):
                 location, quote = "summary and description", quote + " / " + description
         else:
             location, quote = kind, row["passage"]
+    truncated = len(quote) > 360
+    if truncated and terms and kind in ("file", "page", "issue"):
+        # Keep a buried match in view without changing the source locator.
+        # Prefer the densest matching window. Preserve truncation and avoid
+        # inferring a decision or measurement from a clipped qualification.
+        offsets = [max(0, m.start()-100) for m in _WORD.finditer(quote)
+                   if m[0].casefold() in terms][:200]
+        pos = max([0] + offsets, key=lambda i: sum(t in quote[i:i+350].casefold() for t in terms))
+        if pos:
+            quote = "..." + quote[pos:]
+            location += " (excerpt)"
     item = {k: row[k] for k in ("reference", "source", "source_key", "kind", "url", "retrieved", "title")}
-    item.update(number=number, quote=quote[:360], truncated=len(quote) > 360, location=location,
+    item.update(number=number, quote=quote[:360], truncated=truncated, location=location,
                 properties=props, status=props.get("Status") or meta.get("status"),
                 **{k: meta.get(k) for k in ("revision", "created_at", "updated_at", "event_at",
                                             "body_empty", "reused_content")})
@@ -325,6 +371,9 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         raise ValueError("Use an effective date such as 2025-04-01.")
     sources = [scope["source"]] if scope.get("source") else knowledge_sources.configured(cfg)
 
+    if scope.get("source") == "files":
+        sources = [s for s in knowledge_sources.configured(cfg) if s.startswith("files:")]
+
     def coverage_state():
         return {source: {key: value for key, value in state.items()
                          if key in ("status", "started", "finished", "limitations", "reason")}
@@ -395,8 +444,20 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     if not rows:
         gaps.append("Insufficient matching evidence in the available scope.")
         return result
-    cites = [_citation(row, terms, i, hints.get(row["reference"])) for i, row in enumerate(rows, 1)]
+    cites = _citations(rows, terms, hints)
     result["citations"] = cites
+    # Folder cautions affect overall completeness, independently of facts
+    # supported solely by verified Jira and Confluence records.
+    verified = bool(coverage) and all(v["status"] == "complete" for s, v in coverage.items()
+                                      if not s.startswith("files:"))
+    file_warning = any(s.startswith("files:") and (v.get("limitations") or v["status"] != "complete")
+                       for s, v in coverage.items())
+    if any(c["kind"] == "file" for c in cites):
+        file_warning = True
+        gaps.append("File extracts are leads. Confirm authority, effective dates and competing copies at source.")
+        result["next_action"] = "Inspect the location with pm knowledge show REFERENCE. Check the original."
+    if any(s.startswith("files:") and v.get("limitations") for s, v in coverage.items()):
+        gaps.append("Some files were skipped. Check pm knowledge status.")
     if hints:
         gaps.append("Semantic leads only. Verify relevance against the cited passages.")
         if capped:
@@ -416,7 +477,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     if all(c["body_empty"] for c in cites):
         gaps.append("No extractable body. Check the original document.")
         return result
-    if capped or any(c["truncated"] for c in cites):
+    clipped = capped or any(c["truncated"] for c in cites)
+    if clipped:
         gaps.append("Selection or passage limit reached. Narrow the subject or inspect more evidence.")
     conclusions, issues = _decisions(rows, cites, day)
     findings, limits, clarify = reasoning.assess(question, terms, rows, cites)
@@ -427,13 +489,16 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     if any((_day(c["properties"].get("Effective") or c["properties"].get("Effective date"))
             or day) > day for c in cites) and not conclusions:
         issues.append("A future effective date cannot establish current applicability.")
-    if not gaps and not issues and not clarify:
+    if verified and not clipped and not issues and not clarify:
         result["conclusions"] = conclusions + findings
+        if file_warning and result["conclusions"]:
+            result.setdefault("warnings", []).append(
+                "Comparisons cover the cited Jira and Confluence records only. Check competing files separately.")
     gaps.extend(limits)
     gaps.extend(issues)
     if any(c["kind"] == "comment" for c in cites) and result["conclusions"]:
         result["conclusions"].append("Comments are context. Confirm any disagreement with the decision owner.")
-    gaps.extend(_gaps(question, cites))
+    gaps.extend(_gaps(question, [c for c in cites if c["kind"] != "file"]))
     if context:
         decisions = [c for c in cites if (c["properties"].get("Status") or "").casefold() in _DECIDED]
         if decisions:
@@ -468,7 +533,13 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         if missing or uncertain:
             result["outcome"] = "insufficient"
             gaps.append("Related evidence only. The passages do not verify all requested details.")
-            result["next_action"] = "Check the cited records or ask with a more specific term."
+            if missing:
+                gaps.append("Details to verify or clarify | " + ", ".join(missing))
+            result["next_action"] = "Inspect pm knowledge show REFERENCE or ask with a more specific term."
+    if capped and len(cites) < limit:
+        gaps.append("Search or relationship checks were bounded. Inspect direct matches and linked records.")
+    if capped and len(cites) == limit and limit < 50:
+        result["next_action"] = f"Inspect more with --limit {min(50, limit+5)} or use pm knowledge show REFERENCE."
     if result["outcome"] == "answer":
         result["basis"] = "comparison" if result["conclusions"] else "extracts"
         result["next_action"] = "Verify the cited record with pm knowledge show REFERENCE."
