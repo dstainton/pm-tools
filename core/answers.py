@@ -302,8 +302,17 @@ def _gaps(question, citations):
         yield "The relevant date is unclear."
 
 
-def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval="lexical", limit=5, note=lambda message: None, **scope):
-    """No implicit sync, inference, cache or saved conversation."""
+def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval="auto",
+        limit=5, note=lambda message: None, **scope):
+    """Select an authorized retrieval path without refreshing the snapshot."""
+    if retrieval == "lexical" and assist:
+        raise ValueError("Use --lexical without --assist to keep model requests off.")
+    if retrieval not in ("auto", "lexical", "hybrid", "semantic"):
+        raise ValueError("Unknown retrieval mode.")
+    if retrieval == "auto":
+        # The classifier defaults exist even on installations without a model.
+        authorized = (cfg.get("knowledge") or {}).get("allow_embeddings") is True
+        retrieval = "hybrid" if authorized else "lexical"
     if not question.strip() or len(question) > 512 or len(context or "") > 512 or not 1 <= limit <= 50:
         raise ValueError("Use a question and optional context of up to 512 characters each and a limit of 1 to 50.")
     dates = set(re.findall(r"\b\d{4}-\d{2}-\d{2}\b", question))
@@ -323,7 +332,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
 
     coverage = coverage_state()
     result = dict(as_of=str(day), scope={k: v for k, v in scope.items() if v},
-                  outcome="insufficient", coverage=coverage, citations=[], conclusions=[], gaps=[],
+                  outcome="insufficient", retrieval="none", fallback=False,
+                  coverage=coverage, citations=[], conclusions=[], gaps=[],
                   next_action="Give a specific subject or issue key, or narrow the scope.")
     subject = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "", question)
     if not _terms(subject):
@@ -336,6 +346,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         raise ValueError("Narrow the question to at most 12 search terms.")
     note("Selecting scoped evidence and checking related records")
     names = [w.casefold() for w in _WORD.findall(subject) if w[0].isupper() and w.casefold() in terms]
+    result["retrieval"] = retrieval
     dense = []
     if retrieval in ("hybrid", "semantic"):
         from core import knowledge_vectors
@@ -349,7 +360,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
             if retrieval == "semantic":
                 result["gaps"].append(warning)
                 return result
-            result["warnings"] = [warning + " Using lexical retrieval."]
+            result.update(retrieval="lexical", fallback=True,
+                          warnings=[warning + " Using lexical retrieval."])
     selected, capped, hints = _select(db, cfg, terms, names, scope, limit, dense=dense or (),
                                       semantic=retrieval == "semantic")
     suggested = False

@@ -35,6 +35,7 @@ SECTION_DEFAULTS = {
         "total_timeout": 3600,
         "enable_thinking": False,
     },
+    "knowledge": {"allow_embeddings": False},
     "classification": {
         "endpoint": "http://127.0.0.1:13305/v1/embeddings",
         "model": "embed-gemma-300m-FLM",

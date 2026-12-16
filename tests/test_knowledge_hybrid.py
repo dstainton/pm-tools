@@ -1,5 +1,7 @@
 """Offline guardrails for transient hybrid retrieval and owner qualification."""
+import io
 import json
+from contextlib import redirect_stderr, redirect_stdout
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -20,6 +22,69 @@ class HybridTests(unittest.TestCase):
 
     def ask(self, question, **scope):
         return answers.ask(self.f.db, self.f.cfg, question, retrieval="hybrid", **scope)
+
+    def test_automatic_mode_requires_permission_even_with_classifier_defaults(self):
+        from core.config import apply_defaults
+        defaults = apply_defaults({})
+        self.f.cfg["classification"] = defaults["classification"]
+        with patch.object(vectors, "encode", side_effect=AssertionError):
+            for block in ({}, defaults["knowledge"], {"allow_embeddings": "false"}):
+                self.f.cfg["knowledge"] = block
+                result = answers.ask(self.f.db, self.f.cfg, DEV[7].question)
+                self.assertEqual(result["retrieval"], "lexical")
+                self.assertFalse(result["fallback"])
+
+    def test_cli_prefers_authorized_hybrid_and_preserves_offline_override(self):
+        from commands import knowledge as cli
+        from pm import build_parser
+        parser = build_parser()
+        q = DEV[-1].question
+
+        def ask(*flags):
+            args = parser.parse_args(["knowledge", "ask", q, *flags])
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                cli.run(self.f.cfg, args)
+            return out.getvalue()
+
+        def encode(cfg, batch):
+            return [[1, 0] if text == q or "reimbursement" in text else [0, 1] for text in batch]
+
+        with patch.object(vectors, "encode", new=encode):
+            self.assertIn("Retrieval: hybrid", ask("--hybrid"))
+            self.f.cfg["knowledge"] = {"allow_embeddings": True}
+            auto = json.loads(ask("--json"))
+            self.assertEqual(auto["retrieval"], "hybrid")
+            self.assertFalse(auto["fallback"])
+            self.assertEqual(auto["outcome"], "insufficient")
+            self.assertIn("reimbursement", auto["citations"][0]["quote"])
+            self.assertFalse(auto["conclusions"])
+        with patch("socket.socket.connect", side_effect=AssertionError), \
+                patch.object(vectors, "encode", side_effect=AssertionError):
+            self.assertIn("Retrieval: lexical", ask("--lexical"))
+            self.assertFalse(json.loads(ask("--lexical-only", "--json"))["fallback"])
+            with self.assertRaises(SystemExit):
+                ask("--lexical", "--assist")
+        with patch.object(vectors, "encode", side_effect=requests.Timeout):
+            fallback = json.loads(ask("--json"))
+            self.assertTrue(fallback["fallback"])
+            self.assertEqual(fallback["retrieval"], "lexical")
+            self.assertIn("Using lexical", ask())
+
+    def test_auto_fallback_preserves_calculations_and_withholds_unverified_sources(self):
+        self.f.cfg["knowledge"] = {"allow_embeddings": True}
+        self.f.cfg["classification"] = dict(endpoint="https://outside.example/v1/embeddings", model="test")
+        with patch("requests.Session", side_effect=AssertionError):
+            result = answers.ask(self.f.db, self.f.cfg, DEV[7].question)
+            self.assertTrue(result["fallback"])
+            self.assertIn("2 percentage points", str(result["conclusions"]))
+        self.f.cfg["jira"]["email"] = "changed"
+        with patch.object(vectors, "encode", side_effect=AssertionError):
+            result = answers.ask(self.f.db, self.f.cfg, DEV[7].question)
+            self.assertTrue(result["fallback"])
+            self.assertIn("Coverage incomplete", str(result["gaps"]))
+            self.assertFalse(result["conclusions"])
+            self.assertNotIn("97%", str(result))
 
     def test_cross_authority_replacement_requires_confirmation(self):
         task = next(t for t in HOLDOUT if "Birchfield" in t.question)

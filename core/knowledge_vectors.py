@@ -15,6 +15,8 @@ def encode(cfg, texts):
     """Use an explicitly authorized local batch endpoint without discovery stores."""
     settings = cfg.get("classification") or {}
     url = settings["endpoint"]
+    if not isinstance(settings["model"], str) or not settings["model"].strip():
+        raise ValueError("Missing local embedding model")
     if not re.fullmatch(r"https?://(?:127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?/v1/embeddings", url):
         raise ValueError("Unsupported local endpoint")
     with requests.Session() as client:

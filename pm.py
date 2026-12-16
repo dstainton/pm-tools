@@ -729,8 +729,11 @@ def build_parser():
     p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "ask", "purge"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
     p_knowledge.add_argument("--as-of", help="Compare decision effective dates on YYYY-MM-DD (ask)")
-    p_knowledge.add_argument("--hybrid", action="store_true",
-                             help="Embed scoped passages and question at a trusted local endpoint (ask)")
+    modes = p_knowledge.add_mutually_exclusive_group()
+    modes.add_argument("--hybrid", dest="retrieval", action="store_const", const="hybrid",
+                       help="Authorize the local embedding server for this question and scoped evidence")
+    modes.add_argument("--lexical", "--lexical-only", dest="retrieval", action="store_const", const="lexical",
+                       help="Use words and explicit links only, with no model requests (ask)")
     p_knowledge.add_argument("--assist", action="store_true",
                              help="Try question-only loopback model terms after a miss (ask)")
     p_knowledge.add_argument("--context", help="One-time clarification or correction (ask)")
@@ -746,7 +749,7 @@ def build_parser():
     p_knowledge.add_argument("--json", action="store_true", help="Output structured JSON")
     p_knowledge.add_argument("--plain", action="store_true", help="Use plain text (default)")
     p_knowledge.add_argument("--yes", action="store_true", help="Confirm local knowledge removal")
-    p_knowledge.set_defaults(func=knowledge.run, needs_config=True)
+    p_knowledge.set_defaults(func=knowledge.run, needs_config=True, retrieval="auto")
 
     p_discover = sub.add_parser(
         "discover", parents=[help_opts, common],
