@@ -533,6 +533,7 @@ def run_prep(cfg, args):
     audience = getattr(args, "for_audience", None) or getattr(args, "for", None)
     if not audience:
         sys.exit("Which audience? e.g.  pm brief --for \"Monthly portfolio review\"")
+    cfg = model.optional_drafting(cfg, args)
     previous = state.load_checkpoint(_state_path(cfg, audience))
     level = prep_level(cfg, args, previous)
     from core import report_profiles
@@ -555,6 +556,9 @@ def run_prep(cfg, args):
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
     text = render_prep(audience, sections, last, level, cfg=cfg)
+    notice = model.drafting_notice(cfg)
+    if notice:
+        text = text.replace("\n", "\n\n" + notice + "\n\n", 1)
     snapshot["_audience_level"] = privacy
     snapshot["_profile"] = level
     path = output.place(
@@ -707,6 +711,11 @@ def run_debrief(cfg, args):
 
 
 def run(cfg, args):
+    if getattr(args, "facts", False):
+        if getattr(args, "debrief", None) or getattr(args, "retrieval", None) == "hybrid":
+            sys.exit("Use --facts for preparation without --debrief or --hybrid.")
+        if getattr(args, "topic", None):
+            args.retrieval = "lexical"
     if getattr(args, "retrieval", None) and not getattr(args, "topic", None):
         sys.exit("Use --lexical or --hybrid with --topic.")
     if getattr(args, "debrief", None):

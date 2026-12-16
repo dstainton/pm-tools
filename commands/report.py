@@ -698,6 +698,9 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
             if other:
                 text += ("\n\nOther open decisions (not marked for leadership):\n"
                          + "\n".join(other[:8]))
+        if model.facts_only(cfg):
+            summaries.append("")
+            continue
         model.tick(cfg["model"],
                    f"{product.get('abbrev') or 'product'} — writing the summary")
         if who == "leadership":
@@ -866,6 +869,14 @@ def _register_records_from(prepared):
     return []
 
 
+def _facts(row):
+    if row["first_run"]:
+        return "First snapshot. No prior comparison."
+    return (f"Observed changes | {len(row['new'])} newly listed, "
+            f"{len(row['changed'])} changed, {len(row['dropped'])} absent. "
+            "Check absent records at source.")
+
+
 def run(cfg, args):
     """Entry point called by pm.py."""
     selected = cfg["_workstreams"]
@@ -887,7 +898,7 @@ def run(cfg, args):
         evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg["workstreams"]],
                             _report_cached=bool(getattr(args, "cached", False)),
                             _report_stream_filter=bool(getattr(args, "workstream", None)))
-    cfg = _report_config(cfg, privacy)
+    cfg = model.optional_drafting(_report_config(cfg, privacy), args)
     cfg["_products"] = [p for p, _ in product_core.group_workstreams(cfg, selected)]
     state_path = audience.state_path(cfg, who, args)
     previous = state.load_checkpoint(state_path)
@@ -943,12 +954,12 @@ def run(cfg, args):
     sections = []
     all_items = []
     section_roles = report_profiles.sections(who)
-    if section_roles:
+    if section_roles and not model.facts_only(cfg):
         model.announce(cfg["model"], len(prepared), "pm report")
 
     for ws, row in prepared:
-        if not section_roles:
-            sections.append((ws, ""))
+        if not section_roles or model.facts_only(cfg):
+            sections.append((ws, _facts(row) if section_roles else ""))
             all_items += row["items"]
             continue
         model.tick(cfg["model"],
@@ -961,6 +972,10 @@ def run(cfg, args):
             cfg=cfg, material=section_material(
                 cfg, row, names=report_profiles.names_people(who)),
             section_roles=section_roles)
+        if model.facts_only(cfg):
+            body = _facts(row)
+        elif body:
+            body = "_Generated draft for review._\n\n" + body
         cmap = citations.citation_map(row["items"])
         body, removed = citations.resolve(body, cmap)
         body = citations.link_keys(body, cmap)
@@ -1031,6 +1046,9 @@ def run(cfg, args):
             cfg, groups, prepared, sections, window, scope_note, who=who,
             team_pages=team, sources=report_profiles.sources_mode(who, args),
             dependencies=dependency_lines)
+    notice = model.drafting_notice(cfg)
+    if notice:
+        report = report.replace("\n", "\n\n" + notice + "\n\n", 1)
     if cfg.get("_register_incomplete") and privacy == "partner":
         report += "\nCoverage incomplete. Confirm outstanding requests before sharing.\n"
     if cfg.get("_register_incomplete") and privacy != "partner":
@@ -1082,6 +1100,9 @@ def run(cfg, args):
                         "section": section,
                     })
                 payload["products"].append(block)
+        if privacy == "pm" and (notice or limited or cfg.get("_register_incomplete")):
+            payload["warnings"] = ([notice] if notice else []) + (
+                ["Source coverage incomplete."] if limited or cfg.get("_register_incomplete") else [])
         json_path = out_path.replace(".md", ".json")
         if json_path == out_path:
             json_path = out_path + ".json"

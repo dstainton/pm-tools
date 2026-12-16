@@ -903,8 +903,8 @@ def render_leadership(cfg, groups, rows, summaries, window):
     ]
     lines.extend(["Workstreams: " + ", ".join(ws["abbrev"] for ws, _ in rows), "",
                   "Delivery activity alone cannot establish product outcomes. "
-                  "Check generated summaries against the records below.", ""])
-    if not several:
+                  "Check any generated summaries against the records below.", ""])
+    if not several and any(summaries):
         lines.extend([
             "## Summary",
             "",
@@ -925,7 +925,7 @@ def render_leadership(cfg, groups, rows, summaries, window):
         if goal:
             lines.append(f"Product Goal: {goal}")
             lines.append("")
-        if several:
+        if several and index < len(summaries) and summaries[index]:
             lines.extend(["### Generated summary for review", ""])
             lines.append(summaries[index] if index < len(summaries) else "Nothing this period.")
             lines.append("")

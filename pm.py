@@ -477,6 +477,7 @@ def build_parser():
     p_report.add_argument("--sources", choices=["compact", "full"], default=None,
                           help="compact keeps inline citations (default). "
                                "full adds the source tables.")
+    p_report.add_argument("--facts", action="store_true", help="Use factual reporting without models")
     p_report.add_argument("--leadership-ref", action="append", metavar="REFERENCE",
                           help="Reviewed Confluence reference from pm knowledge search (up to five)")
     p_report.add_argument("--confirm-leadership-sharing", action="store_true",
@@ -596,6 +597,7 @@ def build_parser():
                                   "Prep includes comments since you last met them")
     p_brief.add_argument("--for", dest="for_audience", metavar="AUDIENCE",
                          help="Who the page is for (memory is per audience)")
+    p_brief.add_argument("--facts", action="store_true", help="Skip model summaries and use lexical evidence")
     p_brief.add_argument("--topic", help="Look up evidence for private preparation only")
     p_brief.add_argument("--note", type=int, action="append", metavar="N",
                          help="Show private inbox note N during prep only. Repeat to select more.")

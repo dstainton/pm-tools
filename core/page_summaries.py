@@ -117,7 +117,7 @@ def apply_kind(page):
 def fill(cfg, pages_in, budget=None):
     """Summarise newest first. Returns how many model calls were made."""
     opts = pages.page_settings(cfg)
-    if not opts.get("summaries"):
+    if model.facts_only(cfg) or not opts.get("summaries"):
         return 0
     cap = opts["max_summaries"] if budget is None else budget
     ordered = sorted(pages_in, key=lambda page: page.get("updated") or "", reverse=True)
@@ -134,13 +134,12 @@ def fill(cfg, pages_in, budget=None):
             page["_summary_kind"] = stored.get("kind") or ""
             apply_kind(page)
             continue
-        if calls >= cap:
+        if calls >= cap or model.facts_only(cfg):
             page["summary"] = ""
             page["unsummarised"] = True
             continue
         done += 1
-        title = str(page.get("title") or "page").replace('"', "")[:60]
-        label = f'Summarising "{title}"'
+        label = "Summarising document"
         if len(needing) > 1:
             label += f" ({done} of {len(needing)})"
         progress.start(label)
@@ -149,6 +148,8 @@ def fill(cfg, pages_in, budget=None):
         if result.get("summary") and before is None:
             calls += 1
         page["summary"] = result.get("summary") or ""
+        if not page["summary"]:
+            page["unsummarised"] = True
         page["_summary_kind"] = result.get("kind") or ""
         apply_kind(page)
     return calls
