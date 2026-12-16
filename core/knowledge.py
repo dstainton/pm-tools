@@ -59,6 +59,7 @@ def connect(cfg):
     try:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA secure_delete=ON")
+        db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA temp_store=MEMORY")
         fts._init(db)
         db.executescript("""
@@ -68,6 +69,10 @@ def connect(cfg):
                 doc_id TEXT PRIMARY KEY, source TEXT, generation TEXT, reference TEXT UNIQUE,
                 retrieved TEXT, raw TEXT, metadata TEXT, scopes TEXT, visibility TEXT);
             CREATE INDEX IF NOT EXISTS retained ON evidence(source,generation);
+            CREATE TABLE IF NOT EXISTS evidence_vectors(
+                reference TEXT REFERENCES evidence(reference) ON DELETE CASCADE,
+                word_start INTEGER, fingerprint TEXT NOT NULL, vector BLOB NOT NULL,
+                PRIMARY KEY(reference,word_start)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS memberships(
                 doc_id TEXT, project TEXT, product TEXT, stream TEXT,
                 PRIMARY KEY(doc_id,project,product,stream));
@@ -271,7 +276,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     if inventory:
         if query is not None or reference is not None or page_id is not None:
             raise ValueError("Use inventory alone")
-        fields = "substr(d.body,1,32001) AS passage"
+        fields = "d.body AS passage"
         join = "JOIN discovery_fts_documents d USING(doc_id)"
         order = "e.doc_id"
     elif page_id is not None:

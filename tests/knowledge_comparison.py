@@ -2,7 +2,7 @@
 
 python -m tests.knowledge_comparison MODEL TOKENIZER dev terms pilot
 After freezing run original held reserve 0 1 2 low medium high.
-Vectors are memoized by text within a single synthetic fixture for warm timing.
+Each cold arm starts with empty synthetic vector storage. Warm runs reuse SQLite.
 """
 import argparse
 import json
@@ -50,23 +50,16 @@ def main():
     args = parser.parse_args()
     encoder = dense_encoder(args.model, args.tokenizer)
     for split in args.splits:
-        cache = {}
-        cold = True
-
         def encode(cfg, texts):
-            if cold:
-                return encoder(texts).tolist()
-            missing = list(dict.fromkeys(t for t in texts if t not in cache))
-            if missing:
-                cache.update(zip(missing, encoder(missing).tolist()))
-            return [cache[t] for t in texts]
+            return encoder(texts).tolist()
 
         with fixture(split) as (f, tasks), patch("core.knowledge_vectors.encode", new=encode):
             # Time one uncached request per arm. Then warm both arms equally.
             for mode in ("semantic", "hybrid"):
+                with f.db:
+                    f.db.execute("DELETE FROM evidence_vectors")
                 record = next(run(f, tasks[:1], mode))[-1]
                 print(json.dumps(dict(split=split, cold=mode, seconds=record["seconds"])), flush=True)
-            cold = False
             for _ in run(f, tasks, "semantic"):
                 pass
             for mode in ("lexical", "semantic", "hybrid"):

@@ -341,11 +341,11 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         from core import knowledge_vectors
         note("Checking scoped local embedding candidates")
         if coverage and all(state["status"] == "complete" for state in coverage.values()):
-            dense = knowledge_vectors.candidates(db, cfg, question, scope)
+            dense = knowledge_vectors.candidates(db, cfg, question, scope, note)
         else:
             dense = None
         if dense is None:
-            warning = "Semantic ranking unavailable or over budget. Check scope and local embeddings."
+            warning = "Semantic ranking unavailable or incomplete. Check scope and local embeddings."
             if retrieval == "semantic":
                 result["gaps"].append(warning)
                 return result

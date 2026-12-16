@@ -1,7 +1,8 @@
-"""Opt-in, transient ranking over bounded, authorized M3 passages."""
+"""Opt-in ranking of authorized M3 passages with revision-bound SQLite vectors."""
 import json
 import re
-import time
+import sqlite3
+import struct
 
 import requests
 from urllib3.exceptions import HTTPError
@@ -31,47 +32,81 @@ def encode(cfg, texts):
             return [r["embedding"] for r in rows]
 
 
-def candidates(db, cfg, question, scope):
-    """Use one query and at most 512 windows. Discard incomplete rankings."""
+def _windows(rows):
+    for row in rows:
+        words = row["passage"].split()
+        for start in range(0, max(1, len(words)), 96):
+            yield row, start, row["title"] + " " + " ".join(words[start:start+128])
+
+
+def _fill(db, cfg, scope, pending, query, fmt, best, coverage):
+    # Never hold the SQLite writer lock over a model request.
+    for ref in {row["reference"] for row, _, _, _ in pending}:
+        if not knowledge.retrieve(db, cfg, reference=ref, **scope)["results"]:
+            raise ValueError("Access changed")
+    vectors = encode(cfg, [text for _, _, text, _ in pending])
+    if len(vectors) != len(pending):
+        raise ValueError("Incomplete embedding batch")
+    entries = []
+    for (row, start, text, fingerprint), vector in zip(pending, vectors):
+        blob = fmt.pack(*vector)
+        _rank(best, query, row, text, fmt.unpack(blob))
+        entries.append((row["reference"], start, fingerprint, blob))
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        for source in {row["source"] for row, _, _, _ in pending}:
+            if knowledge.status(db, cfg, [source])[source] != coverage[source]:
+                raise ValueError("Access changed")
+        # The foreign key rejects a revision removed during the request.
+        db.executemany("INSERT OR REPLACE INTO evidence_vectors VALUES(?,?,?,?)", entries)
+
+
+def _rank(best, query, row, text, vector):
+    score = _cosine(query, vector)
+    ref = row["reference"]
+    if ref not in best or score > best[ref][0]:
+        best[ref] = (score, row, text)
+
+
+def candidates(db, cfg, question, scope, note=lambda message: None):
+    """Stream scoped inventory pages. Only publish a complete ranking."""
+    settings = cfg.get("classification") or {}
+    offset = 0
+    query = None
+    leaders = []
     try:
-        deadline = time.monotonic() + 60
-        chunks = []
-        for offset in range(0, 400, 50):
+        while True:
             page = knowledge.retrieve(db, cfg, inventory=True, offset=offset, limit=50, **scope)
-            for row in page["results"]:
-                if len(row["passage"]) > 32000:
-                    return None
-                words = row["passage"].split()
-                for start in range(0, max(1, len(words)), 96):
-                    text = row["title"] + " " + " ".join(words[start:start+128])
-                    chunks.append((row, text))
-                    if len(chunks) > 512:
-                        return None
+            rows = page["results"]
+            if not rows:
+                break
+            if query is None:
+                query, = encode(cfg, [question])
+                fmt = struct.Struct(f"<{len(query)}f")
+                encoder = (settings.get("endpoint"), settings.get("model"), len(query))
+            best = {}
+            pending = []
+            for row, start, text in _windows(rows):
+                fingerprint = knowledge.digest([encoder, text])
+                cached = db.execute("""SELECT vector FROM evidence_vectors
+                    WHERE reference=? AND word_start=? AND fingerprint=?""",
+                                    (row["reference"], start, fingerprint)).fetchone()
+                if cached:
+                    _rank(best, query, row, text, fmt.unpack(cached[0]))
+                else:
+                    pending.append((row, start, text, fingerprint))
+                    if len(pending) == 16:
+                        _fill(db, cfg, scope, pending, query, fmt, best, page["coverage"])
+                        pending.clear()
+            if pending:
+                _fill(db, cfg, scope, pending, query, fmt, best, page["coverage"])
+            leaders = sorted(leaders + list(best.values()), key=lambda x: -x[0])[:12]
+            offset += len(rows)
+            note(f"Ranked {offset} scoped records using local embeddings")
             if not page["more"]:
                 break
-        else:
-            return None
-        if not chunks:
-            return []
-        query, = encode(cfg, [question])
-        best = {}
-        for start in range(0, len(chunks), 16):
-            batch = chunks[start:start+16]
-            for row, _ in batch:
-                # Recheck before disclosure, including refresh or purge during encoding.
-                if not knowledge.retrieve(db, cfg, reference=row["reference"], **scope)["results"]:
-                    return None
-            if time.monotonic() > deadline:
-                return None
-            vectors = encode(cfg, [text for _, text in batch])
-            for (row, text), vector in zip(batch, vectors):
-                score = _cosine(query, vector)
-                ref = row["reference"]
-                if ref not in best or score > best[ref][0]:
-                    best[ref] = (score, row, text)
-        ordered = sorted(best.values(), key=lambda x: -x[0])
-        return [(score, row, text) for score, row, text in ordered[:12]
-                if score >= max(0.30, ordered[0][0] * 0.8)]
+        return [(score, row, text) for score, row, text in leaders
+                if score >= max(0.30, leaders[0][0] * 0.8)]
     except (requests.RequestException, HTTPError, OSError, ValueError, TypeError, KeyError,
-            AttributeError, ArithmeticError, RecursionError):
+            AttributeError, ArithmeticError, RecursionError, struct.error, sqlite3.Error):
         return None
