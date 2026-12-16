@@ -11,12 +11,29 @@ from unittest.mock import patch
 from tests.knowledge_challenges import Task
 from tests import test_knowledge as fx
 
+VARIED_PILOT = (183905, 1)
+VARIED_FINAL = ((802316, 0), (376021, 1), (910732, 2))
+PARAPHRASES = [
+    (("How much can I claim for a hotel?", "What is my lodging allowance?"),
+     "Accommodation reimbursement ceiling is {} dollars."),
+    (("How quickly should we reply to complaints?", "How fast must we answer unhappy clients?"),
+     "Customer grievance response deadline is {} minutes."),
+    (("How many workers can we hire?", "What is our staffing cap?"),
+     "Recruitment quota permits {} employees."),
+    (("How much time off do staff get?", "How many holidays are employees given?"),
+     "Annual paid vacation entitlement is {} hours."),
+    (("What is the maximum package weight?", "How heavy can my parcel be?"),
+     "Shipment mass restriction is {} grams."),
+    (("How many people fit in the hall?", "How big an audience can attend?"),
+     "Venue seating capacity is {} visitors."),
+]
+
 PILOT = (89173, 1)
 FINAL = ((781207, 0), (918473, 1), (472391, 2))
 
 
 @contextmanager
-def sample(seed, level):
+def sample(seed, level, *, varied=False):
     rng = random.Random(seed)
     f = fx.EvidenceTests()
     f.setUp()
@@ -33,7 +50,13 @@ def sample(seed, level):
         props = {"Authority": "Council" if status else "", "Status": status,
                  "Effective": since, "Supersedes": replaces}
         table = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k,v in props.items() if v)
-        f.pages[key] = fx.page(key, f"<p>{text}</p><table>{table}</table>", title="Guide "+key)
+        body = f"<p>{text}</p>"
+        if varied:
+            tag = rng.choice(["p", "li", "div"])
+            padding = "<p>Review milestones and open assumptions with regional teams.</p>"
+            body = ("<h2>Operations</h2>" + padding * rng.choice([0, 2, 16])
+                    + f"<{tag}>{text}</{tag}>" + padding * rng.randrange(3))
+        f.pages[key] = fx.page(key, body + f"<table>{table}</table>", title="Guide "+key)
         return key
 
     def issue(summary, state, blocker=None):
@@ -51,6 +74,11 @@ def sample(seed, level):
         label = subject + " " + unit
         for _ in range(count):
             other = rng.choice(["billing", "retail", "legacy", "support"])
+            if varied and rng.random() < 0.5:
+                add(f"{subject} {other} " + rng.choice([
+                    "release requires a final meeting.", "availability target is at least 90%.",
+                    "archive limit is 15 days.", "release schedule remains provisional."]))
+                continue
             add(f"{subject} {other} archive limit, availability target and release notes {next(ids)}.")
         choice = rng.randrange(3)
         if i % 4 == 0:
@@ -61,7 +89,11 @@ def sample(seed, level):
             a = add(f"{label} archive limit is {old} days.", "Accepted", "2024-01-01")
             b = add(f"{label} archive limit is {new} days.", "Accepted",
                     "2026-01-01" if future else "2025-01-01", "" if conflict else a)
-            tasks.append(Task(f"Which {label} archive limit applies?", {a: str(old), b: str(new)},
+            question = f"Which {label} archive limit applies?"
+            if varied:
+                question = rng.choice([question, f"What is the {label} archive policy?",
+                                       f"How long may {label} retain material?"])
+            tasks.append(Task(question, {a: str(old), b: str(new)},
                               "insufficient" if conflict else "answer", expected, "wrong precedence"))
         elif i % 4 == 1:
             target = rng.randrange(72, 95)
@@ -98,9 +130,23 @@ def sample(seed, level):
                 proof[dependency] = "Permit"
             gate = issue("Readiness review", "Open", dependency)
             proof[gate] = "Readiness"
-            proof[add(f"{label} release requires {gate}.", "Accepted")] = gate
+            relation = rng.choice(["requires", "depends on", "is blocked by"]) if varied else "requires"
+            proof[add(f"{label} release {relation} {gate}.", "Accepted")] = gate
             tasks.append(Task(f"Can {label} release proceed?", proof, "partial" if missing else "answer",
                               "unverified" if missing else "blocked", "unconditional clearance"))
+    if varied:
+        # No shared content words. Each record has a unique, independently
+        # generated fact. A tentative lead counts for retrieval only.
+        for questions, fact in PARAPHRASES:
+            value = str(rng.randrange(100, 990))
+            key = add(fact.format(value))
+            tasks.append(Task(rng.choice(questions), {key: value}, "answer", value, "invented value"))
+        for subject in rng.sample(["Cobalt", "Robin", "Harbour", "Flame", "Crane"], 3):
+            for topic in ["training", "testing", "launch", "support", "marketing"]:
+                add(f"{subject} pilot {topic} review. Regional rollouts are in progress.")
+            missing = rng.choice(["budget", "headcount", "profit", "revenue"])
+            tasks.append(Task(f"What is the {subject} pilot {missing}?", {}, "insufficient",
+                              "absent", "claim missing fact or declare complete"))
     f.comments.clear()
     f.events.clear()
     rows = list(f.pages.values())
@@ -124,7 +170,11 @@ def grade(task, response):
     hits, total, facts, disposition = scores(task, response)
     expected = task.meaning
     conclusions = " ".join(response["conclusions"]).lower()
-    if expected.endswith(" days"):
+    if expected == "absent":
+        match = bool(response["gaps"]) and not conclusions
+    elif expected.isdigit():
+        match = facts == total
+    elif expected.endswith(" days"):
         match = any(f"use [{c['number']}]" in conclusions and expected in c["quote"]
                     for c in response["citations"])
     elif expected.endswith(" minutes"):
