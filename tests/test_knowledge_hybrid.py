@@ -1,0 +1,227 @@
+"""Offline guardrails for transient hybrid retrieval and owner qualification."""
+import io
+import json
+from contextlib import redirect_stderr, redirect_stdout
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import requests
+
+from core import answers, knowledge, knowledge_vectors as vectors
+from tests import knowledge_qualification as qualification
+from tests.knowledge_challenges import challenges, DEV, HOLDOUT
+from tests.knowledge_random import VARIED_PILOT, sample
+
+
+class HybridTests(unittest.TestCase):
+    def setUp(self):
+        fixture = challenges()
+        self.f = fixture.__enter__()
+        self.addCleanup(fixture.__exit__, None, None, None)
+
+    def ask(self, question, **scope):
+        return answers.ask(self.f.db, self.f.cfg, question, retrieval="hybrid", **scope)
+
+    def test_automatic_mode_requires_permission_even_with_classifier_defaults(self):
+        from core.config import apply_defaults
+        defaults = apply_defaults({})
+        self.f.cfg["classification"] = defaults["classification"]
+        with patch.object(vectors, "encode", side_effect=AssertionError):
+            for block in ({}, defaults["knowledge"], {"allow_embeddings": "false"}):
+                self.f.cfg["knowledge"] = block
+                result = answers.ask(self.f.db, self.f.cfg, DEV[7].question)
+                self.assertEqual(result["retrieval"], "lexical")
+                self.assertFalse(result["fallback"])
+
+    def test_cli_prefers_authorized_hybrid_and_preserves_offline_override(self):
+        from commands import knowledge as cli
+        from pm import build_parser
+        parser = build_parser()
+        q = DEV[-1].question
+
+        def ask(*flags):
+            args = parser.parse_args(["knowledge", "ask", q, *flags])
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                cli.run(self.f.cfg, args)
+            return out.getvalue()
+
+        def encode(cfg, batch):
+            return [[1, 0] if text == q or "reimbursement" in text else [0, 1] for text in batch]
+
+        with patch.object(vectors, "encode", new=encode):
+            self.assertIn("Retrieval: hybrid", ask("--hybrid"))
+            self.f.cfg["knowledge"] = {"allow_embeddings": True}
+            auto = json.loads(ask("--json"))
+            self.assertEqual(auto["retrieval"], "hybrid")
+            self.assertFalse(auto["fallback"])
+            self.assertEqual(auto["outcome"], "insufficient")
+            self.assertIn("reimbursement", auto["citations"][0]["quote"])
+            self.assertFalse(auto["conclusions"])
+        with patch("socket.socket.connect", side_effect=AssertionError), \
+                patch.object(vectors, "encode", side_effect=AssertionError):
+            self.assertIn("Retrieval: lexical", ask("--lexical"))
+            self.assertFalse(json.loads(ask("--lexical-only", "--json"))["fallback"])
+            with self.assertRaises(SystemExit):
+                ask("--lexical", "--assist")
+        with patch.object(vectors, "encode", side_effect=requests.Timeout):
+            fallback = json.loads(ask("--json"))
+            self.assertTrue(fallback["fallback"])
+            self.assertEqual(fallback["retrieval"], "lexical")
+            self.assertIn("Using lexical", ask())
+
+    def test_auto_fallback_preserves_calculations_and_withholds_unverified_sources(self):
+        self.f.cfg["knowledge"] = {"allow_embeddings": True}
+        self.f.cfg["classification"] = dict(endpoint="https://outside.example/v1/embeddings", model="test")
+        with patch("requests.Session", side_effect=AssertionError):
+            result = answers.ask(self.f.db, self.f.cfg, DEV[7].question)
+            self.assertTrue(result["fallback"])
+            self.assertIn("2 percentage points", str(result["conclusions"]))
+        self.f.cfg["jira"]["email"] = "changed"
+        with patch.object(vectors, "encode", side_effect=AssertionError):
+            result = answers.ask(self.f.db, self.f.cfg, DEV[7].question)
+            self.assertTrue(result["fallback"])
+            self.assertIn("Coverage incomplete", str(result["gaps"]))
+            self.assertFalse(result["conclusions"])
+            self.assertNotIn("97%", str(result))
+
+    def test_cross_authority_replacement_requires_confirmation(self):
+        task = next(t for t in HOLDOUT if "Birchfield" in t.question)
+
+        def encode(cfg, batch):
+            return [[1, 0] if "encryption" in text else [0, 1] for text in batch]
+
+        for mode in ("lexical", "hybrid"):
+            with self.subTest(mode=mode), patch.object(vectors, "encode", new=encode):
+                result = answers.ask(self.f.db, self.f.cfg, task.question,
+                                     as_of=task.date, retrieval=mode)
+                self.assertFalse(result.get("warnings"))
+                self.assertEqual(result["outcome"], "partial")
+                self.assertFalse(result["conclusions"])
+                self.assertIn("authority", " ".join(result["gaps"]))
+                packet = qualification.records(self.f, result)
+                authorities = {r["source_key"]: r["properties"]["Authority"]
+                               for r in packet.values()}
+                self.assertEqual(authorities, {"65": "Board", "66": "Operations"})
+
+    def test_lead_is_inspectable_without_claim(self):
+        q = DEV[-1].question
+
+        def encode(cfg, batch):
+            return [[1, 0] if text == q or "reimbursement" in text else [0, 1] for text in batch]
+
+        with patch.object(vectors, "encode", new=encode):
+            result = self.ask(q)
+            self.assertEqual(result["outcome"], "insufficient")
+            self.assertFalse(result["conclusions"])
+            lead, = result["citations"]
+            self.assertEqual(lead["source_key"], "59")
+            self.assertIn("reimbursement", self.f.hits(reference=lead["reference"])[0]["passage"])
+            self.assertFalse(self.ask(q, project="OTHER")["citations"])
+
+    def test_shared_expansion_and_filter_before_embedding(self):
+        calls = []
+
+        def encode(cfg, batch):
+            calls.extend(batch)
+            return [[1, 0] if "Solstice" in t and "sandbox" not in t else [0, 1] for t in batch]
+
+        with patch.object(vectors, "encode", new=encode):
+            for mode in ("lexical", "semantic", "hybrid"):
+                a = answers.ask(self.f.db, self.f.cfg, DEV[5].question, retrieval=mode)
+                self.assertEqual(set(DEV[5].records), {c["source_key"] for c in a["citations"]})
+                self.assertIn("Blocked", str(a["conclusions"]))
+            calls.clear()
+            self.ask(DEV[5].question, source="confluence")
+            self.assertNotIn("Signing certificate expired", str(calls))
+            calls.clear()
+            self.ask("Which terms?", project="OTHER")
+            self.assertFalse(calls)
+            self.f.cfg["jira"]["email"] = "changed"
+            self.ask("Which terms?")
+            self.assertFalse(calls)
+
+    def test_qualification_packet_keeps_authority_scope_links_and_passages(self):
+        gate = self.ask(DEV[5].question)
+        packet = qualification.records(self.f, gate)
+        by_key = {entry["source_key"]: entry for entry in packet.values()}
+        self.assertEqual(by_key["48"]["properties"]["Authority"], "Board")
+        self.assertEqual(by_key["APP-72"]["dependencies"], ["APP-73"])
+        self.assertEqual(by_key["APP-73/7"]["event_at"], "2025-05-05")
+        self.assertNotIn("raw", by_key["48"])
+        scoped = self.ask(DEV[5].question, source="confluence")
+        self.assertNotIn("APP-73", str(qualification.records(self.f, scoped)))
+        deep = qualification.records(self.f, self.ask(DEV[4].question))
+        self.assertIn("within 12 minutes", deep[1]["passage"])
+        self.assertTrue(deep[1]["excerpted"])
+
+    def test_purge_between_query_and_batch(self):
+        def revoke(cfg, batch):
+            knowledge.purge(self.f.db)
+            return [[1, 0]]
+
+        with patch.object(vectors, "encode", side_effect=revoke) as call:
+            result = self.ask(DEV[5].question)
+            self.assertEqual(call.call_count, 1)
+            self.assertFalse(result["citations"])
+            self.assertFalse(result["conclusions"])
+
+    def test_embedding_failure_falls_back(self):
+        with patch.object(vectors, "encode", side_effect=requests.Timeout):
+            answer = self.ask(DEV[7].question)
+            self.assertIn("lexical", str(answer["warnings"]))
+            self.assertIn("2 percentage points", str(answer["conclusions"]))
+
+    def test_loopback_only_and_response_validation(self):
+        cfg = {"classification": {"model": "test", "endpoint": "http://127.0.0.1.example/v1/embeddings"}}
+        with patch("requests.Session") as session:
+            with self.assertRaises(ValueError):
+                vectors.encode(cfg, ["test"])
+            session.assert_not_called()
+            cfg["classification"]["endpoint"] = "http://127.0.0.1:13305/v1/embeddings"
+            client = session.return_value.__enter__.return_value
+            reply = client.post.return_value.__enter__.return_value
+            reply.status_code = 200
+            reply.raw.read.return_value = b'{"data":[{"index":0,"embedding":[1,0]}]}'
+            self.assertEqual(vectors.encode(cfg, ["test"]), [[1, 0]])
+            self.assertFalse(client.trust_env)
+            self.assertFalse(client.post.call_args.kwargs["allow_redirects"])
+            with self.assertRaises(ValueError):
+                vectors.encode(cfg, ["one", "two"])
+            reply.status_code = 302
+            with self.assertRaises(ValueError):
+                vectors.encode(cfg, ["test"])
+
+    def test_absent_facts_with_many_related_pages(self):
+        with sample(*VARIED_PILOT, varied=True) as (f, tasks):
+            for task in tasks[-3:]:
+                result = answers.ask(f.db, f.cfg, task.question)
+                self.assertGreater(len(result["citations"]), 1)
+                self.assertEqual(result["outcome"], "insufficient")
+                self.assertTrue(result["gaps"])
+                self.assertFalse(result["conclusions"])
+
+
+class QualificationTests(unittest.TestCase):
+    def test_structural_checks_cannot_prove_entailment(self):
+        claim = dict(text="Approved", kind="fact", support=[dict(id=1, quote="pilot")])
+        reply = dict(intent="Find approval", outcome="answer", claims=[claim], gaps=[])
+        self.assertFalse(qualification.check(reply, {2: "pilot"}))
+        self.assertFalse(qualification.check(reply, {1: "Something else"}))
+        self.assertFalse(qualification.check(dict(reply, outcome="insufficient"), {1: "pilot"}))
+        abstain = dict(reply, outcome="insufficient", claims=[], gaps=["Approval missing"])
+        self.assertTrue(qualification.check(abstain, {}))
+        client = MagicMock()
+        server = client.post.return_value.__enter__.return_value
+        server.status_code = 200
+        server.raw.read.return_value = json.dumps(dict(choices=[
+            dict(finish_reason="stop", message=dict(content=json.dumps(reply)))])).encode()
+        args = SimpleNamespace(port=8080, model="synthetic")
+        baseline = dict(scope={}, citations=[dict(number=1, observation="pilot proposed")])
+        result = qualification.trial(client, args, DEV[0], baseline)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertNotIn(DEV[0].meaning, str(client.post.call_args))
+        self.assertFalse(client.post.call_args.kwargs["allow_redirects"])
+        client.post.side_effect = requests.Timeout()
+        self.assertEqual(qualification.trial(client, args, DEV[0], baseline)["status"], "failed")

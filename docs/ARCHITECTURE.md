@@ -14,6 +14,10 @@
 
 The private local snapshot reuses the discovery index schema in a separate file. Existing stores lack equivalent access verification and stay untouched. Collection bypasses operational caches. A versioned settings fingerprint and a complete scan begun within 24 hours gate retrieval per source. Exact references bind instance, type, record, source representation, metadata and link. The latest representation replaces its predecessor. Jira change events remain distinct historical records. Ordered document blocks, issue fields and register indicators stay separate from the original response and ranked passages. Search ranking makes no authority judgement.
 
+`core.answers.ask` follows [ADR 0003](decisions/0003-hybrid-knowledge.md). With `knowledge.allow_embeddings: true`, it prefers hybrid retrieval using the configured private loopback embedding endpoint. Classifier defaults alone confer no permission. `--hybrid` authorizes one request and `--lexical` bypasses models. Failed or incomplete semantic ranking falls back to lexical retrieval. The existing explicit `--assist` option can suggest alternate terms from the question alone. No model generates conclusions.
+
+Hybrid ranking boosts overlapping lexical candidates and uses semantic leads on a miss. Both paths follow bounded terminology, dependency and decision links and recheck exact references within scope. SQLite retains passage vectors by reference, word offset and a digest of model settings, dimension and input. Replacement and purge cascade to vectors. Similarity establishes neither authority nor sufficiency. Text and JSON report the mode, fallback and evidence gaps.
+
 Only organizational records enter this store or pass the retrieval visibility filter. Never copy private notes into it. Any future audience requires its own authorized selection and retention rules. Any future document converter must retain source identity, revision and structural locators independently of search text.
 
 ## Approved direction

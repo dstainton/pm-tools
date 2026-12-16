@@ -17,6 +17,8 @@ Keep one assignment per reviewable PR. Do not undertake unrelated cleanup, specu
 
 ## Verification and reporting
 
+Acceptance tests establish minimum evidence and do not replace functional requirements. Preserve intended capabilities when simplifying architecture. Evaluate probabilistic behaviour with representative, reproducible robustness trials alongside deterministic regressions. Compare competing approaches on equivalent data, access conditions and budgets.
+
 Use synthetic fixtures and mocked sources. Cover empty, stale, partial, cross-scope, failure and Windows cases where relevant. Run the full relevant test suite and available CI checks. Investigate failures before changing expectations, correct in-scope causes and rerun affected tests. Report actual results, blockers, assumptions, verification limitations and decisions taken without explicit owner guidance. Never claim pending or unavailable checks passed.
 
 Use Canadian English, ISO dates and no em dashes in new prose.

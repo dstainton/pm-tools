@@ -59,6 +59,7 @@ def connect(cfg):
     try:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA secure_delete=ON")
+        db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA temp_store=MEMORY")
         fts._init(db)
         db.executescript("""
@@ -68,6 +69,10 @@ def connect(cfg):
                 doc_id TEXT PRIMARY KEY, source TEXT, generation TEXT, reference TEXT UNIQUE,
                 retrieved TEXT, raw TEXT, metadata TEXT, scopes TEXT, visibility TEXT);
             CREATE INDEX IF NOT EXISTS retained ON evidence(source,generation);
+            CREATE TABLE IF NOT EXISTS evidence_vectors(
+                reference TEXT REFERENCES evidence(reference) ON DELETE CASCADE,
+                word_start INTEGER, fingerprint TEXT NOT NULL, vector BLOB NOT NULL,
+                PRIMARY KEY(reference,word_start)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS memberships(
                 doc_id TEXT, project TEXT, product TEXT, stream TEXT,
                 PRIMARY KEY(doc_id,project,product,stream));
@@ -259,7 +264,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
 
 
 def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
-             product=None, workstream=None, limit=5, offset=0):
+             product=None, workstream=None, limit=5, offset=0, page_id=None, inventory=False):
     """Bounded literal search or exact revision lookup, with the same access checks."""
     if source and source not in SOURCES:
         raise ValueError("Choose jira or confluence")
@@ -268,7 +273,21 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     sources = [source] if source else list(SOURCES)
     where = ["e.visibility='organizational'"]
     params = []
-    if reference is not None:
+    if inventory:
+        if query is not None or reference is not None or page_id is not None:
+            raise ValueError("Use inventory alone")
+        fields = "d.body AS passage"
+        join = "JOIN discovery_fts_documents d USING(doc_id)"
+        order = "e.doc_id"
+    elif page_id is not None:
+        if source != "confluence" or reference is not None or query is not None:
+            raise ValueError("Specify one Confluence page")
+        where.append("d.kind='page' AND d.source_key=?")
+        params.append(str(page_id))
+        fields = "d.body AS passage"
+        join = "JOIN discovery_fts_documents d USING(doc_id)"
+        order = "e.doc_id"
+    elif reference is not None:
         if not re.fullmatch("[0-9a-f]{64}", reference):
             raise ValueError("Copy the complete reference from knowledge search")
         where.append("e.reference=?")

@@ -61,11 +61,14 @@ model:
   # shows the token to the model as text.
   no_think_suffix: true
 
-# Local semantic category classifier, separate from the generative chat model.
-# EmbeddingGemma runs via Lemonade FLM on the AMD NPU. Scores are uncalibrated.
-# Experimental discovery only: no pm command reads this block. It is read by
-# `python -m core.discovery_embedding_classifier`. The endpoint must be a
-# local loopback address.
+# Set true only after approving the local embedding server below to receive
+# questions and scoped evidence. Use pm knowledge ask --lexical to bypass it.
+knowledge:
+  allow_embeddings: false
+
+# Shared embedding settings. Knowledge uses endpoint and model only.
+# Choose a private, batch-capable loopback server. Use a distinct model ID
+# for new weights. The remaining fields belong to experimental discovery.
 classification:
   endpoint: "http://127.0.0.1:13305/v1/embeddings"
   model: "embed-gemma-300m-FLM"

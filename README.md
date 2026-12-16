@@ -29,8 +29,8 @@ It runs on your computer and supports local model assistance. Use only approved 
 | During the day | `pm note "..."` | Jots down an idea in a second. File it as a Jira ticket later with `pm inbox`. |
 | Daily Scrum | `pm daily` | What moved since yesterday, and who is working on what now. |
 | Before Sprint Planning | `pm ready` | A pass or fail for each ticket against your team's "ready" rules. |
-| Assessing an inherited backlog | `pm knowledge` | [Collect, check, search, inspect or remove local evidence](#search-approved-evidence). |
-| `pm assess` | A complete-project open-issue inventory, short review summary, and detailed Markdown report. |
+| Checking a product decision | `pm knowledge` | [Collect, check, ask about, search, inspect or remove local evidence](#search-approved-evidence). |
+| Assessing an inherited backlog | `pm assess` | A complete-project open-issue inventory, short review summary, and detailed Markdown report. |
 | Tidying the backlog | `pm lint` | Tickets with missing details, such as no estimate, no parent, or dates that do not make sense. |
 | Fixing the gaps | `pm refine` | Draft titles, acceptance criteria, and estimates you can edit and then send to Jira. |
 | Before a meeting | `pm brief --for "Monthly review"` | What changed since you last met that group, and what you need from them. |
@@ -335,12 +335,36 @@ Only collect content you are authorized to retain locally. Check your configured
 ```text
 pm knowledge sync
 pm knowledge status
+pm knowledge ask "What changed for APP-17, and when?"
+pm knowledge ask "Which risks threaten the rollout?" --product Atlas --json
+pm knowledge ask "Which policy applies to Quartz?" --as-of 2025-04-01
 pm knowledge search "capacity decision"
 pm knowledge search "capacity" --project APP --limit 5 --offset 5
 pm knowledge show REFERENCE
 ```
 
-Replace `REFERENCE` with the reference printed below a match. Search matches all words anywhere in one record, shows five matches by default and accepts a limit of 1 to 50. Search and show also accept `--source jira`, `--source confluence`, `--product` and `--workstream`. Filters must match the same configured scope. A project hit can lack product membership. Use `--json` for structured results with progress on standard error. **Show with JSON includes the original retained content.** Protect redirected output as carefully as the source.
+Ask quotes the selected records and flags gaps, proposals and possible conflicts. Match each numbered observation to its source below. Check the original before acting. Use a specific name or Jira key. Add `--context "Quartz"` to clarify a missing subject or flag a correction for this question only. Context cannot override an approved decision. Your shell may keep command history.
+
+Ask uses the local snapshot without an automatic refresh. It follows explicit renames, abbreviations, Jira blockers and replacement decisions. It can compare a measured value with a matching target. Paraphrases, competing rules and indirect connections can still be missed. It shows up to five records by default. Narrow a broad question or use `--limit 10` for more. `--as-of` compares decision effective dates using retained evidence. It cannot reconstruct a past snapshot.
+
+**Choosing how to search**
+
+- **Lexical** uses words and explicit links. Use `pm knowledge ask "What changed for APP-17?" --lexical` to prevent all model calls.
+- **Hybrid** adds matches based on meaning. It sends the question and scoped titles and passages to a local embedding server. Check its access, logging and retention settings first. Use `--hybrid` to authorize one question.
+- To prefer hybrid automatically, choose an approved, batch-capable `classification.endpoint` on 127.0.0.1 or ::1 and set `classification.model` to its model ID in your config. Then set the following permission. Existing installations stay lexical until authorized.
+
+```yaml
+knowledge:
+  allow_embeddings: true
+```
+
+Ask reports the retrieval mode and warns when it falls back to lexical search. JSON includes `retrieval` and `fallback`. The first hybrid query can take time. The unencrypted snapshot retains passage vectors until evidence changes or is removed. Use a distinct model ID when changing weights. pm-tools does not store questions or their vectors.
+
+Separately, `--assist` can send the question alone to an approved local chat model for alternate terms after a miss. It cannot be combined with `--lexical`. Answers use source extracts and deterministic comparisons. [Generated synthesis is deferred](docs/decisions/0003-hybrid-knowledge.md).
+
+Selected extracts show source wording. Related evidence and semantic leads can help narrow a question even when they cannot establish the requested fact. Check the source before relying on an interpretation.
+
+Replace `REFERENCE` with the reference printed below a match. Search matches all words anywhere in one record, shows five matches by default and accepts a limit of 1 to 50. Ask, search and show also accept `--source jira`, `--source confluence`, `--product` and `--workstream`. Filters must match the same configured scope. A project hit can lack product membership. Use `--json` for structured results with progress on standard error. **Show with JSON includes the original retained content.** Protect redirected output as carefully as the source.
 
 Sync reads up to 20 inventory pages per source per run, plus comments and selected history. Change the budget with `--pages` or choose one source with `--source`. Run the same command again to continue after a cap, cancellation or temporary failure. Check settings and permissions after access errors. Use `--restart` for an expired continuation. An incomplete sync exits unsuccessfully. After completion, sync again to refresh.
 
@@ -428,7 +452,7 @@ pm schedule add warm --at 07:00
 
 | Command | What it does |
 |---|---|
-| `pm knowledge` | [Collect, check, search, inspect or remove local evidence](#search-approved-evidence). |
+| `pm knowledge` | [Collect, check, ask about, search, inspect or remove local evidence](#search-approved-evidence). |
 | `pm assess` | Scans all open issues in the Jira project, even outside workstreams. Prints a brief summary and writes a Markdown report to the output folder. By default it reads the projects your workstreams use, then `jira.project`; `--project APS,OPS` chooses them. Completed and excluded issues are counted separately, and an incomplete inventory is reported explicitly. |
 | `pm lint` | Checks every ticket against simple rules: estimate, parent, dates, acceptance criteria, stalled work. |
 | `pm ready` | Pass or fail per ticket against your team's ready rules. `--plan` groups that by Epic for planning. `--deep` also lists the AI model's suggestions on titles and criteria; they never change the pass or fail. |

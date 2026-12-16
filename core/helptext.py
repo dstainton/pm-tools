@@ -95,11 +95,12 @@ CATALOGUE = {
         "common": ("project", "out", "refresh"),
     },
     "knowledge": {
-        "summary": "Sync approved evidence, check coverage and search locally.",
-        "examples": ("pm knowledge sync", "pm knowledge status", 'pm knowledge search "capacity"',
+        "summary": "Ask questions, search approved evidence and check local coverage.",
+        "examples": ("pm knowledge sync", "pm knowledge status", 'pm knowledge ask "What changed for APP-17?"',
+                     'pm knowledge search "capacity"',
                      "pm knowledge show REFERENCE", "pm knowledge purge --yes"),
         "related": ("setup", "doctor", "assess"),
-        "common": ("source", "project", "product", "workstream", "limit", "json"),
+        "common": ("source", "project", "product", "workstream", "limit", "as_of", "context", "assist", "hybrid", "lexical", "json"),
     },
     "discover": {
         "summary": "Review configured products and workstreams, without Jira requests.",

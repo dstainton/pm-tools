@@ -5,7 +5,7 @@ import sys
 import unicodedata
 from contextlib import redirect_stdout
 
-from core import knowledge, knowledge_sources, progress
+from core import answers, knowledge, knowledge_sources, progress
 
 
 def _safe(value):
@@ -24,13 +24,20 @@ def _scope(rows, value):
 
 def _run(db, cfg, args):
     action = args.action
-    if action not in ("search", "show") and args.value is not None:
+    retrieval = getattr(args, "retrieval", "auto")
+    if action != "ask" and retrieval != "auto":
+        raise ValueError("Use --lexical and --hybrid only with ask.")
+    if action != "ask" and getattr(args, "assist", False):
+        raise ValueError("Use --assist only with ask.")
+    if action != "ask" and (args.as_of is not None or args.context is not None):
+        raise ValueError("Use --as-of and --context only with ask.")
+    if action not in ("search", "show", "ask") and args.value is not None:
         raise ValueError("Unexpected argument. Use --source jira or --source confluence.")
     if action != "search" and args.offset:
         raise ValueError("Use --offset only for search.")
     if action in ("sync", "purge", "status") and any(v is not None for v in (
             args.project, args.product, args.workstream)):
-        raise ValueError("Use --source here. Project, product and workstream filters apply to search and show.")
+        raise ValueError("Use --source here. Project, product and workstream filters apply to ask, search and show.")
     if action == "purge":
         if not args.yes:
             raise ValueError("This deletes local knowledge and checkpoints. Add --yes to confirm.")
@@ -50,14 +57,19 @@ def _run(db, cfg, args):
             coverage[source] = knowledge.sync(db, cfg, source, args.pages, args.restart, progress.note)
         return {"coverage": coverage}
     if not args.value:
-        raise ValueError("Enter search words or a reference from pm knowledge search")
+        raise ValueError("Enter a question, search words or a reference from pm knowledge search")
     if args.project and args.project.upper() not in {p.upper() for p in knowledge_sources.projects(cfg)}:
         raise ValueError("Choose a configured Jira project")
+    scope = dict(source=args.source, project=args.project, product=_scope(cfg.get("products"), args.product),
+                 workstream=_scope(cfg.get("workstreams"), args.workstream))
+    if action == "ask":
+        return answers.ask(db, cfg, args.value, **scope, as_of=args.as_of, context=args.context,
+                           assist=getattr(args, "assist", False),
+                           retrieval=retrieval,
+                           limit=args.limit, note=progress.note)
     lookup = action == "show"
     data = knowledge.retrieve(db, cfg, None if lookup else args.value,
-                              reference=args.value if lookup else None, source=args.source,
-                              project=args.project, product=_scope(cfg.get("products"), args.product),
-                              workstream=_scope(cfg.get("workstreams"), args.workstream),
+                              reference=args.value if lookup else None, **scope,
                               limit=args.limit, offset=args.offset)
     data["coverage"] = {s: v for s, v in data["coverage"].items()
                         if s in selected or v["status"] != "not collected"}
@@ -67,7 +79,36 @@ def _run(db, cfg, args):
     return data
 
 
+def _print_answer(data):
+    heading = "Selected source extracts" if data.get("basis") == "extracts" else "Answer from the selected records"
+    print({"answer": heading, "partial": "Partial answer",
+           "insufficient": "Insufficient evidence for a conclusion"}[data["outcome"]])
+    print("Retrieval: " + data["retrieval"])
+    for line in data.get("warnings", []) + data["conclusions"] + data["gaps"]:
+        print(_safe(line))
+    for item in data["citations"]:
+        print(_safe(item["observation"]))
+    scope = ", ".join(f"{k}={v}" for k, v in data["scope"].items() if v)
+    print(_safe(f"Scope: {scope or 'configured sources'}. Decision date: {data['as_of']}"))
+    for source, state in data["coverage"].items():
+        print(_safe(f"{source}: {state['status']} | scan began {state.get('started', 'unknown')}"))
+        for limitation in state.get("limitations", []):
+            print(_safe(limitation))
+    for item in data["citations"]:
+        print(_safe(f"[{item['number']}] {item['source']} {item['kind']} {item['source_key']} | "
+                    f"{item['location']} | revision {item['revision'] or 'unknown'}"))
+        if item["updated_at"]:
+            print(_safe("Modified " + item["updated_at"]))
+        if item["reused_content"]:
+            print(_safe("Reused " + item["reused_content"]))
+        print(_safe(item["url"]))
+        print("Reference " + item["reference"])
+    print(data["next_action"])
+
+
 def _print(data):
+    if "outcome" in data:
+        return _print_answer(data)
     if "removed" in data:
         print(f"Removed {data['removed']} local records. Source systems unchanged.")
         return
@@ -123,7 +164,8 @@ def run(cfg, args):
             if args.action == "sync" and any(s["status"] != "complete" for s in data["coverage"].values()):
                 code = 1
         except KeyboardInterrupt:
-            data, code = {"error": "Cancelled. Run pm knowledge sync to resume."}, 130
+            message = "Cancelled. Run pm knowledge sync to resume." if args.action == "sync" else "Cancelled."
+            data, code = {"error": message}, 130
         except ValueError as exc:
             data, code = {"error": _safe(exc)}, 2
         except (sqlite3.Error, OSError, KeyError, TypeError):
