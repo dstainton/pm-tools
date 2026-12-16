@@ -1,6 +1,8 @@
 # M5 integration review
 
-M5A was accepted in [#124](https://github.com/dstainton/pm-tools/pull/124). M5B covers M5.3 and the reporting part of M5.4. M5 remains open for independent review and owner acceptance. M1.3 human adoption remains pending.
+M5A was accepted in [#124](https://github.com/dstainton/pm-tools/pull/124). M5B covers M5.3 and the reporting part of M5.4. The product owner accepted M5B in [#125](https://github.com/dstainton/pm-tools/pull/125) and closed M5 on 2026-12-16. [ADR 0003](decisions/0003-hybrid-knowledge.md) remains authoritative.
+
+At reviewed head [`868c02c`](https://github.com/dstainton/pm-tools/commit/868c02c1c8f095f93d8181f8f8e5be9c8990316b), 91 focused regressions, 957 full-suite tests, all six hosted CI jobs and whitespace checks passed. M1.3 human adoption validation remains pending.
 
 ## Director task
 
@@ -16,9 +18,9 @@ Both runs used two commands. The lookup comparison describes what was missing fr
 
 ## Independent review corrections
 
-Independent re-review at `7b9a376` accepted F01, F03 and F04. The remaining F02.1 correction awaits verification.
+Independent re-review at `7b9a376` accepted F01, F03 and F04. Final review confirmed F02, including F02.1, at `868c02c`. No findings remain open.
 
-| Finding | Correction and remaining review |
+| Finding | Verified correction |
 |---|---|
 | F01 | Check Confluence read restrictions separately for each page and ancestor. Withhold the whole comparison on any restriction or missing information. Resolve Jira project inheritance through the existing workstream helper. The approved label and human authorization remain necessary. |
 | F02 | Apply audience exclusions to Jira issues and links, supporting Epic and delivery reads, SharePoint titles and alternate document paths before summaries. Keep register entries out of general page results. With configured leadership exclusions, unlabelled SharePoint responses and links outside the visible results may reduce coverage. |
@@ -26,7 +28,7 @@ Independent re-review at `7b9a376` accepted F01, F03 and F04. The remaining F02.
 | F03 | Use Jira continuation and completeness checks before filtering. Reject missing final confirmation, repeated tokens and premature termination. Cache complete report searches separately so an older partial result cannot advance a checkpoint. The first run can need fresh reads. |
 | F04 | Keep older outstanding risks with explicit leadership requests even below the highlight threshold. Ordinary risks keep the priority and period rules. |
 
-The non-PM JSON interface change remains a decision for explicit owner acceptance. Reintroducing raw records would reopen the disclosure path. No legacy export mode was added.
+The product owner explicitly accepted the changed non-PM JSON interface, the limits of source-supplied authorization indicators in ordinary reporting, the absence of migration for existing cache files, the conservative requirements for reviewed knowledge sharing and the remaining limitations below. Reintroducing raw records would reopen the disclosure path. No legacy export mode was added.
 
 ## Stewardship and limits
 
@@ -35,4 +37,4 @@ The non-PM JSON interface change remains a decision for explicit owner acceptanc
 - I chose a five-reference, all-or-nothing comparison, one explicit source label plus authorization confirmation, short opening extracts and five additional items per category and stream. These choices reduce accidental disclosure and reading burden. Organizations without an approved label convention should keep the evidence private. The tool cannot establish recipient permissions or detect every name in prose. Cache, shell history, private state and previous exports need local protection.
 - I retained model drafting, source adapters, M4 checks, grouping, profiles and publishing approval. Generated text still needs fact checking. The non-PM [JSON change](AUTOMATION.md) requires script review. No settings or stored data migration, new collector, retrieval system, background scan, model qualification or additional write authority was needed.
 
-**Recommendation.** No separate M5C assignment is justified by these tasks. The practical gaps are source coverage, permission review and comprehension in use. Review the verification record in the accompanying pull request and resolve independent findings before requesting owner acceptance. For M1.3 observe colleagues installing, refining scope, preparing a private brief and checking a director file from the published instructions. Record assistance, missed uncertainties and barriers with narrow terminals, a screen reader and the actual document converter. Synthetic checks establish neither live organizational readiness nor formal accessibility compliance.
+**Next steps.** Task-specific knowledge stewardship meets the demonstrated M5 requirements. No separate M5C assignment is authorized. Use operational evidence, including installation and update validation and human adoption observations, to guide improvements. For M1.3 observe colleagues installing, refining scope, preparing a private brief and checking a director file from the published instructions. Record assistance, missed uncertainties and barriers with narrow terminals, a screen reader and the actual document converter. Synthetic checks establish neither live organizational readiness nor formal accessibility compliance.
