@@ -26,7 +26,7 @@ def roots(cfg):
 
 def validate(cfg, root):
     folder = Path(root["path"])
-    if (not folder.is_absolute() or ".." in folder.parts or folder.parent == folder
+    if ("${ENV:" in json.dumps(root) or not folder.is_absolute() or ".." in folder.parts or folder.parent == folder
             or folder == Path.home() or not re.fullmatch(r"[\w .-]{1,64}", root["name"])
             or not root["formats"] or not set(root["formats"]).issubset(FORMATS)
             or not 1 <= root["max_files"] <= 10000 or not 1 <= root["max_mb"] <= 32):
@@ -64,6 +64,16 @@ def _stamp(info):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
+def _matches(fd, path, stamp):
+    # Windows handle and directory queries can report different change times.
+    # Check identity on the open handle and compare the full path stamp as well.
+    handle = os.fstat(fd)
+    current = _check(path)
+    return (os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
+            and handle.st_size == stamp[2] and handle.st_nlink <= 1
+            and _stamp(current) == stamp)
+
+
 def _read(path, stamp, limit):
     info = _check(path)
     if not stat.S_ISREG(info.st_mode) or _stamp(info) != stamp or info.st_size > limit:
@@ -83,10 +93,10 @@ def _read(path, stamp, limit):
     else:
         fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as handle:
-        if _stamp(os.fstat(fd)) != stamp or _stamp(_check(path)) != stamp:
+        if not _matches(fd, path, stamp):
             raise FileProblem("File changed during read. Restart this scan.")
         data = handle.read(limit + 1)
-        if len(data) != info.st_size or _stamp(os.fstat(fd)) != stamp or _stamp(_check(path)) != stamp:
+        if len(data) != info.st_size or not _matches(fd, path, stamp):
             raise FileProblem("File changed during read. Restart this scan.")
         return data
 

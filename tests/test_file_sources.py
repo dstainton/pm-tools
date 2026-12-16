@@ -34,7 +34,10 @@ class Library(unittest.TestCase):
         self.addCleanup(context.__exit__, None, None, None)
 
     def sync(self, **kw):
-        return knowledge.sync(self.db, self.cfg, "files:Plans", **kw)
+        result = knowledge.sync(self.db, self.cfg, "files:Plans", **kw)
+        if self.folder.is_dir() and result["status"] == "unavailable":
+            self.fail(result)
+        return result
 
     def find(self, query=None, **kw):
         return knowledge.retrieve(self.db, self.cfg, query, **kw)["results"]
@@ -61,7 +64,8 @@ class Library(unittest.TestCase):
         self.addCleanup(fixture.doCleanups)
         fixture.cfg.update(file_roots=self.cfg["file_roots"])
         for source in ("jira", "confluence", "files:Plans"):
-            self.assertEqual(fixture.sync(source)["status"], "complete")
+            result = fixture.sync(source)
+            self.assertEqual(result["status"], "complete", result)
         for mode in ("lexical", "hybrid"):
             with patch("core.knowledge_vectors.encode", side_effect=lambda cfg, rows: [[1., 0.]] * len(rows)):
                 result = answers.ask(fixture.db, fixture.cfg, "Orchid", limit=15, retrieval=mode)
