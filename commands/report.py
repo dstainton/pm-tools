@@ -338,7 +338,8 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     sharepoint = cfg.get("sharepoint") or {}
     if sharepoint.get("enabled") and ws.get("sharepoint_query"):
         phase("reading SharePoint")
-    got, idx = _read(cfg, "SharePoint", ([], idx), sources.fetch_sharepoint, sharepoint,
+    got, idx = _read(cfg, "SharePoint", ([], idx), sources.fetch_sharepoint,
+                     dict(sharepoint, _report_limits=cfg.get("_report_limits")),
                                         ws.get("sharepoint_query"), prefix, idx)
     items += _report_pages(cfg, got)
     first_run = prefix not in previous
@@ -1067,7 +1068,9 @@ def run(cfg, args):
     report = _append_delivery(cfg, report, profile)
     limited = cfg["_report_limits"] or cfg.get("_dropped_content_types")
     if limited:
-        report += "\nSource coverage incomplete. Check Jira and Confluence for missing changes.\n"
+        report += "\nSource coverage incomplete. Check Jira, Confluence and configured document sources.\n"
+        if privacy != "partner":
+            report += "Check access and limits for " + ", ".join(sorted(str(s) for s in limited)) + ".\n"
     if privacy != "partner":
         known = _known_issues(prepared)
         if privacy == "leadership":

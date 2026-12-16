@@ -203,7 +203,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
                         or key.upper() in membership_keys):
                     raise IncompleteMembership("Invalid or repeated Jira membership records. Retry sync.")
                 membership_keys.add(key.upper())
-        if membership_keys is not None or report_limits is not None:
+        if cfg.get("_require_complete_keys") or report_limits is not None:
             last = data.get("isLast")
             if ((next_token is not None and (not isinstance(next_token, str) or not next_token.strip()))
                     or (next_token and last is not False and "isLast" in data)
@@ -373,6 +373,10 @@ def fetch_comments(cfg, key, cutoff=None, limit=None):
         resp.raise_for_status()
         data = resp.json() or {}
         comments = data.get("comments") or []
+        if cfg.get("_report_limits") is not None and (
+                not isinstance(data.get("comments"), list) or data.get("startAt", start) != start
+                or (not comments and data.get("total", start) != start)):
+            raise ValueError("Incomplete Jira comments")
         stop = False
         for comment in comments:
             created = parse_timestamp(comment.get("created"))
@@ -389,8 +393,11 @@ def fetch_comments(cfg, key, cutoff=None, limit=None):
         start += len(comments)
         if total is not None and start >= int(total):
             break
-        if len(comments) < page_size:
+        if total is None and len(comments) < page_size:
             break
+    else:
+        if cfg.get("_report_limits") is not None:
+            raise ValueError("Jira comment page limit reached")
     if windowed:
         kept.reverse()
     if cache is not None and cache_id is not None:
@@ -484,7 +491,7 @@ _AGILE_PAGE = 50
 _AGILE_PAGE_CAP = 40
 
 
-def _paged_values(url, params, auth, headers):
+def _paged_values(url, params, auth, headers, limited=None):
     """Every `values` row from a paged Agile GET.
 
     Stop on the last page, a short page, or a page that repeats ids already
@@ -504,11 +511,17 @@ def _paged_values(url, params, auth, headers):
                         timeout=30)
             resp.raise_for_status()
         except requests.RequestException:
+            if limited is not None:
+                limited.add("Jira sprints")
             if collected:
                 break
             raise
         body = resp.json() or {}
         values = body.get("values") or []
+        if limited is not None and (not isinstance(body.get("values"), list)
+                                   or body.get("startAt", start) != start):
+            limited.add("Jira sprints")
+            break
         fresh = []
         for item in values:
             key = item.get("id")
@@ -519,6 +532,20 @@ def _paged_values(url, params, auth, headers):
             seen.add(key)
             fresh.append(item)
         collected.extend(fresh)
+        if limited is not None:
+            last = body.get("isLast")
+            total = body.get("total")
+            at_end = total is not None and start + len(values) == total
+            if (len(fresh) != len(values) or (last is True and total is not None and not at_end)
+                    or (not values and last is not True and not at_end)
+                    or (last is False and (not values or at_end))
+                    or (last is None and total is None and len(values) < _AGILE_PAGE)):
+                limited.add("Jira sprints")
+                break
+            if last is True or at_end:
+                break
+            start += len(values)
+            continue
         if not values or not fresh or body.get("isLast") is True:
             break
         total = body.get("total")
@@ -527,6 +554,9 @@ def _paged_values(url, params, auth, headers):
             break
         if len(values) < _AGILE_PAGE:
             break
+    else:
+        if limited is not None:
+            limited.add("Jira sprints")
     return collected
 
 
@@ -561,7 +591,7 @@ def fetch_sprints(cfg, project, states=("active",)):
     try:
         boards = _paged_values(
             f"{base}/rest/agile/1.0/board",
-            {"projectKeyOrId": project}, auth, headers)
+            {"projectKeyOrId": project}, auth, headers, cfg.get("_report_limits"))
     except requests.RequestException:
         return []
 
@@ -573,7 +603,7 @@ def fetch_sprints(cfg, project, states=("active",)):
         try:
             raw = _paged_values(
                 f"{base}/rest/agile/1.0/board/{board_id}/sprint",
-                {"state": state}, auth, headers)
+                {"state": state}, auth, headers, cfg.get("_report_limits"))
         except requests.RequestException:
             continue
         for sprint in raw:
@@ -985,6 +1015,21 @@ def fetch_issue_changelog(cfg, key):
     return resp.json().get("values") or []
 
 
+def _history(cfg, issue):
+    change = issue.get("changelog") or {}
+    rows = change.get("histories")
+    if cfg.get("_report_limits") is None:
+        return rows if rows is not None else fetch_issue_changelog(cfg, issue["key"])
+    if rows is not None and not change.get("startAt") and change.get("total", len(rows)) == len(rows):
+        return rows
+    from core.knowledge_sources import _jira_children
+    try:
+        return list(_jira_children(cfg, issue["key"], "event"))
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        cfg["_report_limits"].add("Jira history")
+        return rows or []
+
+
 def fetch_jira_changelog(cfg, jql, since_days, max_results=None):
     """Fetch issues and pull their recent STATUS transitions from the changelog.
 
@@ -1019,10 +1064,7 @@ def fetch_jira_changelog(cfg, jql, since_days, max_results=None):
     out = []
     for iss in issues:
         f = iss.get("fields", {})
-        histories = (iss.get("changelog") or {}).get("histories")
-        if histories is None:
-            # Some sites do not expand the changelog on search; ask per issue.
-            histories = fetch_issue_changelog(cfg, iss["key"])
+        histories = _history(cfg, iss)
         transitions = []
         for hist in histories or []:
             when = _parse(hist.get("created"))
@@ -1096,9 +1138,7 @@ def fetch_jira_history(cfg, jql, max_results=None):
         f = iss.get("fields", {})
         if opts and (audience.restriction_flag(iss) or audience.excluded(f, opts)):
             continue
-        histories = (iss.get("changelog") or {}).get("histories")
-        if histories is None:
-            histories = fetch_issue_changelog(cfg, iss["key"])
+        histories = _history(cfg, iss)
         transitions = []
         for hist in histories or []:
             when = parse_jira_datetime(hist.get("created"))
@@ -1538,7 +1578,13 @@ def fetch_sharepoint(cfg, query, tag_prefix, start_index):
         sharepoint_search_url(site_id, query),
         headers=headers, timeout=60)
     search_resp.raise_for_status()
-    files = search_resp.json().get("value", [])[: cfg["max_results"]]
+    payload = search_resp.json()
+    if not isinstance(payload.get("value"), list):
+        raise ValueError("Missing SharePoint search results")
+    if cfg.get("_report_limits") is not None and (
+            payload.get("@odata.nextLink") or len(payload["value"]) > cfg["max_results"]):
+        cfg["_report_limits"].add("SharePoint")
+    files = payload["value"][: cfg["max_results"]]
 
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=cfg["lookback_days"])
     items, idx = [], start_index

@@ -48,6 +48,11 @@ def issue_page(jira, jql, fields, token, page_size):
     payload = response.json()
     issues = payload.get("issues")
     following = payload.get("nextPageToken") or None
+    if jira.get("_require_complete_keys"):
+        if ((not following and payload.get("isLast") is not True)
+                or (following and (not isinstance(following, str) or not following.strip()
+                                   or payload.get("isLast", False) is not False))):
+            raise ValueError("Unconfirmed Jira inventory page")
     if not isinstance(issues, list) or (payload.get("isLast") is False and not following):
         raise ValueError("Incomplete Jira search response")
     if following and (not issues or following == token):

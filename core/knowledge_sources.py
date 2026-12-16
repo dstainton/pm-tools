@@ -37,7 +37,7 @@ def _jira_children(jira, key, kind):
         if not isinstance(rows, list) or data.get("startAt", start) != start:
             raise ValueError("Invalid child response")
         ids = {_id(row) for row in rows}
-        if rows and not ids - seen:
+        if len(ids) != len(rows) or ids.intersection(seen):
             raise ValueError("Repeated child page")
         seen.update(ids)
         yield from rows
@@ -59,7 +59,7 @@ def _wiki_comments(cfg, parent):
     while True:
         rows, more = sources.list_confluence_comments(cfg, parent, start=start, limit=PAGE)
         ids = {_id(row) for row in rows}
-        if rows and not ids - seen:
+        if len(ids) != len(rows) or ids.intersection(seen):
             raise ValueError("Repeated child page")
         seen.update(ids)
         yield from rows

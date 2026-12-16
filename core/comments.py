@@ -159,6 +159,8 @@ def load_for_issues(jira_cfg, issues, cutoff, opts, author=True):
             raw = sources.fetch_comments(
                 jira_cfg, key, cutoff=cutoff, limit=per_issue)
         except Exception:                              # noqa: BLE001
+            if jira_cfg.get("_report_limits") is not None:
+                jira_cfg["_report_limits"].add("Jira comments")
             continue
         lines = []
         for comment in raw:
