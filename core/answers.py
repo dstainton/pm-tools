@@ -129,14 +129,14 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
             for other in read(meta["issue_key"]):
                 if other["metadata"].get("parent") == meta["issue_key"]:
                     include(other)
-        if row["kind"] not in ("page", "issue", "blogpost"):
+        if row["kind"] not in ("page", "issue", "blogpost", "file"):
             continue
         detail = read(reference=row["reference"])
         if not detail:
             return [], True, {}
         text = detail[0]["passage"][:32000]
         capped |= len(detail[0]["passage"]) > len(text)
-        if scope.get("source") != "confluence":
+        if scope.get("source") in (None, "jira"):
             for key in reasoning.dependencies(row, text):
                 for other in read(key, source="jira"):
                     if other["metadata"].get("issue_key") == key:
@@ -196,14 +196,19 @@ def _citation(row, terms, number, window=None):
                 location, quote = "summary and description", quote + " / " + description
         else:
             location, quote = kind, row["passage"]
-    if len(quote) > 360 and kind == "file":
+    truncated = len(quote) > 360
+    if truncated and terms and kind in ("file", "page", "issue"):
         # Keep a buried match in view without changing the source locator.
-        pos = max((quote.casefold().find(t) for t in terms), default=0)
-        if pos > 300:
-            quote = "..." + quote[pos-100:]
+        # Prefer the densest matching window. Preserve truncation and avoid
+        # inferring a decision or measurement from a clipped qualification.
+        offsets = [max(0, m.start()-100) for m in _WORD.finditer(quote)
+                   if m[0].casefold() in terms][:200]
+        pos = max([0] + offsets, key=lambda i: sum(t in quote[i:i+350].casefold() for t in terms))
+        if pos:
+            quote = "..." + quote[pos:]
             location += " (excerpt)"
     item = {k: row[k] for k in ("reference", "source", "source_key", "kind", "url", "retrieved", "title")}
-    item.update(number=number, quote=quote[:360], truncated=len(quote) > 360, location=location,
+    item.update(number=number, quote=quote[:360], truncated=truncated, location=location,
                 properties=props, status=props.get("Status") or meta.get("status"),
                 **{k: meta.get(k) for k in ("revision", "created_at", "updated_at", "event_at",
                                             "body_empty", "reused_content")})
@@ -487,7 +492,11 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         if missing or uncertain:
             result["outcome"] = "insufficient"
             gaps.append("Related evidence only. The passages do not verify all requested details.")
-            result["next_action"] = "Check the cited records or ask with a more specific term."
+            if missing:
+                gaps.append("Details to verify or clarify | " + ", ".join(missing))
+            result["next_action"] = "Inspect pm knowledge show REFERENCE or ask with a more specific term."
+    if capped and limit < 50:
+        result["next_action"] = f"Inspect more with --limit {min(50, limit+5)} or use pm knowledge show REFERENCE."
     if result["outcome"] == "answer":
         result["basis"] = "comparison" if result["conclusions"] else "extracts"
         result["next_action"] = "Verify the cited record with pm knowledge show REFERENCE."

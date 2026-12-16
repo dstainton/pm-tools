@@ -75,15 +75,22 @@ def snapshot(cfg, args):
                 skipped = [s for s, v in coverage.items() if s.startswith("files:") and v.get("limitations")]
                 return ("Knowledge ready | verified since " + verified[:16] + " UTC"
                         + (" | skips in " + ", ".join(skipped) + ". See pm knowledge status." if skipped else ""))
-            scope = {}
-            if getattr(args, "workstream", None):
-                scope["workstream"] = knowledge_cli._scope(cfg["workstreams"], args.workstream)
-            if getattr(args, "product", None):
-                scope["product"] = knowledge_cli._scope(cfg["products"], args.product)
-            return answers.ask(db, cfg, topic, retrieval=getattr(args, "retrieval", None) or "auto",
-                               note=progress.note, **scope)
+            products_in = [knowledge_cli._scope(cfg["products"], v.strip())
+                           for v in (getattr(args, "product", None) or "").split(",") if v.strip()]
+            streams = [knowledge_cli._scope(cfg["workstreams"], v.strip())
+                       for v in (getattr(args, "workstream", None) or "").split(",") if v.strip()]
+            scopes = [dict(product=p) for p in products_in] or [{}]
+            if streams:
+                scopes = [dict(workstream=w["abbrev"], product=w.get("product") if products_in else None)
+                          for w in cfg["workstreams"] if w["abbrev"] in streams
+                          and (not products_in or w.get("product") in products_in)]
+            if not scopes:
+                raise ValueError
+            results = [answers.ask(db, cfg, topic, retrieval=getattr(args, "retrieval", None) or "auto",
+                                   note=progress.note, **scope) for scope in scopes]
+            return results[0] if len(results) == 1 else results
     except ValueError:
-        return "Knowledge unavailable. Check the topic, choose a single scope and run pm knowledge status."
+        return "Knowledge unavailable. Check the topic, check the selected scopes and run pm knowledge status."
     except (sqlite3.Error, OSError, KeyError, TypeError):
         return "Knowledge unavailable. Check local access and run pm knowledge status."
     finally:

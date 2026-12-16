@@ -9,6 +9,7 @@ list and an action list; `--apply` creates the action tickets after a preview.
 import contextlib
 import datetime as dt
 import json
+import hashlib
 import os
 import re
 import sys
@@ -31,6 +32,27 @@ def _slug(name):
 
 def _state_path(cfg, audience):
     return os.path.join(paths.briefs_dir(cfg), f"{_slug(audience)}.json")
+
+
+def _meeting_path(cfg, name):
+    """Retain compatible legacy memory and keep alternate selections separate."""
+    primary = _state_path(cfg, name)
+    previous = state.load_checkpoint(primary)
+    streams = cfg.get("_workstreams") or []
+    scope = {p["abbrev"]: sorted(w["abbrev"] for w in group)
+             for p, group in product_core.group_workstreams(cfg, streams)}
+    mismatch = previous.get("_audience", name) != name
+    if "_scope" in previous:
+        mismatch |= previous["_scope"] != scope
+    else:
+        old = {key for key in previous if not key.startswith("_")}
+        groups = product_core.group_workstreams(cfg, cfg.get("workstreams", streams))
+        mismatch |= bool(old and (old != set(scope) or any(
+            p["abbrev"] in scope and len(group) != len(scope[p["abbrev"]]) for p, group in groups)))
+    if not mismatch:
+        return primary
+    key = hashlib.sha256(json.dumps([name, scope], sort_keys=True).encode()).hexdigest()[:20]
+    return primary + "." + key
 
 
 def _as_items(issues):
@@ -111,7 +133,7 @@ def prep_level(cfg, args, previous):
 
 def gather(cfg, audience_name, window=None, author=True):
     streams = cfg.get("_workstreams") or []
-    prev = state.load_checkpoint(_state_path(cfg, audience_name))
+    prev = state.load_checkpoint(cfg.get("_meeting_path") or _state_path(cfg, audience_name))
     last = prev.get("_last")
     groups = product_core.group_workstreams(cfg, streams)
     scope = {p["abbrev"]: sorted(ws["abbrev"] for ws in group) for p, group in groups}
@@ -214,7 +236,8 @@ def gather(cfg, audience_name, window=None, author=True):
         docs = section["pages"]
         section["document_count"] = len({str(p["page_id"]) for p in docs} - registered)
         # Keep the original selection boundary for operational model summaries.
-        section["pages"] = [p for p in docs[:5] if str(p["page_id"]) not in registered]
+        section["documents"] = [p for p in docs if str(p["page_id"]) not in registered]
+        section["pages"] = section["documents"][:5]
         page_summaries.fill(cfg, section["pages"])
         for record in found:
             scope = record["scope"]
@@ -477,8 +500,10 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
         lines.extend(["## Team", ""])
         report_render.append_registers(lines, sections[0]["team_registers"], level, "",
                                        lambda scope: True, fold_current=True)
-    if cfg and cfg.get("_brief_scope_changed"):
-        lines.append("Meeting scope changed. Use the original selection to update meeting memory.")
+    if cfg and cfg.get("_separate_scope"):
+        lines.append("Meeting scope changed. Separate comparison history for this selection.")
+    elif cfg and cfg.get("_brief_scope_changed"):
+        lines.append("Meeting scope changed. Verify the selection before comparing.")
     if cfg and cfg.get("_brief_page_limits") and level != "partner":
         streams = ", ".join(cfg["_brief_page_limits"])
         start = sections[0].get("page_start") if sections else None
@@ -499,7 +524,7 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
 def _private_prep(cfg, args, sections, privacy, evidence):
     """Keep private context out of Markdown, comparison state and publishing."""
     selected = getattr(args, "note", None) or []
-    if privacy == "partner" and not (selected or evidence):
+    if privacy == "partner" and not (selected or evidence or getattr(args, "documents", False)):
         return
     with contextlib.redirect_stdout(sys.stderr):
         print("\nPRIVATE PREPARATION | Do not distribute. Excluded from the brief file.")
@@ -509,6 +534,16 @@ def _private_prep(cfg, args, sections, privacy, evidence):
             print(awareness.freshness(cfg))
             for line in dates + links + warnings:
                 print(knowledge_cli._safe(line))
+        if getattr(args, "documents", False):
+            print("Collected documents | check original revisions before relying on them.")
+            for section in sections:
+                for doc in section.get("documents", []):
+                    print(knowledge_cli._safe(f"{doc.get('title')} | page {doc.get('page_id')} "
+                          f"revision {doc.get('version') or 'unknown'} | {doc.get('url') or ''}"))
+                    for line in (doc.get("body_text") or doc.get("detail") or "No readable text.").splitlines():
+                        print(knowledge_cli._safe(line))
+            if cfg.get("_brief_incomplete") or cfg.get("_register_incomplete"):
+                print("Coverage incomplete. Check unavailable documents directly.")
         if selected:
             try:
                 active = {n["n"]: n for n in awareness.notes(cfg, args)}
@@ -522,7 +557,10 @@ def _private_prep(cfg, args, sections, privacy, evidence):
                         print(f"{label} #{number} | " + knowledge_cli._safe(note["text"]))
                     else:
                         print(f"Note #{number} unavailable in this scope. Check pm inbox.")
-        if isinstance(evidence, dict):
+        if isinstance(evidence, list):
+            for result in evidence:
+                knowledge_cli._print_answer(result)
+        elif isinstance(evidence, dict):
             knowledge_cli._print_answer(evidence)
         elif evidence:
             print(evidence)
@@ -534,7 +572,10 @@ def run_prep(cfg, args):
     if not audience:
         sys.exit("Which audience? e.g.  pm brief --for \"Monthly portfolio review\"")
     cfg = model.optional_drafting(cfg, args)
-    previous = state.load_checkpoint(_state_path(cfg, audience))
+    checkpoint = _meeting_path(cfg, audience)
+    cfg["_meeting_path"] = checkpoint
+    cfg["_separate_scope"] = checkpoint != _state_path(cfg, audience)
+    previous = state.load_checkpoint(checkpoint)
     level = prep_level(cfg, args, previous)
     from core import report_profiles
     privacy = (report_profiles.privacy(level)
@@ -555,6 +596,10 @@ def run_prep(cfg, args):
     evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg.get("workstreams", [])])
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
+    if getattr(args, "reopen", None):
+        evidence = awareness.snapshot(evidence_cfg, args) if args.topic else None
+        _private_prep(cfg, args, sections, privacy, evidence)
+        return
     text = render_prep(audience, sections, last, level, cfg=cfg)
     notice = model.drafting_notice(cfg)
     if notice:
@@ -564,12 +609,18 @@ def run_prep(cfg, args):
     path = output.place(
         cfg, f"brief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    checkpoint = _state_path(cfg, audience)
     with output.required_file(path, checkpoint) as fh:
         fh.write(text)
     terminal.show(text, args)
     evidence = awareness.snapshot(evidence_cfg, args) if getattr(args, "topic", None) else None
     _private_prep(cfg, args, sections, privacy, evidence)
+    if getattr(args, "save_private", None):
+        from core import private_context
+        private_context.save(cfg, args.save_private, "meeting", audience=audience, profile=level,
+                             product=args.product, workstream=args.workstream, topic=args.topic,
+                             note=args.note, since=str(window["start"]) if window.get("start") else None,
+                             streams=sorted(w["abbrev"] for w in cfg["_workstreams"]))
+        print("Private selection saved. Recheck with pm brief --reopen NAME.", file=sys.stderr, flush=True)
     sys.stdout.flush()
     if window and window.get("explicit"):
         print(f"Window: {window['label']} (this run does not move the "
@@ -584,7 +635,7 @@ def run_prep(cfg, args):
     if getattr(args, "publish", False):
         from commands import publish as pub
         public_args = type(args)(**{k: v for k, v in vars(args).items()
-                                   if k not in ("topic", "note", "retrieval")})
+                                   if k not in ("topic", "note", "retrieval", "documents", "save_private", "reopen")})
         pub.publish_file(cfg, public_args, path, title=f"{audience} — {dt.date.today().isoformat()}",
                          labels=["pm-report", "pm-brief"])
     return path
@@ -710,7 +761,34 @@ def run_debrief(cfg, args):
             sys.exit(f"Write failed: {err}")
 
 
+def _reopen(cfg, args):
+    from core import private_context, knowledge
+    if any(getattr(args, k, None) for k in ("publish", "apply", "debrief", "out", "save_private",
+                                           "workstream", "product", "topic", "note", "for_audience",
+                                           "since", "sprint", "audience", "retrieval")):
+        sys.exit("Use pm brief --reopen NAME alone. This is private and read-only.")
+    saved = private_context.load(cfg, args.reopen, "meeting")
+    cfg = knowledge._uncached(cfg)
+    cfg["_workstreams"] = [w for w in cfg["workstreams"] if w["abbrev"] in saved["streams"]]
+    if sorted(w["abbrev"] for w in cfg["_workstreams"]) != saved["streams"]:
+        sys.exit("Meeting scope changed. Prepare a new brief.")
+    args.for_audience, args.audience = saved["audience"], saved["profile"]
+    args.product, args.workstream = saved["product"], saved["workstream"]
+    args.note, args.topic, args.since = saved["note"], saved["topic"], saved["since"]
+    args.documents = args.facts = True
+    args.retrieval = "lexical"
+    with contextlib.redirect_stdout(sys.stderr):
+        print(knowledge_cli._safe(f"Private selection from {saved['saved']}. Rechecking current sources, "
+                                  "not reproducing the historical brief."))
+        return run_prep(cfg, args)
+
+
 def run(cfg, args):
+    if getattr(args, "reopen", None):
+        try:
+            return _reopen(cfg, args)
+        except (ValueError, OSError, KeyError):
+            sys.exit("Cannot reopen private preparation. Check its name, settings and local storage.")
     if getattr(args, "facts", False):
         if getattr(args, "debrief", None) or getattr(args, "retrieval", None) == "hybrid":
             sys.exit("Use --facts for preparation without --debrief or --hybrid.")
@@ -719,7 +797,12 @@ def run(cfg, args):
     if getattr(args, "retrieval", None) and not getattr(args, "topic", None):
         sys.exit("Use --lexical or --hybrid with --topic.")
     if getattr(args, "debrief", None):
-        if getattr(args, "topic", None) or getattr(args, "note", None):
+        if any(getattr(args, key, None) for key in ("topic", "note", "documents", "save_private")):
             sys.exit("Use --topic and --note for preparation only.")
         return run_debrief(cfg, args)
-    return run_prep(cfg, args)
+    try:
+        return run_prep(cfg, args)
+    except (OSError, ValueError) as exc:
+        if getattr(args, "save_private", None):
+            sys.exit(f"Check private storage or choose another name. {exc}")
+        raise

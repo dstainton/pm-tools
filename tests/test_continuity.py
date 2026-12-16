@@ -27,3 +27,28 @@ class Journeys(CliTestCase):
         self.assertIn("Factual fallback", text)
         self.assertIn("Current delivery", text)
         self.assertNotIn("missing-model", text)
+
+    def test_reopen_private_meeting(self):
+        self.run_pm("note", "Private supplier reminder", "--follow-up")
+        self.run_pm("brief", "--for", "Board", "--facts", "--note", "1", "--save-private", "board")
+        self.assertNotIn("Private supplier", self.read_output("brief_.*md"))
+        path = Path(self.dir, "private", "saved-board.json")
+        self.assertNotIn("supplier", path.read_text())
+        original = Path(self.dir, "briefs", "board.json").read_bytes()
+        text = self.run_pm("brief", "--reopen", "board")
+        self.assertIn("Private supplier reminder", text)
+        self.assertIn("Collected documents", text)
+        self.assertEqual(Path(self.dir, "briefs", "board.json").read_bytes(), original)
+        self.run_pm("knowledge", "forget", "board", "--yes")
+        self.assertFalse(path.exists())
+
+    def test_scope_histories_are_independent(self):
+        self.run_pm("brief", "--for", "Planning", "--facts")
+        folder = Path(self.dir, "briefs")
+        primary = (folder / "planning.json").read_bytes()
+        self.run_pm("brief", "--for", "Planning", "--facts", "-w", "SDX")
+        alternate, = folder.glob("planning.json.*")
+        self.assertEqual((folder / "planning.json").read_bytes(), primary)
+        self.assertIn("SDX", alternate.read_text(encoding="utf8"))
+        self.assertNotIn("ITK", alternate.read_text(encoding="utf8"))
+        self.assertNotIn("First meeting", self.run_pm("brief", "--for", "Planning", "--facts", "-w", "SDX"))

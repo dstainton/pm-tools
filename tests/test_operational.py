@@ -102,3 +102,24 @@ class Maintenance(unittest.TestCase):
             knowledge.refresh(f.db, f.cfg, ["jira", "confluence"], 200, False, True, lambda msg: None)
             self.assertEqual([c.args[2] for c in sync.call_args_list], ["confluence"])
         self.assertEqual(knowledge.last_refresh(f.db)["result"], "complete")
+
+
+class Investigations(unittest.TestCase):
+    def test_recheck_original_citations_and_private_context(self):
+        from core import knowledge, private_context
+        from commands import knowledge as cli
+        from pm import build_parser
+        from tests.knowledge_cases import corpus
+        parse = build_parser().parse_args
+        with corpus() as f:
+            def run(*options):
+                return cli._run(f.db, f.cfg, parse(["knowledge", *options]))
+            original = run("ask", "Juniper", "--lexical", "--context", "personal view", "--save", "routing")
+            refs = [c["reference"] for c in original["citations"]]
+            self.assertEqual(private_context.references(f.cfg, "routing", [1, 2]), refs)
+            self.assertEqual(run("resume", "routing")["resumed"]["context"], "personal view")
+            self.assertEqual(run("resume", "routing", "--inspect", "1")["results"][0]["reference"], refs[0])
+            self.assertFalse(f.hits("personal"))
+            with patch.object(knowledge, "MAX_AGE", -1):
+                self.assertFalse(run("resume", "routing", "--inspect", "1")["results"])
+                self.assertFalse(run("resume", "routing")["citations"])

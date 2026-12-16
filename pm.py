@@ -478,6 +478,8 @@ def build_parser():
                           help="compact keeps inline citations (default). "
                                "full adds the source tables.")
     p_report.add_argument("--facts", action="store_true", help="Use factual reporting without models")
+    p_report.add_argument("--leadership-selection", metavar="NAME:1,2",
+                          help="Original citation numbers from a saved private question")
     p_report.add_argument("--leadership-ref", action="append", metavar="REFERENCE",
                           help="Reviewed Confluence reference from pm knowledge search (up to five)")
     p_report.add_argument("--confirm-leadership-sharing", action="store_true",
@@ -598,6 +600,9 @@ def build_parser():
     p_brief.add_argument("--for", dest="for_audience", metavar="AUDIENCE",
                          help="Who the page is for (memory is per audience)")
     p_brief.add_argument("--facts", action="store_true", help="Skip model summaries and use lexical evidence")
+    p_brief.add_argument("--documents", action="store_true", help="List all collected documents privately")
+    p_brief.add_argument("--save-private", metavar="NAME", help="Retain topic, scope and note numbers locally")
+    p_brief.add_argument("--reopen", metavar="NAME", help="Recheck private preparation without publishing")
     p_brief.add_argument("--topic", help="Look up evidence for private preparation only")
     p_brief.add_argument("--note", type=int, action="append", metavar="N",
                          help="Show private inbox note N during prep only. Repeat to select more.")
@@ -751,8 +756,10 @@ def build_parser():
 
     p_knowledge = sub.add_parser(
         "knowledge", parents=[help_opts], help="Sync, search and ask about local Jira and Confluence evidence")
-    p_knowledge.add_argument("action", choices=("sync", "refresh", "status", "search", "show", "ask", "purge", "add-folder"))
+    p_knowledge.add_argument("action", choices=("sync", "refresh", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
+    p_knowledge.add_argument("--save", metavar="NAME", help="Keep this private question and citation numbers")
+    p_knowledge.add_argument("--inspect", type=int, metavar="N", help="With resume, check original citation N")
     p_knowledge.add_argument("--as-of", help="Compare decision effective dates on YYYY-MM-DD (ask)")
     modes = p_knowledge.add_mutually_exclusive_group()
     modes.add_argument("--hybrid", dest="retrieval", action="store_const", const="hybrid",

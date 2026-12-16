@@ -891,6 +891,17 @@ def run(cfg, args):
                  "Publish it with: pm publish <file>")
     refs = getattr(args, "leadership_ref", None) or []
     confirmed = getattr(args, "confirm_leadership_sharing", False)
+    selection = getattr(args, "leadership_selection", None)
+    if selection:
+        from core import private_context
+        if refs or privacy != "leadership" or not confirmed:
+            sys.exit("Use --leadership-selection without --leadership-ref, only with --audience leadership "
+                     "and --confirm-leadership-sharing after review.")
+        try:
+            name, positions = selection.split(":")
+            refs = private_context.references(cfg, name, [int(n) for n in positions.split(",")])
+        except (ValueError, KeyError, TypeError):
+            sys.exit("Check the saved question and original numbers. Use --leadership-selection NAME:1,2.")
     if refs or confirmed:
         if privacy != "leadership" or not confirmed or not 1 <= len(refs) <= 5:
             sys.exit("Use one to five --leadership-ref selections with --audience leadership "

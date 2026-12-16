@@ -5,7 +5,7 @@ import sys
 import unicodedata
 from contextlib import redirect_stdout
 
-from core import answers, knowledge, knowledge_sources, progress
+from core import answers, knowledge, knowledge_sources, private_context, progress
 
 
 def _safe(value):
@@ -24,6 +24,34 @@ def _scope(rows, value):
 
 def _run(db, cfg, args):
     action = args.action
+    saved = None
+    if action == "forget":
+        if not args.yes:
+            raise ValueError("Use pm knowledge forget NAME --yes to remove a saved private selection.")
+        private_context.forget(cfg, args.value)
+        return {"configured": "Removed private selection. Sources and notes unchanged."}
+    if getattr(args, "inspect", None) is not None and action != "resume":
+        raise ValueError("Use --inspect N with resume NAME.")
+    if getattr(args, "save", None) and action not in ("ask", "resume"):
+        raise ValueError("Use --save NAME with ask or resume.")
+    if action == "resume":
+        if any((args.product, args.workstream, args.project, args.source, args.as_of)):
+            raise ValueError("Resume uses the saved scope and date. Use ask to change them.")
+        saved = private_context.load(cfg, args.value, "question")
+        for key in ("product", "workstream", "project", "source"):
+            setattr(args, key, saved["scope"].get(key))
+        if args.inspect is not None:
+            if args.save:
+                raise ValueError("Use --save with a question, without --inspect.")
+            args.value, = private_context.references(cfg, args.value, [args.inspect])
+            action = "show"
+        else:
+            action = "ask"
+            args.value = saved["question"]
+            args.context = args.context or saved.get("context")
+            args.as_of = saved.get("as_of")
+            if args.retrieval == "auto":
+                args.retrieval = "lexical"
     if action == "add-folder":
         from commands.file_setup import configure
         return configure(cfg, args)
@@ -72,10 +100,17 @@ def _run(db, cfg, args):
     scope = dict(source=args.source, project=args.project, product=_scope(cfg.get("products"), args.product),
                  workstream=_scope(cfg.get("workstreams"), args.workstream))
     if action == "ask":
-        return answers.ask(db, cfg, args.value, **scope, as_of=args.as_of, context=args.context,
-                           assist=getattr(args, "assist", False),
-                           retrieval=retrieval,
-                           limit=args.limit, note=progress.note)
+        result = answers.ask(db, cfg, args.value, **scope, as_of=args.as_of, context=args.context,
+                             assist=getattr(args, "assist", False), retrieval=retrieval,
+                             limit=args.limit, note=progress.note)
+        if saved:
+            result["resumed"] = dict(saved=saved["saved"], question=args.value, context=args.context)
+        if getattr(args, "save", None):
+            private_context.save(cfg, args.save, "question", question=args.value, context=args.context,
+                                 scope=scope, as_of=args.as_of,
+                                 references=[c["reference"] for c in result["citations"]])
+            result["saved"] = args.save
+        return result
     lookup = action == "show"
     data = knowledge.retrieve(db, cfg, None if lookup else args.value,
                               reference=args.value if lookup else None, **scope,
@@ -89,6 +124,12 @@ def _run(db, cfg, args):
 
 
 def _print_answer(data):
+    if data.get("resumed"):
+        saved = data["resumed"]
+        print(_safe(f"Private question from {saved['saved']} | {saved['question']}"))
+        if saved["context"]:
+            print("Unverified personal context | " + _safe(saved["context"]))
+        print("New search. Citation numbers may differ from the saved selection.")
     heading = "Selected source extracts" if data.get("basis") == "extracts" else "Answer from the selected records"
     print({"answer": heading, "partial": "Partial answer",
            "insufficient": "Insufficient evidence for a conclusion"}[data["outcome"]])
@@ -112,7 +153,9 @@ def _print_answer(data):
             print(_safe("Reused " + item["reused_content"]))
         print(_safe(item["url"]))
         print("Reference " + item["reference"])
-    print(data["next_action"])
+    print(_safe(data["next_action"]))
+    if data.get("saved"):
+        print(f"Saved privately. Use pm knowledge resume {data['saved']} or add --inspect N for an original citation.")
 
 
 def _print(data):
