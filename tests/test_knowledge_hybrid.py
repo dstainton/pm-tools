@@ -58,6 +58,20 @@ class HybridTests(unittest.TestCase):
             self.ask("Which terms?")
             self.assertFalse(calls)
 
+    def test_qualification_packet_keeps_authority_scope_links_and_passages(self):
+        gate = self.ask(DEV[5].question)
+        packet = qualification.records(self.f, gate)
+        by_key = {entry["source_key"]: entry for entry in packet.values()}
+        self.assertEqual(by_key["48"]["properties"]["Authority"], "Board")
+        self.assertEqual(by_key["APP-72"]["dependencies"], ["APP-73"])
+        self.assertEqual(by_key["APP-73/7"]["event_at"], "2025-05-05")
+        self.assertNotIn("raw", by_key["48"])
+        scoped = self.ask(DEV[5].question, source="confluence")
+        self.assertNotIn("APP-73", str(qualification.records(self.f, scoped)))
+        deep = qualification.records(self.f, self.ask(DEV[4].question))
+        self.assertIn("within 12 minutes", deep[1]["passage"])
+        self.assertTrue(deep[1]["excerpted"])
+
     def test_purge_between_query_and_batch(self):
         def revoke(cfg, batch):
             knowledge.purge(self.f.db)
