@@ -96,9 +96,9 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
                 r["kind"] == "event", r["kind"] == "issue")
 
     queue = sorted(rows.values(), key=rank, reverse=True)
+    # Bound relationship traversal independently from the requested view.
+    # Keep direct hits available for exact verification even beyond that budget.
     capped |= len(queue) > 12
-    queue = queue[:12]
-    rows = {r["reference"]: r for r in queue}
     visited = set()
     budget = 24
 
@@ -170,7 +170,8 @@ def _citation(row, terms, number, window=None):
         if kind == "file":
             def score(block):
                 text = " ".join(block).casefold()
-                return (sum(term in text for term in terms), bool(window and block[1] in window))
+                return (sum(term in text for term in terms), bool(window and block[1] in window),
+                        min(360, len(block[1])))
             location, quote = max(row["structure"], key=score)
         elif row["source"] == "confluence":
             blocks = [(i, block[1]) for i, block in enumerate(row["structure"], 1)
@@ -495,7 +496,9 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
             if missing:
                 gaps.append("Details to verify or clarify | " + ", ".join(missing))
             result["next_action"] = "Inspect pm knowledge show REFERENCE or ask with a more specific term."
-    if capped and limit < 50:
+    if capped and len(cites) < limit:
+        gaps.append("Search or relationship checks were bounded. Inspect direct matches and linked records.")
+    if capped and len(cites) == limit and limit < 50:
         result["next_action"] = f"Inspect more with --limit {min(50, limit+5)} or use pm knowledge show REFERENCE."
     if result["outcome"] == "answer":
         result["basis"] = "comparison" if result["conclusions"] else "extracts"

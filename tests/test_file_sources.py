@@ -59,6 +59,8 @@ class Library(unittest.TestCase):
             "xl/_rels/workbook.xml.rels": '<R><r Id="s" Type="worksheet" Target="sheet.xml"/></R>',
             "xl/sheet.xml": '<w xmlns="s"><sheetData><row><c r="A1" t="inlineStr"><is><t>Orchid 001</t></is></c>'
                             '<c r="B1"><f>1+2</f><v>3</v></c></row></sheetData></w>'})
+        for i in range(6):
+            (self.folder / f"plan-{i}.txt").write_text("Orchid notes")
         fixture = test_knowledge.EvidenceTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
@@ -68,7 +70,9 @@ class Library(unittest.TestCase):
             self.assertEqual(result["status"], "complete", result)
         for mode in ("lexical", "hybrid"):
             with patch("core.knowledge_vectors.encode", side_effect=lambda cfg, rows: [[1., 0.]] * len(rows)):
-                result = answers.ask(fixture.db, fixture.cfg, "Orchid", limit=15, retrieval=mode)
+                result = answers.ask(fixture.db, fixture.cfg, "What was approved for Orchid?",
+                                     limit=24, retrieval=mode)
+            self.assertEqual(sum(c["kind"] == "file" for c in result["citations"]), 9)
             self.assertEqual(result["retrieval"], mode)
             self.assertEqual({c["source"] for c in result["citations"]}, {"jira", "confluence", "files:Plans"})
             self.assertNotEqual(result["outcome"], "answer")
