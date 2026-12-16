@@ -259,7 +259,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
 
 
 def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
-             product=None, workstream=None, limit=5, offset=0, page_id=None):
+             product=None, workstream=None, limit=5, offset=0, page_id=None, inventory=False):
     """Bounded literal search or exact revision lookup, with the same access checks."""
     if source and source not in SOURCES:
         raise ValueError("Choose jira or confluence")
@@ -268,7 +268,13 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     sources = [source] if source else list(SOURCES)
     where = ["e.visibility='organizational'"]
     params = []
-    if page_id is not None:
+    if inventory:
+        if query is not None or reference is not None or page_id is not None:
+            raise ValueError("Use inventory alone")
+        fields = "substr(d.body,1,32001) AS passage"
+        join = "JOIN discovery_fts_documents d USING(doc_id)"
+        order = "e.doc_id"
+    elif page_id is not None:
         if source != "confluence" or reference is not None or query is not None:
             raise ValueError("Specify one Confluence page")
         where.append("d.kind='page' AND d.source_key=?")

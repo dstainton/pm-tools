@@ -100,7 +100,7 @@ CATALOGUE = {
                      'pm knowledge search "capacity"',
                      "pm knowledge show REFERENCE", "pm knowledge purge --yes"),
         "related": ("setup", "doctor", "assess"),
-        "common": ("source", "project", "product", "workstream", "limit", "as_of", "context", "assist", "json"),
+        "common": ("source", "project", "product", "workstream", "limit", "as_of", "context", "assist", "hybrid", "json"),
     },
     "discover": {
         "summary": "Review configured products and workstreams, without Jira requests.",

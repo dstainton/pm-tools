@@ -21,8 +21,8 @@ def _props(row):
     return row["metadata"].get("properties", {})
 
 
-def _select(db, cfg, terms, names, scope, limit, *, alternatives=False):
-    """Find the subject, then follow bounded, scoped evidence links."""
+def _lexical(db, cfg, terms, names, scope, alternatives):
+    """Score literal candidates before common relationship expansion."""
     matches = {}
     for term in terms:
         result = knowledge.retrieve(db, cfg, term, limit=25, **scope)
@@ -52,6 +52,42 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False):
         best = max(weight.values())
         rows = {k: v for k, v in rows.items() if weight[k] >= best / 2}
 
+    if len(rows) > 5:
+        formal = {k: v for k, v in rows.items() if _props(v).get("Status")}
+        if formal:
+            rows = {k: v for k, v in rows.items() if k in formal or v["kind"] != "page"}
+    return [(weight[k], row) for k, row in rows.items()], capped
+
+
+def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=(), semantic=False):
+    """Share seed, metadata, traversal and final selection budgets across rankers."""
+    literal, capped = _lexical(db, cfg, terms, names, scope, alternatives)
+    # Literal verification applies to all modes. Only semantic candidates seed
+    # the semantic arm. Hybrid uses overlap to rerank, then backs off on misses.
+    supported = {r["reference"] for _, r in literal}
+    seeds = [] if semantic else literal
+    if semantic:
+        capped = False
+    rows = {r["reference"]: r for _, r in seeds}
+    weight = {r["reference"]: w for w, r in seeds}
+    identifiers = [t for t in terms if re.fullmatch(r"[a-z][a-z0-9]*-\d+", t)]
+    hints = {}
+    for score, row, window in dense:
+        ref = row["reference"]
+        if ref in rows:
+            weight[ref] += score
+            continue
+        # Semantic suggestions cannot relax a supplied identifier or named anchor.
+        if any(t not in _WORD.findall(row["passage"].casefold() + " " + row["title"].casefold())
+               for t in identifiers + names):
+            continue
+        if seeds:
+            continue
+        rows[ref] = row
+        weight[ref] = score
+        if ref not in supported:
+            hints[ref] = window
+
     def rank(r):
         props = _props(r)
         return (bool(props.get("Supersedes") or props.get("Superseded by")),
@@ -59,11 +95,10 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False):
                 bool(props.get("Status")), weight.get(r["reference"], 0),
                 r["kind"] == "event", r["kind"] == "issue")
 
-    if len(rows) > 5:
-        formal = {k: v for k, v in rows.items() if _props(v).get("Status")}
-        if formal:
-            rows = {k: v for k, v in rows.items() if k in formal or v["kind"] != "page"}
     queue = sorted(rows.values(), key=rank, reverse=True)
+    capped |= len(queue) > 12
+    queue = queue[:12]
+    rows = {r["reference"]: r for r in queue}
     visited = set()
     budget = 24
 
@@ -98,7 +133,7 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False):
             continue
         detail = read(reference=row["reference"])
         if not detail:
-            return [], True
+            return [], True, {}
         text = detail[0]["passage"][:32000]
         capped |= len(detail[0]["passage"]) > len(text)
         if scope.get("source") != "confluence":
@@ -121,10 +156,11 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False):
             for other in read(pid, source="confluence"):
                 if _props(other).get("Supersedes") == pid:
                     include(other)
-    return sorted(rows.values(), key=rank, reverse=True)[:limit], capped or bool(queue) or len(rows) > limit
+    selected = sorted(rows.values(), key=rank, reverse=True)[:limit]
+    return selected, capped or bool(queue) or len(rows) > limit, hints
 
 
-def _citation(row, terms, number):
+def _citation(row, terms, number, window=None):
     meta = row["metadata"]
     props = _props(row)
     kind = row["kind"]
@@ -135,7 +171,11 @@ def _citation(row, terms, number):
             blocks = [(i, block[1]) for i, block in enumerate(row["structure"], 1)
                       if block[0] not in ("td", "th")]
             if blocks:
-                i, quote = max(blocks, key=lambda pair: sum(t in pair[1].casefold() for t in terms))
+                def relevance(pair):
+                    text = pair[1].casefold()
+                    return (bool(window and text in window.casefold()),
+                            sum(t in text for t in terms), len(text) if window else 0)
+                i, quote = max(blocks, key=relevance)
                 location = f"block {i}"
                 structure = row["structure"]
                 if (structure[i-1][0].startswith("h") and i < len(structure)
@@ -262,7 +302,7 @@ def _gaps(question, citations):
         yield "The relevant date is unclear."
 
 
-def ask(db, cfg, question, *, as_of=None, context=None, assist=False, limit=5, note=lambda message: None, **scope):
+def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval="lexical", limit=5, note=lambda message: None, **scope):
     """No implicit sync, inference, cache or saved conversation."""
     if not question.strip() or len(question) > 512 or len(context or "") > 512 or not 1 <= limit <= 50:
         raise ValueError("Use a question and optional context of up to 512 characters each and a limit of 1 to 50.")
@@ -296,7 +336,22 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, limit=5, n
         raise ValueError("Narrow the question to at most 12 search terms.")
     note("Selecting scoped evidence and checking related records")
     names = [w.casefold() for w in _WORD.findall(subject) if w[0].isupper() and w.casefold() in terms]
-    selected, capped = _select(db, cfg, terms, names, scope, limit)
+    dense = []
+    if retrieval in ("hybrid", "semantic"):
+        from core import knowledge_vectors
+        note("Checking scoped local embedding candidates")
+        if coverage and all(state["status"] == "complete" for state in coverage.values()):
+            dense = knowledge_vectors.candidates(db, cfg, question, scope)
+        else:
+            dense = None
+        if dense is None:
+            warning = "Semantic ranking unavailable or over budget. Check scope and local embeddings."
+            if retrieval == "semantic":
+                result["gaps"].append(warning)
+                return result
+            result["warnings"] = [warning + " Using lexical retrieval."]
+    selected, capped, hints = _select(db, cfg, terms, names, scope, limit, dense=dense or (),
+                                      semantic=retrieval == "semantic")
     suggested = False
     if (assist and not selected and not capped and not names and not context
             and not any(re.search(r"\d", term) for term in terms)
@@ -306,7 +361,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, limit=5, n
         alternatives = suggest(cfg, question)
         if alternatives:
             terms = alternatives
-            selected, capped = _select(db, cfg, terms, [], scope, limit, alternatives=True)
+            selected, capped, hints = _select(db, cfg, terms, [], scope, limit, alternatives=True)
             suggested = bool(selected)
         if not suggested:
             result["gaps"].append("Local assistance unavailable or no usable alternative matches.")
@@ -328,8 +383,14 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, limit=5, n
     if not rows:
         gaps.append("Insufficient matching evidence in the available scope.")
         return result
-    cites = [_citation(row, terms, i) for i, row in enumerate(rows, 1)]
+    cites = [_citation(row, terms, i, hints.get(row["reference"])) for i, row in enumerate(rows, 1)]
     result["citations"] = cites
+    if hints:
+        gaps.append("Semantic leads only. Verify relevance against the cited passages.")
+        if capped:
+            gaps.append("Selection limit reached.")
+        result["next_action"] = "Confirm the intended subject or ask with a term from the source."
+        return result
     if suggested:
         gaps.append("Possible leads from alternate terms. Their relevance is unconfirmed.")
         result["next_action"] = "Check the cited wording and ask again with a confirmed term."
@@ -379,6 +440,24 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, limit=5, n
             c["event_at"] or c["properties"].get("Supersedes") for c in cites):
         gaps.append("The selected records do not establish a change history.")
         result["outcome"] = "partial"
+    if result["outcome"] == "answer" and not result["conclusions"]:
+        # Topic overlap is not proof of an arbitrary requested attribute.
+        # Withhold completeness on missing terms. Keep the extracts inspectable.
+        words = set(_WORD.findall(" ".join(c["quote"] for c in cites if not c["body_empty"]).casefold()))
+        for c in cites:
+            if c["status"]:
+                words.add("status")
+                words.update(_WORD.findall(c["status"].casefold()))
+        missing = [t for t in terms if t not in words and t.rstrip("s") not in words and t + "d" not in words
+                   and t not in ("against", "outcome", "threaten", "rule")
+                   and not any(t == c["source_key"].casefold().split("/")[0] for c in cites)]
+        uncertain = re.search(r"\b(unknown|undetermined|pending|tbd|not (?:yet )?(?:specified|available|set))\b",
+                              " ".join(c["quote"] for c in cites), re.I)
+        if missing or uncertain:
+            result["outcome"] = "insufficient"
+            gaps.append("Related evidence only. The passages do not verify all requested details.")
+            result["next_action"] = "Check the cited records or ask with a more specific term."
     if result["outcome"] == "answer":
+        result["basis"] = "comparison" if result["conclusions"] else "extracts"
         result["next_action"] = "Verify the cited record with pm knowledge show REFERENCE."
     return result
