@@ -3,6 +3,20 @@
 Run from the repository with an isolated evaluation Python. Set
 OPENBLAS_NUM_THREADS=1 and TOKENIZERS_PARALLELISM=false. See --help.
 No organizational paths, configured endpoints, caches or network calls.
+
+Use Python 3.13 with the application requirements and psutil 7.2.2 in a
+temporary environment. Run python -m tests.knowledge_trials with these args:
+  original dev held pilot 0 1 2 terms reserve
+  --encoder MODEL --tokenizer JSON dev pilot original held 0 1 2 terms reserve
+  --gguf FILE original
+  --gguf FILE dev
+  --gguf FILE --sample reserve held 0 1 2 terms
+
+MiniLM requires numpy 2.5.5, onnxruntime 1.32.0 and tokenizers 0.23.3.
+GGUF uses llama-cpp-python 0.3.16. See PR 123 for asset digests.
+Sum hits/total per split for recall. Grade generated candidates separately
+against required facts, all citations and forbidden claims. The random
+auto-grader covers deterministic output only. No score for a bare citation.
 """
 import argparse
 import json
@@ -157,8 +171,8 @@ def main():
                         inference = time.perf_counter() - before if llm else 0
                     if split.isdigit() or split == "pilot":
                         from tests.knowledge_random import grade
-                        details = grade(t, response)
-                    details["outcome"] = response["outcome"]
+                        details = {"deterministic": grade(t, response)}
+                    details["application_outcome"] = response["outcome"]
                 print(json.dumps(dict(split=split, index=i, hits=len(set(keys[:5]) & required.keys()),
                                       total=len(required), keys=keys, seconds=time.perf_counter()-start,
                                       inference=inference, build=index_time, rss=psutil.Process().memory_info().rss,
