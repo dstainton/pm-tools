@@ -1,0 +1,129 @@
+"""Offline guardrails for transient hybrid retrieval and owner qualification."""
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import requests
+
+from core import answers, knowledge, knowledge_vectors as vectors
+from tests import knowledge_qualification as qualification
+from tests.knowledge_challenges import challenges, DEV
+from tests.knowledge_random import VARIED_PILOT, sample
+
+
+class HybridTests(unittest.TestCase):
+    def setUp(self):
+        fixture = challenges()
+        self.f = fixture.__enter__()
+        self.addCleanup(fixture.__exit__, None, None, None)
+
+    def ask(self, question, **scope):
+        return answers.ask(self.f.db, self.f.cfg, question, retrieval="hybrid", **scope)
+
+    def test_lead_is_inspectable_without_claim(self):
+        q = DEV[-1].question
+
+        def encode(cfg, batch):
+            return [[1, 0] if text == q or "reimbursement" in text else [0, 1] for text in batch]
+
+        with patch.object(vectors, "encode", new=encode):
+            result = self.ask(q)
+            self.assertEqual(result["outcome"], "insufficient")
+            self.assertFalse(result["conclusions"])
+            lead, = result["citations"]
+            self.assertEqual(lead["source_key"], "59")
+            self.assertIn("reimbursement", self.f.hits(reference=lead["reference"])[0]["passage"])
+            self.assertFalse(self.ask(q, project="OTHER")["citations"])
+
+    def test_shared_expansion_and_filter_before_embedding(self):
+        calls = []
+
+        def encode(cfg, batch):
+            calls.extend(batch)
+            return [[1, 0] if "Solstice" in t and "sandbox" not in t else [0, 1] for t in batch]
+
+        with patch.object(vectors, "encode", new=encode):
+            for mode in ("lexical", "semantic", "hybrid"):
+                a = answers.ask(self.f.db, self.f.cfg, DEV[5].question, retrieval=mode)
+                self.assertEqual(set(DEV[5].records), {c["source_key"] for c in a["citations"]})
+                self.assertIn("Blocked", str(a["conclusions"]))
+            calls.clear()
+            self.ask(DEV[5].question, source="confluence")
+            self.assertNotIn("Signing certificate expired", str(calls))
+            calls.clear()
+            self.ask("Which terms?", project="OTHER")
+            self.assertFalse(calls)
+            self.f.cfg["jira"]["email"] = "changed"
+            self.ask("Which terms?")
+            self.assertFalse(calls)
+
+    def test_purge_between_query_and_batch(self):
+        def revoke(cfg, batch):
+            knowledge.purge(self.f.db)
+            return [[1, 0]]
+
+        with patch.object(vectors, "encode", side_effect=revoke) as call:
+            result = self.ask(DEV[5].question)
+            self.assertEqual(call.call_count, 1)
+            self.assertFalse(result["citations"])
+            self.assertFalse(result["conclusions"])
+
+    def test_embedding_failure_falls_back(self):
+        with patch.object(vectors, "encode", side_effect=requests.Timeout):
+            answer = self.ask(DEV[7].question)
+            self.assertIn("lexical", str(answer["warnings"]))
+            self.assertIn("2 percentage points", str(answer["conclusions"]))
+
+    def test_loopback_only_and_response_validation(self):
+        cfg = {"classification": {"model": "test", "endpoint": "http://127.0.0.1.example/v1/embeddings"}}
+        with patch("requests.Session") as session:
+            with self.assertRaises(ValueError):
+                vectors.encode(cfg, ["test"])
+            session.assert_not_called()
+            cfg["classification"]["endpoint"] = "http://127.0.0.1:13305/v1/embeddings"
+            client = session.return_value.__enter__.return_value
+            reply = client.post.return_value.__enter__.return_value
+            reply.status_code = 200
+            reply.raw.read.return_value = b'{"data":[{"index":0,"embedding":[1,0]}]}'
+            self.assertEqual(vectors.encode(cfg, ["test"]), [[1, 0]])
+            self.assertFalse(client.trust_env)
+            self.assertFalse(client.post.call_args.kwargs["allow_redirects"])
+            with self.assertRaises(ValueError):
+                vectors.encode(cfg, ["one", "two"])
+            reply.status_code = 302
+            with self.assertRaises(ValueError):
+                vectors.encode(cfg, ["test"])
+
+    def test_absent_facts_with_many_related_pages(self):
+        with sample(*VARIED_PILOT, varied=True) as (f, tasks):
+            for task in tasks[-3:]:
+                result = answers.ask(f.db, f.cfg, task.question)
+                self.assertGreater(len(result["citations"]), 1)
+                self.assertEqual(result["outcome"], "insufficient")
+                self.assertTrue(result["gaps"])
+                self.assertFalse(result["conclusions"])
+
+
+class QualificationTests(unittest.TestCase):
+    def test_structural_checks_cannot_prove_entailment(self):
+        claim = dict(text="Approved", kind="fact", support=[dict(id=1, quote="pilot")])
+        reply = dict(intent="Find approval", outcome="answer", claims=[claim], gaps=[])
+        self.assertFalse(qualification.check(reply, {2: "pilot"}))
+        self.assertFalse(qualification.check(reply, {1: "Something else"}))
+        self.assertFalse(qualification.check(dict(reply, outcome="insufficient"), {1: "pilot"}))
+        abstain = dict(reply, outcome="insufficient", claims=[], gaps=["Approval missing"])
+        self.assertTrue(qualification.check(abstain, {}))
+        client = MagicMock()
+        server = client.post.return_value.__enter__.return_value
+        server.status_code = 200
+        server.raw.read.return_value = json.dumps(dict(choices=[
+            dict(finish_reason="stop", message=dict(content=json.dumps(reply)))])).encode()
+        args = SimpleNamespace(port=8080, model="synthetic")
+        baseline = dict(scope={}, citations=[dict(number=1, observation="pilot proposed")])
+        result = qualification.trial(client, args, DEV[0], baseline)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertNotIn(DEV[0].meaning, str(client.post.call_args))
+        self.assertFalse(client.post.call_args.kwargs["allow_redirects"])
+        client.post.side_effect = requests.Timeout()
+        self.assertEqual(qualification.trial(client, args, DEV[0], baseline)["status"], "failed")
