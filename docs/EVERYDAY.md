@@ -7,7 +7,7 @@
 
 Once `pm setup` has run, these are the commands that fill a week.
 
-- `pm today` each morning. `pm do N` for the number on the screen. `pm changes` is what changed since you last caught up. `--since` and `--sprint` do not move that memory.
+- `pm today` each morning. `pm do N` for the number on the screen. `pm changes` shows changes since your last catch-up for that selection. A new product or workstream subset starts from the existing full comparison if available, then keeps its own date. It leaves the full comparison unchanged. If an older filtered run may have moved the shared date, use `pm changes --since YYYY-MM-DD` from the last known full review. `--since` and `--sprint` do not move comparison memory.
 - `pm lint` prints the findings, then writes the file. Severity is a word (`Error`, `Warn`, `Review`).
 - `pm ready` is the team's working agreement, as a pass or a fail.
 - `pm refine` is the queue for titles, criteria, and estimates.
@@ -60,6 +60,8 @@ Repeat `--note N` to select more active notes. A topic and notes are independent
 Use comma-separated product or workstream selections for a broader topic. Read each scope separately. The [knowledge search controls](../README.md#search-approved-evidence) apply. `--lexical` covers topic retrieval only. Existing operational page summaries have their own model settings. `--hybrid` authorizes local embeddings for the question and scoped evidence. Check the reported fallback, citations and gaps. A proposal cannot establish replacement. Confirm unresolved conflicts with the decision authority. Use `pm knowledge ask` for a deeper search.
 
 A Confluence collection limit means earlier changes may be missing. Meeting memory stays unchanged even when filtering leaves fewer pages. Check the affected workstreams in Confluence, sorting by last modified and reviewing back to the date shown. The limit is conservative because a full batch can also be the final batch.
+
+Leadership and partner briefs use the corresponding report audience rules before document summaries and publishing. Keep the private terminal stream separate. It can show authorized detail omitted from the shareable file. Check recipients and review the file before distribution. Source labels and known restrictions cannot establish every recipient's access.
 
 A shorter document list alone does not stop the comparison date advancing. The brief considers the first five collected pages per product for its regular document section and applies audience filters. Internal views count omitted documents separately from register entries. Use `--documents` for all collected non-register document details privately. Truncated bodies, title-only reads and inaccessible pages still require checking the original. Use `--since YYYY-MM-DD` to revisit a period without moving meeting memory.
 

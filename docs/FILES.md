@@ -19,6 +19,20 @@ Check permission for **local copying, retention, indexing and any local embeddin
 
 Legacy Office, images, plugins and macros are outside extraction. A completed scan can include skips. Check unreadable documents, unsupported formats and size limits directly. Windows reparse points, including some locally available synchronized items, may be skipped. Never disable access controls to make a file searchable.
 
-If disconnected, restore the approved connection or account and sync again. If the inventory changed during continuation, use `pm knowledge sync --source files --restart`. A renamed file gets a distinct reference. A missing file says nothing about why it disappeared.
+If disconnected, restore the approved connection or account and sync again. [Scheduled refresh](AUTOMATION.md#knowledge-refresh) can start over once if files change during an unfinished scan. For repeated changes, wait for a stable folder. For a reported limit, reduce the collection. Then run `pm knowledge sync --source files --restart` to recheck all approved folders. Unverified scans remain withheld. A renamed file gets a distinct reference. A missing file says nothing about why it disappeared.
 
 **Stop collection** by removing the relevant entry under `file_roots` in your private config before the next refresh. Pause scheduling while changing access. Use `pm knowledge purge --source files --yes` to clear **all** retained file evidence and its indexes. Sync again for remaining approved folders. Remove private selections separately. Review copies in logs and backups under local policy. No file evidence is eligible for a shared report.
+
+## Windows folder validation
+
+Microsoft describes [file attributes](https://learn.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants), [reparse tags](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-point-tags) and [placeholder states](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetplaceholderstatefromattributetag). Pinning expresses intent. Data can still be incomplete or unverified. Recall on open may appear only during directory enumeration.
+
+The scanner checks enumeration and path metadata. Ordinary readable local files and synchronized files presented as ordinary files are eligible, including pinned ones. Offline, recall and explicit unpinned flags disqualify an item. So do symbolic links, junctions and **all** other reparse points, including cloud items that appear locally available. An unsafe ancestor can block the whole root. Leave these safeguards in place.
+
+Use a separately authorized test account and isolated settings with synthetic documents. Hosted Windows tests do not establish provider compatibility. Repeat for each intended provider and record the Windows and client versions, flags, skips and results.
+
+1. Prepare distinct known words in a local control, an already-local synchronized file, a pinned file and an online-only file. Disable previews and avoid opening the placeholder. Record attributes, availability and provider transfer counters. Start monitoring downloads before scanning.
+2. Run `pm knowledge sync --source files` and `pm knowledge status`. Use `pm knowledge search WORD --source files` and `pm knowledge show REFERENCE` to verify eligible text and revisions. Record a skipped local reparse item as unsupported.
+3. Search for the online-only word. Require no returned content, no local availability change and no content transfer through sync or lookup. Check provider logs as well as attributes. Stop if a file downloads. An empty search alone cannot establish this.
+4. Withdraw test access to a previously verified file. Check that its old reference yields no text. Sync and check the denial or skip. Restore authorized access and verify again.
+5. Disconnect the test UNC share during collection. Check that the affected source is withheld and the connection failure visible. Reconnect, edit the test document and sync again. Confirm complete coverage, the new text and rejection of the old revision. Record any provider caching that prevents reproducing disconnection.

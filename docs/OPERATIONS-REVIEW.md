@@ -2,7 +2,48 @@
 
 This follow-up starts at main [8ba6b42](https://github.com/dstainton/pm-tools/commit/8ba6b42b83504c96234c1416d853971649d9bae4) after the accepted [M5B review](M5-REVIEW.md) at `868c02c`. The [merge](https://github.com/dstainton/pm-tools/actions/runs/49858077805) and [closure](https://github.com/dstainton/pm-tools/actions/runs/49858155901) checks passed. Milestone acceptance is unchanged. **M1.3 still requires observed human use.**
 
-## Disposition and everyday tasks
+## Independent review corrections
+
+All four findings reproduced on [7eef441](https://github.com/dstainton/pm-tools/commit/7eef4410cb1d1f6eb59a640e4064c2c087acc942). The following results supersede the original comparisons below. All inputs were synthetic. [PR #126](https://github.com/dstainton/pm-tools/pull/126) records the corrected commit and hosted results.
+
+### F01. Filtered catch-up
+
+After a full review on 2026-11-24, product Q changed on 2026-11-26. A P-only review on 2026-11-27 moved the full date and the 2026-11-29 review missed Q. The same sequence now finds Q. The next P review starts on 2026-11-27 even after an explicit window and a later full review.
+
+I kept the existing full checkpoint and used the meeting history pattern for each distinct subset of product and workstream pairs. The first subset can use the full baseline. Required output, source coverage and explicit window checks still apply. No migration can infer a previously missed interval from one date. [Replay it explicitly](EVERYDAY.md) if necessary.
+
+### F02. Audience protection
+
+A leadership brief included a restricted Epic. Now leadership and partner preparation reuse the report audience rules for Jira reads, Epic support, pages and registers. Reserved register descendants cannot fall back into ordinary summaries. I kept the original five-page selection boundary and separated authorized private detail before filtering.
+
+The Board regression combines explicit restrictions, a configured staff exclusion, a hidden parent, excluded child work, a reserved page and mixed decision entries. The model input, terminal brief, file passed to the mock publisher and meeting history excluded the protected material. Eligible content remained visible and the private document stream retained the authorized page. There are no new permission queries. Check recipients separately.
+
+### F03. Scheduled continuation
+
+With 11 files, a one-page budget and an edit to the first file between runs, coverage went from partial to unavailable twice. Now it goes from partial to partial to complete. While partial, no evidence from the root was available. Completion returned one revised document and ten unchanged documents.
+
+I allowed one automatic restart per unfinished scan for a changed inventory within the approved scope. The replacement starts with a fresh verification time, empty cursor and no inherited evidence. The retry is recorded before reading a batch. The existing lock, per-run budget and 24-hour expiry still apply. Tests cover interruption, repeated changes, hard limits, disconnection, denied access and expiry. [Recovery](AUTOMATION.md#knowledge-refresh) depends on the cause.
+
+### F04. Passage selection and partial answers
+
+All four required values were already extracted and their pages retrieved. The citation selected an unrelated opening block because the rule used the expanded term. The displayed passages now show BTL10 at 55 minutes, RTL2 at 21, ETL6 at 42 and ZTL10 at 44. I used explicit uppercase definitions in verified citations to rank blocks within the selected pages and kept adjacent exception wording. The searches and extraction limits are unchanged. Tests also cover a missing value, an unresolved rule and truncation.
+
+| Paired lexical run | Required records before and after | Required passages before and after | Correct outcomes before and after | Expected gaps preserved |
+|---|---|---|---|---|
+| M4 varied review cases | 76/94 both | 72 to 76 of 94 | 39 to 43 of 63 | 23/23 both |
+| Fresh synthetic check | 78/97 both | 71 to 78 of 97 | 37 to 44 of 63 | 14/14 both |
+
+The first set is now a regression set. The second used the same varied generator, scoring and budgets below with seeds 241879, 737101 and 502173 at levels 0, 1 and 2 respectively. On the first set, 18 paraphrases still lacked shared vocabulary and two target comparisons remained ambiguous. Adjacent wording checks can miss distant qualifications. Inspect original passages before relying on them. ADR 0003 remains in force.
+
+A skipped PDF previously suppressed the Juniper decision comparison. The answer now remains partial and explains, with citations, why the proposal cannot replace the recorded decision. A separate test retains the Jira observation of 91% against a 95% target even with a conflicting file claiming 99%. Only the verified operational records support the four percentage point difference. Files cannot supply a missing observation or settle authority, applicability or supersession.
+
+### Verification and remaining acceptance
+
+Python 3.13 passed 163 focused tests and 985 tests in full discovery. Synthetic Windows flags covered ordinary, pinned, unpinned, offline, recall, junction, symbolic link and other reparse cases. The scanner now checks enumeration metadata before a path lookup. A simulated recall-on-open entry never reached the file reader. I chose to withhold explicitly unpinned items and retain the blanket reparse exclusion even for pinned documents.
+
+Actual synchronized SharePoint and UNC behaviour, including unintended hydration, remains unverified. Follow the [provider procedure and Microsoft references](FILES.md#windows-folder-validation) with approved synthetic content before relying on either. No live organizational access, production schedules, model qualification, release or merge. Owner acceptance and M1.3 remain pending.
+
+## Original disposition and everyday tasks
 
 All eight packages have an implementation and synthetic checks. The comparisons below distinguish measured runs from command paths inferred from the interfaces. No timing or independent usability benefit is assumed.
 
@@ -19,7 +60,7 @@ All eight packages have an implementation and synthetic checks. The comparisons 
 
 For operating instructions see [everyday commands](EVERYDAY.md), [folders](FILES.md), [refresh](AUTOMATION.md#knowledge-refresh) and [upgrade recovery](../INSTALL.md#protect-your-working-data).
 
-## Evidence and gaps
+## Original evidence and gaps at 7eef441
 
 I ran `What was approved for Orchid?` lexically with the same mocked Jira and Confluence records from `tests/test_knowledge.py` and a synthetic library. With a limit of 20, main returned eight citations. The candidate returned those eight plus eight files. The default five on the candidate showed the decision history and Jira evidence, with a limit warning. Expand the question before assuming coverage. A larger trial exposed direct matches lost behind the twelve-record relationship traversal limit. Direct references now remain inspectable beyond that limit. Traversal is still bounded and disclosed.
 
@@ -48,7 +89,7 @@ The accepted M4 hybrid result remains 92/94 records and 39/63 correct. No broad 
 - Saved inputs, original reference numbers and meeting selections stay unencrypted in private local state until explicitly forgotten. They survive knowledge purge. Saved references never confer visibility. Reopening uses current access and data. Operational files can retain their existing shared paths. Protect the actual folders, credentials, shell history, redirected streams and backups. The expanded daily view includes private text. File evidence and personal notes stay out of shared drafts and publishing. Leadership sharing still requires explicit authorization.
 - Factual mode is explicit. Optional drafting stops after failure with a request timeout capped at 30 seconds. The network timeout leaves total runtime dependent on source and server behaviour. Complete factual output may advance normal comparisons. No generated knowledge conclusions, new graph or classification work, historical migration or factory integration.
 
-## Installation and review boundary
+## Original installation and review boundary
 
 I installed an archive of main and then the local candidate into an isolated Python 3.13 environment, using the installed entry point outside the checkout with synthetic credentials and HTTP endpoints. This exercised non-editable pip replacement and `pm update --config-only`. Inbox, daily list, changes, Planning and leadership checkpoints and the SQLite file were byte-identical immediately after upgrade. The environment reference survived. With current settings the original Jira verification time stayed available. Adding missing defaults to an older config instead caused a settings mismatch and safe withholding. Old operational cache entries are left on disk and new scoped keys may require fresh reads.
 
