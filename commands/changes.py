@@ -9,6 +9,8 @@ sprint, or the whole backlog, as new.
 """
 
 import datetime as dt
+import hashlib
+import json
 import sys
 
 from core import comments, metrics, output, page_summaries, pages, paths, progress
@@ -645,9 +647,23 @@ def _memory(payload, previous):
     }
 
 
+def _checkpoint(cfg):
+    """Seed a new subset from the full catch-up, then compare it independently."""
+    primary = paths.changes_path(cfg)
+
+    def scope(streams):
+        return sorted((ws.get("product") or "", ws["abbrev"]) for ws in streams)
+
+    selected = scope(cfg.get("_workstreams") or [])
+    if selected == scope(cfg.get("workstreams") or []):
+        return primary, state.load_checkpoint(primary)
+    key = hashlib.sha256(json.dumps(selected).encode()).hexdigest()[:20]
+    path = primary + "." + key
+    return path, state.load_checkpoint(path) or state.load_checkpoint(primary)
+
+
 def run(cfg, args):
-    path = paths.changes_path(cfg)
-    previous = state.load_checkpoint(path)
+    path, previous = _checkpoint(cfg)
     if not isinstance(previous, dict):
         previous = {}
     last = _date(previous.get("_through"))
