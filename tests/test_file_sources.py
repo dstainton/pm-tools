@@ -134,6 +134,67 @@ class Library(unittest.TestCase):
         self.assertFalse(self.find("Orchid"))
         self.assertEqual(knowledge.purge(self.db), 2)
 
+    def scheduled(self, pages=1):
+        source = "files:Plans"
+        with knowledge.writer(self.cfg):
+            return knowledge.refresh(self.db, self.cfg, [source], pages, False, True, lambda msg: None)[source]
+
+    def test_scheduled_inventory_change(self):
+        for i in range(11):
+            (self.folder / f"{i}.txt").write_text("Orchid")
+        self.assertEqual(self.scheduled()["status"], "partial")
+        (self.folder / "0.txt").write_text("Changed policy")
+        recovered = self.scheduled()
+        self.assertFalse(self.find("Orchid"))
+        finished = self.scheduled()
+        self.assertEqual((recovered["status"], finished["status"]), ("partial", "complete"))
+        self.assertEqual(len(self.find("Changed")), 1)
+        self.assertEqual(len(self.find("Orchid", limit=20)), 10)
+
+    def test_recovery_budget_survives_interruption_and_stops_on_churn(self):
+        for i in range(11):
+            (self.folder / f"{i}.txt").write_text("Original")
+        self.scheduled()
+        path = self.folder / "0.txt"
+        path.write_text("New text")
+        with patch.object(files.Feed, "page", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.scheduled()
+        self.assertEqual(knowledge.last_refresh(self.db)["result"], "interrupted")
+        self.assertFalse(self.find("Original"))
+        self.assertEqual(self.scheduled()["status"], "partial")
+        path.write_text("Still changing")
+        failed = self.scheduled()
+        self.assertEqual(failed["status"], "unavailable")
+        self.assertIn("--restart", failed["reason"])
+        with patch.object(files.Feed, "inventory") as inventory:
+            self.assertEqual(self.scheduled(), failed)
+            inventory.assert_not_called()
+        self.assertFalse(self.find("Original"))
+        self.assertEqual(self.sync(restart=True)["status"], "complete")
+        self.assertEqual(len(self.find("changing")), 1)
+
+    def test_scheduled_expiry_limits_and_access_failures(self):
+        for i in range(11):
+            (self.folder / f"{i}.txt").write_text("Original")
+        prior = self.scheduled()
+        with patch.object(knowledge, "MAX_AGE", -1), patch.object(files.Feed, "inventory") as inventory:
+            self.assertEqual(self.scheduled()["status"], "stale")
+            self.assertFalse(self.find("Original"))
+            inventory.assert_not_called()
+        with patch.object(files.Feed, "inventory", side_effect=FileNotFoundError):
+            failed = self.scheduled()
+            self.assertEqual(failed["started"], prior["started"])
+            self.assertIn("connection", failed["reason"])
+        with patch.object(files.Feed, "inventory", side_effect=PermissionError):
+            self.assertEqual(self.scheduled()["status"], "restricted")
+        self.assertFalse(self.find("Original"))
+        self.cfg["file_roots"][0]["max_files"] = 2
+        capped = self.scheduled()
+        self.assertIn("File limit", capped["reason"])
+        with patch.object(files.Feed, "inventory") as inventory:
+            self.assertEqual(self.scheduled(), capped)
+            inventory.assert_not_called()
+
     def test_bounded_continuation_omissions_and_recovery(self):
         for i in range(11):
             (self.folder / f"{i}.txt").write_text("Orchid")

@@ -119,6 +119,9 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None):
     try:
         for source, prior in states.items():
             if not restart:
+                if scheduled and prior.get("restart_required"):
+                    note(f"{source}: {prior['reason']}")
+                    continue
                 if scheduled and prior["status"] == "stale" and not prior.get("finished"):
                     note(f"{source} expired before verification. Check pm knowledge status.")
                     continue
@@ -128,7 +131,7 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None):
                         note(f"{source} already verified. Continuing other sources.")
                         continue
             (start or note)(f"Collecting {source} evidence and indexing locally")
-            states[source] = sync(db, cfg, source, pages, restart, note)
+            states[source] = sync(db, cfg, source, pages, restart, note, scheduled=scheduled)
     except KeyboardInterrupt:
         if scheduled:
             with db:
@@ -251,7 +254,15 @@ def _counts(db, state):
                  metadata_only=state["empty"] - (total-indexed))
 
 
-def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
+def _new_scan(state, started, prior=None):
+    return dict(generation=uuid.uuid4().hex, started=started, cursor=None, visited=[],
+                prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
+                scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
+                duplicates=0, unchanged=0, excluded=0, pages=0, removed=0,
+                status="interrupted", failed=0, uncommitted=0, reason="")
+
+
+def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *, scheduled=False):
     """Commit each inventory page, its children and its continuation as a unit."""
     from core import knowledge_sources, file_sources
     files = file_sources.roots(cfg)
@@ -262,18 +273,16 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
     with db:
         db.execute("BEGIN IMMEDIATE")
         state = _scan(db, cfg, source)
+        if not restart and state.get("restart_required"):
+            return status(db, cfg, [source])[source]
         if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
-            state = dict(generation=uuid.uuid4().hex, started=now(), cursor=None, visited=[],
-                         prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
-                         scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
-                         duplicates=0, unchanged=0, excluded=0, pages=0, removed=0)
-        if source in files and state.get("cursor") and state.get("status") == "unavailable":
-            # Preserve the manifest until an explicit restart after a changed inventory.
-            note("Checking the saved file inventory before resuming")
-        state.update(status="interrupted", failed=0, uncommitted=0, reason="")
+            state = _new_scan(state, now(), prior)
+        else:
+            state.update(status="interrupted", failed=0, uncommitted=0, reason="")
         _save(db, source, signature, state)
     pending = 0
+    recovery = {}
     try:
         def previous(kind, key):
             instance = str(Path(files[source]["path"])) if source in files else cfg[source]["base_url"].rstrip("/")
@@ -283,14 +292,29 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
             return json.loads(row[0]) if row else None
 
         factory = file_sources.Feed if source in files else knowledge_sources.Feed
+        inventory_start = now()
         feed = factory(cfg, source, note, previous if state["prior"] else None)
+        changed = state.get("inventory_changed") or state.get("plan", feed.signature) != feed.signature
+        if changed and source in files:
+            if not scheduled or state.get("restarted"):
+                raise file_sources.InventoryChanged("Folder changed during continuation.")
+            # No old cursor or evidence can count towards the replacement scan.
+            # Record the single retry before reading even the first batch.
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                current = _scan(db, cfg, source)
+                if current.get("generation") != state["generation"] or current["status"] != "interrupted":
+                    raise ValueError("Collection changed or expired")
+                state = _new_scan(state, inventory_start)
+                state.update(restarted=True, plan=feed.signature)
+                _save(db, source, signature, state)
+            feed.previous = None
+            note(f"{source}: inventory changed. Rechecking this folder from the beginning once.")
+        elif changed:
+            raise ValueError("Scope changed")
         if source in files:
             feed.notes["unreadable, encrypted or parser limit"] = state.get("excluded", 0)
             feed.notes = {k: v for k, v in feed.notes.items() if v}
-        if state.get("plan", feed.signature) != feed.signature:
-            if source in files:
-                raise file_sources.FileProblem("Folder changed during continuation. Retry with --restart.")
-            raise ValueError("Scope changed")
         state["plan"] = feed.signature
         state["scopes"] = len(feed.plan)
         state["limitations"] = feed.limitations
@@ -330,10 +354,23 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
         raise
     except Exception as exc:
         code = getattr(getattr(exc, "response", None), "status_code", None)
-        if isinstance(exc, file_sources.FileProblem):
-            outcome, reason = "unavailable", str(exc)
+        if isinstance(exc, file_sources.InventoryChanged):
+            outcome = "unavailable"
+            if state.get("restarted"):
+                recovery["restart_required"] = True
+                reason = ("Folder keeps changing. Wait for a stable copy or narrow the folder, "
+                          "then run pm knowledge sync --source files --restart.")
+            else:
+                recovery["inventory_changed"] = True
+                reason = ("Folder changed. Scheduled refresh can restart once. "
+                          "To retry now run pm knowledge sync --source files --restart.")
+        elif isinstance(exc, file_sources.FileProblem):
+            recovery["restart_required"] = True
+            outcome, reason = "unavailable", str(exc) + " Then run pm knowledge sync --source files --restart."
         elif code in (401, 403, 404) or isinstance(exc, PermissionError):
             outcome, reason = "restricted", "Missing or denied access. Check permissions and sync again."
+        elif source in files and isinstance(exc, OSError):
+            outcome, reason = "unavailable", "Check the folder connection and access, then retry sync."
         elif isinstance(exc, sources.IncompleteMembership):
             outcome, reason = "unavailable", str(exc)
         elif isinstance(exc, sqlite3.Error):
@@ -344,7 +381,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
         db.execute("BEGIN IMMEDIATE")
         saved = _scan(db, cfg, source)
         if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
-            saved.update(status=outcome, reason=reason, uncommitted=pending, failed=int(outcome != "partial"))
+            saved.update(status=outcome, reason=reason, uncommitted=pending, failed=int(outcome != "partial"),
+                         **recovery)
             _save(db, source, signature, saved)
     return status(db, cfg, [source])[source]
 

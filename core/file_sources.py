@@ -17,7 +17,11 @@ DEFAULT_EXCLUDES = [".*", "~$*", "*.tmp", "node_modules", "__pycache__"]
 
 
 class FileProblem(ValueError):
-    pass
+    """The approved settings or a resource limit need attention."""
+
+
+class InventoryChanged(FileProblem):
+    """The observed bytes or inventory changed during this scan."""
 
 
 def roots(cfg):
@@ -77,7 +81,7 @@ def _matches(fd, path, stamp):
 def _read(path, stamp, limit):
     info = _check(path)
     if not stat.S_ISREG(info.st_mode) or _stamp(info) != stamp or info.st_size > limit:
-        raise FileProblem("File changed. Run pm knowledge sync --source files --restart.")
+        raise InventoryChanged("File changed. Run pm knowledge sync --source files --restart.")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     if os.open in os.supports_dir_fd:
         # Pin each parent instead of resolving a checked path again on open.
@@ -94,10 +98,10 @@ def _read(path, stamp, limit):
         fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as handle:
         if not _matches(fd, path, stamp):
-            raise FileProblem("File changed during read. Restart this scan.")
+            raise InventoryChanged("File changed during read. Restart this scan.")
         data = handle.read(limit + 1)
         if len(data) != info.st_size or not _matches(fd, path, stamp):
-            raise FileProblem("File changed during read. Restart this scan.")
+            raise InventoryChanged("File changed during read. Restart this scan.")
         return data
 
 
@@ -196,6 +200,6 @@ class Feed:
         if end >= len(self.files):
             self.notes = {k: v for k, v in self.notes.items() if k.startswith("unreadable")}
             if knowledge.digest(self.inventory()) != self.signature:
-                raise FileProblem("Folder changed. Restart with pm knowledge sync --source files --restart.")
+                raise InventoryChanged("Folder changed. Restart with pm knowledge sync --source files --restart.")
         self.limitations[:] = [f"{n} skipped ({reason}). Check originals." for reason, n in self.notes.items()]
         return batch, end if end < len(self.files) else None, len(portion)-len(batch)

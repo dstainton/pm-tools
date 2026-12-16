@@ -179,10 +179,15 @@ def _print(data):
                 "duplicates", "excluded", "removed", "uncommitted", "failed")))
         for limitation in state.get("limitations", []):
             print("  " + limitation)
+        if state.get("restarted"):
+            print("  Inventory changed. Restarted once with a fresh scan.")
         if state.get("reason"):
             print("  " + state["reason"])
     if not coverage or any(s["status"] != "complete" for s in coverage.values()):
-        print("Coverage incomplete. Unverified sources withheld. Check settings and run pm knowledge sync.")
+        if any(s.get("restart_required") for s in coverage.values()):
+            print("Coverage incomplete. Unverified sources withheld. Follow the restart instructions above.")
+        else:
+            print("Coverage incomplete. Unverified sources withheld. Check settings and run pm knowledge sync.")
     for row in data.get("results", []):
         meta = row["metadata"]
         when = meta.get("event_at") or meta.get("updated_at") or meta.get("created_at") or "date unknown"
