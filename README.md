@@ -347,9 +347,20 @@ Ask quotes the selected records and flags gaps, proposals and possible conflicts
 
 Ask uses the local snapshot without an automatic refresh. It follows explicit renames, abbreviations, Jira blockers and replacement decisions. It can compare a measured value with a matching target. Paraphrases, competing rules and indirect connections can still be missed. It shows up to five records by default. Narrow a broad question or use `--limit 10` for more. `--as-of` compares decision effective dates using retained evidence. It cannot reconstruct a past snapshot.
 
-For a wording mismatch, try `pm knowledge ask "How do I get my money back?" --assist`. After an eligible miss, this sends **only the question** to your configured local model on 127.0.0.1 or ::1. Use it only with an authorized local server that keeps prompts private. Check its logging settings. Alternate terms can surface unrelated evidence. Confirm the wording before relying on a lead. By default ask makes no model requests.
+**Choosing how to search**
 
-For meaning-based matches, use `pm knowledge ask "How quickly should we reply to complaints?" --hybrid`. **This sends the question and scoped titles and passages to the local embedding server.** Only enable it with an authorized private, batch-capable `classification.endpoint` on 127.0.0.1 or ::1 and a suitable `classification.model`. Check server logging and retention first. The first query can take time. The unencrypted local snapshot retains passage embeddings until the corresponding evidence is replaced or removed. Questions and their vectors are never saved by pm-tools. Use a distinct model identifier when changing weights. Narrow the scope for speed. If ranking is unavailable or incomplete, the command reports a warning and uses lexical retrieval.
+- **Lexical** uses words and explicit links. Use `pm knowledge ask "What changed for APP-17?" --lexical` to prevent all model calls.
+- **Hybrid** adds matches based on meaning. It sends the question and scoped titles and passages to a local embedding server. Check its access, logging and retention settings first. Use `--hybrid` to authorize one question.
+- To prefer hybrid automatically, choose an approved, batch-capable `classification.endpoint` on 127.0.0.1 or ::1 and set `classification.model` to its model ID in your config. Then set the following permission. Existing installations stay lexical until authorized.
+
+```yaml
+knowledge:
+  allow_embeddings: true
+```
+
+Ask reports the retrieval mode and warns when it falls back to lexical search. JSON includes `retrieval` and `fallback`. The first hybrid query can take time. The unencrypted snapshot retains passage vectors until evidence changes or is removed. Use a distinct model ID when changing weights. pm-tools does not store questions or their vectors.
+
+Separately, `--assist` can send the question alone to an approved local chat model for alternate terms after a miss. It cannot be combined with `--lexical`. Answers use source extracts and deterministic comparisons. [Generated synthesis is deferred](docs/decisions/0003-hybrid-knowledge.md).
 
 Selected extracts show source wording. Related evidence and semantic leads can help narrow a question even when they cannot establish the requested fact. Check the source before relying on an interpretation.
 

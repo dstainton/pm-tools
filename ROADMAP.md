@@ -8,6 +8,8 @@ Implementation of M0, M1, M2 and M3 is complete and accepted. **M1.3 human adopt
 - M1 guided setup and M2 reliability work merged in [#114](https://github.com/dstainton/pm-tools/pull/114) and [#121](https://github.com/dstainton/pm-tools/pull/121).
 - M3 unified knowledge foundation merged in [#122](https://github.com/dstainton/pm-tools/pull/122) with the documented limitations.
 
+The owner concluded M4 with [hybrid evidence retrieval and deterministic reasoning](docs/decisions/0003-hybrid-knowledge.md). [PR #123](https://github.com/dstainton/pm-tools/pull/123) awaits independent review and explicit merge authorization. Further model-assisted interpretation, iterative gathering and generated synthesis are deferred pending demonstrated user need. M5 has not started.
+
 Drew Stainton approved M0C decisions D01–D07 on 2026-12-14 and subsequently approved the roadmap, assignment identifiers and sequence below. Each implementation assignment still requires separate owner authorization.
 
 The [North Star](NORTH_STAR.md), [architecture](docs/ARCHITECTURE.md) and [ADR 0002](docs/decisions/0002-evidence-first-knowledge.md) govern the work. Apply [accessibility](docs/ACCESSIBILITY.md) and [knowledge integrity](docs/KNOWLEDGE-INTEGRITY.md) throughout.
@@ -43,7 +45,7 @@ The [North Star](NORTH_STAR.md), [architecture](docs/ARCHITECTURE.md) and [ADR 0
 | Order | Dependency and scope | Evidence for review |
 |---|---|---|
 | 8 · M3 (accepted) | Build on validated source scope and reliable persistence. Reuse collectors, normalization, SQLite and search without requiring semantic classification or migrating all commands. | Reconcile synthetic source counts with indexed evidence, explain every omission and reproduce citations after refresh and interruption. |
-| 9 · M4 | Use M3 provenance and permission controls for scoped retrieval and bounded assistance. Exclude general enterprise search. | Measure relevant evidence found and missed, unsupported claims, correct supersession and abstention on reviewed cases. Check for unauthorized disclosures. |
+| 9 · M4 | Prefer authorized hybrid retrieval over M3 evidence. Retain lexical operation, cited comparisons and explicit gaps. | Measure relevant evidence found and missed, unsupported claims, correct supersession and abstention on reviewed cases. Check for unauthorized disclosures. |
 | 10 · M5 | Integrate evaluated M4 results into selected awareness, register and reporting tasks. Retain human decisions and approval of writes. | Compare task completion and manual follow-ups with existing workflows. Verify traceability, outstanding-item visibility and audience separation. |
 
 Review outcomes and limitations with the owner before advancing. Additional architectural complexity requires a demonstrated need and comparative evaluation.

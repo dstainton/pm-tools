@@ -19,5 +19,6 @@ Only the owner accepts or supersedes durable decisions. Proposed records are not
 
 ## Decision index
 
+- [ADR 0003, hybrid retrieval and deterministic reasoning](0003-hybrid-knowledge.md) · Accepted 2026-12-16
 - [ADR 0002, shared local evidence](0002-evidence-first-knowledge.md) · Accepted 2026-12-14
 - [ADR 0001, knowledge graph](0001-pm-knowledge-graph-foundation.md) · Superseded by ADR 0002
