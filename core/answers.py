@@ -167,7 +167,12 @@ def _citation(row, terms, number, window=None):
     location = "title or metadata"
     quote = row["title"] or ", ".join(meta.get("labels", []))
     if not meta["body_empty"]:
-        if row["source"] == "confluence":
+        if kind == "file":
+            def score(block):
+                text = " ".join(block).casefold()
+                return (sum(term in text for term in terms), bool(window and block[1] in window))
+            location, quote = max(row["structure"], key=score)
+        elif row["source"] == "confluence":
             blocks = [(i, block[1]) for i, block in enumerate(row["structure"], 1)
                       if block[0] not in ("td", "th")]
             if blocks:
@@ -191,6 +196,12 @@ def _citation(row, terms, number, window=None):
                 location, quote = "summary and description", quote + " / " + description
         else:
             location, quote = kind, row["passage"]
+    if len(quote) > 360 and kind == "file":
+        # Keep a buried match in view without changing the source locator.
+        pos = max((quote.casefold().find(t) for t in terms), default=0)
+        if pos > 300:
+            quote = "..." + quote[pos-100:]
+            location += " (excerpt)"
     item = {k: row[k] for k in ("reference", "source", "source_key", "kind", "url", "retrieved", "title")}
     item.update(number=number, quote=quote[:360], truncated=len(quote) > 360, location=location,
                 properties=props, status=props.get("Status") or meta.get("status"),
@@ -325,6 +336,9 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         raise ValueError("Use an effective date such as 2025-04-01.")
     sources = [scope["source"]] if scope.get("source") else knowledge_sources.configured(cfg)
 
+    if scope.get("source") == "files":
+        sources = [s for s in knowledge_sources.configured(cfg) if s.startswith("files:")]
+
     def coverage_state():
         return {source: {key: value for key, value in state.items()
                          if key in ("status", "started", "finished", "limitations", "reason")}
@@ -397,6 +411,11 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         return result
     cites = [_citation(row, terms, i, hints.get(row["reference"])) for i, row in enumerate(rows, 1)]
     result["citations"] = cites
+    if any(c["kind"] == "file" for c in cites):
+        gaps.append("File extracts are leads. Confirm authority, effective dates and competing copies at source.")
+        result["next_action"] = "Inspect the location with pm knowledge show REFERENCE. Check the original."
+    if any(s.startswith("files:") and v.get("limitations") for s, v in coverage.items()):
+        gaps.append("Some files were skipped. Check pm knowledge status.")
     if hints:
         gaps.append("Semantic leads only. Verify relevance against the cited passages.")
         if capped:

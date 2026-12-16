@@ -24,6 +24,15 @@ def _scope(rows, value):
 
 def _run(db, cfg, args):
     action = args.action
+    if action == "add-folder":
+        from commands.file_setup import configure
+        return configure(cfg, args)
+    configured = knowledge_sources.configured(cfg)
+    all_sources = knowledge.available(db, cfg)
+    selected = [args.source] if args.source else configured
+    if args.source == "files":
+        selected = [s for s in (all_sources if action in ("status", "purge") else configured)
+                    if s.startswith("files:")]
     retrieval = getattr(args, "retrieval", "auto")
     if action != "ask" and retrieval != "auto":
         raise ValueError("Use --lexical and --hybrid only with ask.")
@@ -41,11 +50,9 @@ def _run(db, cfg, args):
     if action == "purge":
         if not args.yes:
             raise ValueError("This deletes local knowledge and checkpoints. Add --yes to confirm.")
-        return {"removed": knowledge.purge(db, [args.source] if args.source else knowledge.SOURCES)}
-    configured = knowledge_sources.configured(cfg)
-    selected = [args.source] if args.source else configured
+        return {"removed": knowledge.purge(db, selected if args.source else all_sources)}
     if action == "status":
-        states = knowledge.status(db, cfg, selected if args.source else knowledge.SOURCES)
+        states = knowledge.status(db, cfg, selected if args.source else all_sources)
         return {"coverage": {s: v for s, v in states.items()
                              if s in selected or v["status"] != "not collected"}}
     if action == "sync":
@@ -107,6 +114,9 @@ def _print_answer(data):
 
 
 def _print(data):
+    if "configured" in data:
+        print(data["configured"])
+        return
     if "outcome" in data:
         return _print_answer(data)
     if "removed" in data:
@@ -114,7 +124,7 @@ def _print(data):
         return
     coverage = data["coverage"]
     for source, state in coverage.items():
-        print(f"{source}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
+        print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
         if "scanned" in state:
             print("  " + ", ".join(f"{state[k]} {k}" for k in (
                 "scanned", "retrieved", "committed", "indexed", "unchanged", "empty", "metadata_only", "unindexed",
@@ -139,6 +149,10 @@ def _print(data):
             print("Reused " + meta["reused_content"] + ". Visibility rechecked.")
         if meta.get("historical"):
             print("Historical event")
+        if row["kind"] == "file":
+            print(_safe(f"File modified {when} | SHA-256 {meta['sha256']}"))
+            print(_safe(f"Document metadata {meta['document']} | scope {row['scopes']}"))
+            print("Confirm authority and effective date independently.")
         if "structure" in row:
             for field, value in meta.get("properties", {}).items():
                 print(_safe(f"{field}: {value}"))
@@ -163,7 +177,7 @@ def run(cfg, args):
                 data = _run(db, cfg, args)
             if args.action == "sync" and any(s["status"] != "complete" for s in data["coverage"].values()):
                 code = 1
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, EOFError):
             message = "Cancelled. Run pm knowledge sync to resume." if args.action == "sync" else "Cancelled."
             data, code = {"error": message}, 130
         except ValueError as exc:

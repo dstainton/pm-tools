@@ -1,0 +1,132 @@
+import os
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from core import answers, file_sources as files, knowledge
+from tests import test_knowledge
+
+
+def package(path, entries):
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, xml in entries.items():
+            archive.writestr(name, xml)
+
+
+def root(folder):
+    return dict(name="Plans", path=str(folder), formats=list(files.FORMATS), exclude=["Private"],
+                project="APP", product="P", workstream="W", max_files=100, max_mb=1)
+
+
+class Library(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name, "library")
+        self.folder.mkdir()
+        self.cfg = dict(state=dict(local_path=str(self.folder.parent / "state")),
+                        file_roots=[root(self.folder)], products=[dict(abbrev="P")],
+                        workstreams=[dict(abbrev="W", product="P")])
+        context = knowledge.connect(self.cfg)
+        self.db = context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+
+    def sync(self, **kw):
+        return knowledge.sync(self.db, self.cfg, "files:Plans", **kw)
+
+    def find(self, query=None, **kw):
+        return knowledge.retrieve(self.db, self.cfg, query, **kw)["results"]
+
+    def test_structures_and_cross_source_question(self):
+        package(self.folder / "policy.docx", {
+            "word/document.xml": '<doc xmlns="w"><body><p><pPr><pStyle val="Heading1"/></pPr>'
+                                 '<r><t>Orchid pilot</t></r></p><tbl><tr><tc><p><t>Orchid consent</t></p>'
+                                 '</tc></tr></tbl></body></doc>',
+            "docProps/core.xml": '<props><creator>Board</creator><revision>3</revision></props>'})
+        package(self.folder / "plan.pptx", {
+            "ppt/presentation.xml": '<p xmlns="s" xmlns:r="r"><sldIdLst><sldId r:id="r1"/></sldIdLst></p>',
+            "ppt/_rels/presentation.xml.rels": '<R><r Id="r1" Type="slide" Target="slides/s.xml"/></R>',
+            "ppt/slides/s.xml": '<s xmlns="s"><p><t>Launch</t></p></s>',
+            "ppt/slides/_rels/s.xml.rels": '<R><r Id="n" Type="notesSlide" Target="../notes.xml"/></R>',
+            "ppt/notes.xml": '<s xmlns="s"><p><t>Orchid needs permission</t></p></s>'})
+        package(self.folder / "lots.xlsx", {
+            "xl/workbook.xml": '<w xmlns="s" xmlns:r="r"><sheets><sheet name="Lots" r:id="s"/></sheets></w>',
+            "xl/_rels/workbook.xml.rels": '<R><r Id="s" Type="worksheet" Target="sheet.xml"/></R>',
+            "xl/sheet.xml": '<w xmlns="s"><sheetData><row><c r="A1" t="inlineStr"><is><t>Orchid 001</t></is></c>'
+                            '<c r="B1"><f>1+2</f><v>3</v></c></row></sheetData></w>'})
+        fixture = test_knowledge.EvidenceTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.cfg.update(file_roots=self.cfg["file_roots"])
+        for source in ("jira", "confluence", "files:Plans"):
+            self.assertEqual(fixture.sync(source)["status"], "complete")
+        for mode in ("lexical", "hybrid"):
+            with patch("core.knowledge_vectors.encode", side_effect=lambda cfg, rows: [[1., 0.]] * len(rows)):
+                result = answers.ask(fixture.db, fixture.cfg, "Orchid", limit=15, retrieval=mode)
+            self.assertEqual(result["retrieval"], mode)
+            self.assertEqual({c["source"] for c in result["citations"]}, {"jira", "confluence", "files:Plans"})
+            self.assertNotEqual(result["outcome"], "answer")
+            cites = {c["title"]: c for c in result["citations"]}
+            self.assertIn("B1=formula =1+2 (unverified cache 3)", cites["lots.xlsx"]["quote"])
+            self.assertIn("001", cites["lots.xlsx"]["quote"])
+            self.assertEqual(cites["plan.pptx"]["location"], "slide 1 notes")
+            row = fixture.hits(None, reference=cites["policy.docx"]["reference"])[0]
+            self.assertIn("table 1 row 1", row["passage"])
+            self.assertEqual(row["metadata"]["document"]["creator"], "Board")
+
+    def test_incremental_revisions_duplicates_and_access(self):
+        left = self.folder / "one.csv"
+        right = self.folder / "two.csv"
+        for path in (left, right):
+            path.write_text("Name,Id\nOrchid,0002")
+        self.assertEqual(self.sync()["indexed"], 2)
+        rows = self.find("Orchid", product="P", source="files")
+        self.assertFalse(self.find("Orchid", product="Q"))
+        self.assertEqual(len({r["reference"] for r in rows}), 2)
+        with patch("core.file_sources.subprocess.run") as parser:
+            self.assertEqual(self.sync()["unchanged"], 2)
+            parser.assert_not_called()
+        left.write_text("Name,Id\nOrchid,0099")
+        self.assertEqual(self.sync()["removed"], 0)
+        first = next(r for r in rows if r["title"] == left.name)
+        self.assertFalse(self.find(reference=first["reference"]))
+        right.rename(self.folder / "three.csv")
+        self.assertEqual(self.sync()["removed"], 1)
+        with patch("core.file_sources._read", side_effect=PermissionError):
+            self.assertFalse(self.find("Orchid"))
+            self.assertEqual(self.sync()["status"], "restricted")
+        self.folder.rename(self.folder.parent / "disconnected")
+        self.assertEqual(self.sync()["status"], "unavailable")
+        self.assertFalse(self.find("Orchid"))
+        self.assertEqual(knowledge.purge(self.db), 2)
+
+    def test_bounded_continuation_omissions_and_recovery(self):
+        for i in range(11):
+            (self.folder / f"{i}.txt").write_text("Orchid")
+        (self.folder / "bad.pdf").write_text("broken")
+        (self.folder / "other.doc").write_text("legacy")
+        (self.folder / "Private").mkdir()
+        (self.folder / "Private" / "personal.md").write_text("private")
+        (self.folder / "index.html").write_text('<p>Orchid</p><script>phonehome</script><a href="target">link</a>')
+        self.assertEqual(self.sync(pages=1)["status"], "partial")
+        self.assertFalse(self.find("Orchid"))
+        result = self.sync()
+        self.assertEqual(result["indexed"], 12)
+        self.assertEqual(result["excluded"], 1)
+        self.assertEqual(len(result["limitations"]), 2)
+        self.assertFalse(self.find("phonehome"))
+        self.assertFalse(self.find("private"))
+        self.assertTrue(self.find("target"))
+
+    @unittest.skipIf(os.name == "nt", "Creating Windows links can require local privileges")
+    def test_outside_link_and_ancestor_rejected(self):
+        secret = self.folder.parent / "other.txt"
+        secret.write_text("private")
+        (self.folder / "link.txt").symlink_to(secret)
+        self.assertEqual(self.sync()["indexed"], 0)
+        alias = self.folder.parent / "alias"
+        alias.symlink_to(self.folder)
+        self.cfg["file_roots"][0]["path"] = str(alias)
+        self.assertEqual(self.sync()["status"], "restricted")

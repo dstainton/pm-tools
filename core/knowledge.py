@@ -38,6 +38,9 @@ def _uncached(cfg):
 
 def boundary(cfg, source):
     cfg = _uncached(cfg)
+    if source.startswith("files:"):
+        from core.file_sources import roots
+        return digest([1, roots(cfg).get(source), cfg.get("products"), cfg.get("workstreams")])
     # Never persist credentials. Account, credential and membership changes invalidate access.
     keys = [source, "products", "workstreams", "membership", "queries", "_queries"]
     if source == "confluence":
@@ -97,7 +100,15 @@ def _remove(db, source, keep=None):
     return count
 
 
-def purge(db, sources=SOURCES):
+def available(db, cfg):
+    from core.file_sources import roots
+    return list(SOURCES) + sorted(set(roots(cfg)) | {
+        r[0] for r in db.execute("SELECT source FROM scans WHERE source LIKE 'files:%'")})
+
+
+def purge(db, sources=None):
+    if sources is None:
+        sources = available(db, {})
     with db:
         db.execute("BEGIN IMMEDIATE")
         removed = sum(_remove(db, s) for s in sources)
@@ -118,7 +129,9 @@ def _scan(db, cfg, source):
     return state
 
 
-def status(db, cfg, sources=SOURCES):
+def status(db, cfg, sources=None):
+    if sources is None:
+        sources = available(db, cfg)
     return {s: {k: v for k, v in _scan(db, cfg, s).items()
                 if k not in ("generation", "cursor", "visited", "plan", "prior")}
             for s in sources}
@@ -180,32 +193,43 @@ def _counts(db, state):
 
 def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
     """Commit each inventory page, its children and its continuation as a unit."""
-    from core import knowledge_sources
-    if source not in SOURCES or pages < 1:
+    from core import knowledge_sources, file_sources
+    files = file_sources.roots(cfg)
+    if source not in (*SOURCES, *files) or pages < 1:
         raise ValueError("Choose a supported source and a positive page budget")
     cfg = _uncached(cfg)
     signature = boundary(cfg, source)
     with db:
         db.execute("BEGIN IMMEDIATE")
         state = _scan(db, cfg, source)
-        if restart or state["status"] not in ("partial", "unavailable", "interrupted"):
+        if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
             state = dict(generation=uuid.uuid4().hex, started=now(), cursor=None, visited=[],
                          prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
                          scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
                          duplicates=0, unchanged=0, excluded=0, pages=0, removed=0)
+        if source in files and state.get("cursor") and state.get("status") == "unavailable":
+            # Preserve the manifest until an explicit restart after a changed inventory.
+            note("Checking the saved file inventory before resuming")
         state.update(status="interrupted", failed=0, uncommitted=0, reason="")
         _save(db, source, signature, state)
     pending = 0
     try:
         def previous(kind, key):
-            identity = digest([source, cfg[source]["base_url"].rstrip("/"), kind, key])
+            instance = str(Path(files[source]["path"])) if source in files else cfg[source]["base_url"].rstrip("/")
+            identity = digest([source, instance, kind, key])
             row = db.execute("SELECT raw FROM evidence WHERE doc_id=? AND generation=?",
                              (identity, state["prior"])).fetchone()
             return json.loads(row[0]) if row else None
 
-        feed = knowledge_sources.Feed(cfg, source, note, previous if state["prior"] else None)
+        factory = file_sources.Feed if source in files else knowledge_sources.Feed
+        feed = factory(cfg, source, note, previous if state["prior"] else None)
+        if source in files:
+            feed.notes["unreadable, encrypted or parser limit"] = state.get("excluded", 0)
+            feed.notes = {k: v for k, v in feed.notes.items() if v}
         if state.get("plan", feed.signature) != feed.signature:
+            if source in files:
+                raise file_sources.FileProblem("Folder changed during continuation. Retry with --restart.")
             raise ValueError("Scope changed")
         state["plan"] = feed.signature
         state["scopes"] = len(feed.plan)
@@ -246,7 +270,9 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
         raise
     except Exception as exc:
         code = getattr(getattr(exc, "response", None), "status_code", None)
-        if code in (401, 403, 404):
+        if isinstance(exc, file_sources.FileProblem):
+            outcome, reason = "unavailable", str(exc)
+        elif code in (401, 403, 404) or isinstance(exc, PermissionError):
             outcome, reason = "restricted", "Missing or denied access. Check permissions and sync again."
         elif isinstance(exc, sources.IncompleteMembership):
             outcome, reason = "unavailable", str(exc)
@@ -266,11 +292,13 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None):
 def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
              product=None, workstream=None, limit=5, offset=0, page_id=None, inventory=False):
     """Bounded literal search or exact revision lookup, with the same access checks."""
-    if source and source not in SOURCES:
-        raise ValueError("Choose jira or confluence")
+    from core import file_sources
+    files = file_sources.roots(cfg)
+    if source and source not in (*SOURCES, "files", *files):
+        raise ValueError("Choose jira, confluence or files")
     if not 1 <= limit <= 50 or offset < 0:
         raise ValueError("Use a limit of 1 to 50 and a non-negative offset")
-    sources = [source] if source else list(SOURCES)
+    sources = list(files) if source == "files" else [source] if source else [*SOURCES, *files]
     where = ["e.visibility='organizational'"]
     params = []
     if inventory:
@@ -335,4 +363,18 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
             row["passage"] = ""
         row["passage"] = row["passage"] or ""
         row["verified_since"] = coverage[row["source"]]["started"]
+    for row in rows:
+        name = row["source"]
+        if name in files:
+            try:
+                if not file_sources.verify(cfg, name, row["source_key"], row["metadata"]):
+                    raise ValueError
+            except (OSError, ValueError, KeyError):
+                coverage[name] = dict(status="unavailable", reason="File access or revision changed. Retry sync.")
+                with db:
+                    scan = _scan(db, cfg, name)
+                    if scan.get("started") == row["verified_since"] and scan["status"] == "complete":
+                        scan.update(coverage[name], cursor=None)
+                        _save(db, name, boundary(cfg, name), scan)
+    rows = [r for r in rows if coverage[r["source"]]["status"] == "complete"]
     return dict(coverage=coverage, results=rows[:limit], more=len(rows) > limit)

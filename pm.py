@@ -749,7 +749,7 @@ def build_parser():
 
     p_knowledge = sub.add_parser(
         "knowledge", parents=[help_opts], help="Sync, search and ask about local Jira and Confluence evidence")
-    p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "ask", "purge"))
+    p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "ask", "purge", "add-folder"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
     p_knowledge.add_argument("--as-of", help="Compare decision effective dates on YYYY-MM-DD (ask)")
     modes = p_knowledge.add_mutually_exclusive_group()
@@ -761,7 +761,7 @@ def build_parser():
                              help="Try question-only loopback model terms after a miss (ask)")
     p_knowledge.add_argument("--context", help="One-time clarification or correction (ask)")
     p_knowledge.add_argument("--config", help="Settings file")
-    p_knowledge.add_argument("--source", choices=("jira", "confluence"))
+    p_knowledge.add_argument("--source", choices=("jira", "confluence", "files"))
     p_knowledge.add_argument("--project", help="Filter results by Jira project")
     p_knowledge.add_argument("--product", "-p", help="Filter results by product")
     p_knowledge.add_argument("--workstream", "-w", help="Filter results by workstream")

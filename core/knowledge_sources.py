@@ -19,7 +19,8 @@ def configured(cfg):
     result = ["jira"] if projects(cfg) else []
     if discovery_inventory._scopes(cfg) or cfg.get("registers"):
         result.append("confluence")
-    return result
+    from core.file_sources import roots
+    return result + list(roots(cfg))
 
 
 def _jira_children(jira, key, kind):
