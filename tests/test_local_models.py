@@ -104,6 +104,36 @@ class RecommendTests(unittest.TestCase):
             ids = ["Qwen4-35B-A3B-GGUF", "qwen3.5:2b", "Qwen3.5-4B-FLM"]
             self.assertEqual(local_models.recommend(ids, local_models.DEFAULT_RECOMMENDATIONS, ram)[0], expected)
 
+    def test_ollama_qwen4_download_and_installed_memory_limits(self):
+        provider = dict(endpoint=local_models.OLLAMA)
+        standard, small = "qwen4:35b-a3b", "qwen3.5:2b"
+        catalog = local_models.DEFAULT_RECOMMENDATIONS
+        for ram, free, expected in [(60, 44, standard), (64, None, standard),
+                                    (59, 48, small), (64, 43, small), (8, 4, small),
+                                    (None, None, None), (4, 3, None)]:
+            with self.subTest(ram=ram, free=free):
+                hw = dict(ram=ram, free=free, npu=None)
+                options = local_models.downloads(provider, hw)
+                self.assertEqual(options[0][0] if options else None, expected)
+                self.assertEqual(local_models.suggest([small, standard], catalog, hw)[0], expected)
+                if expected == standard:
+                    self.assertEqual(options, [(standard, 37), (small, 2)])
+                else:
+                    with self.assertRaises(ValueError):
+                        local_models.pull(provider, standard, hw, False)
+                self.assertEqual(local_models.downloads(provider, hw, True), [("embeddinggemma", 0.7)])
+
+    def test_qwen4_recommendation_checks_the_whole_variant(self):
+        variants = ["qwen4:35b-a3b-bf16", "qwen4:35b-a3b-gguf-bf16", "qwen4:35b-a3b-mlx-bf16",
+                    "Qwen4-35B-A3B-GGUF-BF16", "qwen4:35b-a3b-unknown"]
+        catalog = local_models.DEFAULT_RECOMMENDATIONS
+        hw = dict(ram=128, free=120, npu=None)
+        self.assertIsNone(local_models.recommend(variants, catalog, 128)[0])
+        self.assertIsNone(local_models.suggest(variants, [dict(models=["qwen4"])], hw)[0])
+        for name in ("qwen4:35b-a3b", "qwen4:35b-a3b-q4_K_M", "qwen4:latest", "Qwen4-35B-A3B-GGUF"):
+            self.assertEqual(local_models.suggest(variants + [name], catalog, hw)[0], name)
+        self.assertEqual(local_models.suggest(variants + ["qwen3.5:2b"], catalog, hw)[0], "qwen3.5:2b")
+
     def test_one_served_model_is_not_evidence_it_fits(self):
         chosen, _note = local_models.recommend(
             ["Qwen4-35B-A3B-GGUF"], local_models.DEFAULT_RECOMMENDATIONS, 16)
@@ -188,6 +218,21 @@ class HardwareTests(unittest.TestCase):
         with patch.object(local_models, "_request", side_effect=[
                 dict(data=[dict(id="proxy")]), dict(models=[dict(name="proxy", remote_host="remote")])]):
             self.assertFalse(local_models.probe([dict(endpoint=local_models.OLLAMA)])[0]["models"])
+
+    def test_large_ollama_alias_is_available_but_never_recommended(self):
+        provider = dict(name="Ollama", endpoint=local_models.OLLAMA)
+        large = "qwen4:35b-a3b"
+        for metadata in (dict(details=dict(quantization_level="BF16")), dict(size=114000000000)):
+            tags = [dict(name=large, **metadata), dict(name="qwen3.5:2b")]
+            replies = [dict(data=[dict(id=t["name"]) for t in tags]), dict(models=tags)]
+            with patch.object(local_models, "_request", side_effect=replies):
+                found = local_models.probe([provider])
+            hw = dict(system="Linux", arch="x86_64", ram=64, free=50, npu=None, gpus=[], preferred="Ollama")
+            with patch("sys.stdout", StringIO()) as out:
+                setup._print_scan(found, hw, local_models.DEFAULT_RECOMMENDATIONS, {})
+            self.assertIn(large, out.getvalue())
+            self.assertNotIn(large + " (recommended)", out.getvalue())
+            self.assertIn("qwen3.5:2b (recommended)", out.getvalue())
 
     def test_existing_hints_do_not_guarantee_fit(self):
         hw = dict(ram=64, free=19, npu=None)
@@ -368,6 +413,16 @@ class SetupTests(unittest.TestCase):
             text, _, _ = self._run(path, ["off", "yes"], [[]], section="model")
             self.assertFalse(yaml.safe_load(text)["knowledge"]["allow_embeddings"])
             self.assertFalse(yaml.safe_load(text)["model"]["endpoint"])
+
+    def test_ollama_large_download_needs_separate_approval(self):
+        server = dict(name="Ollama", endpoint=local_models.OLLAMA, models=[])
+        hw = dict(ram=64, free=48)
+        with patch.object(setup, "_ask", side_effect=["1", "y"]), patch.object(local_models, "pull") as pull, \
+                patch("sys.stdout", StringIO()) as out:
+            self.assertIsNone(setup._select_model(server, hw, False))
+            pull.assert_not_called()
+            self.assertIn("qwen4:35b-a3b  download about 37 GB (suggested download)", out.getvalue())
+            self.assertIn("temporary space", out.getvalue())
 
     def test_pull_requires_approval_and_visible_installation_before_save(self):
         server = dict(endpoint=local_models.LEMONADE, name="Lemonade", models=[], available=["Qwen3.5-2B-GGUF"])

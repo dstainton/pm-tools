@@ -721,14 +721,19 @@ def _print_scan(found, hw, recommendations, current):
     for number, provider in enumerate(found, 1):
         print(f"  {number}  {provider['name']}  {provider['endpoint']}")
         models = provider["models"]
-        preferred, note = local_models.suggest(models, recommendations, hw)
-        if local_models.chat_url(provider["endpoint"]) == current.get("endpoint"):
-            if current.get("name") in models:
-                preferred = current["name"]
+        oversized = provider.get("oversized", [])
+        eligible = [name for name in models if name not in oversized]
+        preferred, note = local_models.suggest(eligible, recommendations, hw)
+        selected = local_models.chat_url(provider["endpoint"]) == current.get("endpoint")
         if note:
             print("    " + note)
         for name in models:
-            print("    Chat", name, "(recommended)" if name == preferred else "")
+            label = "(recommended)" if name == preferred else ""
+            if selected and current.get("name") == name:
+                label = "(current)"
+            if name in oversized or ("qwen4" in name.lower() and "bf16" in name.lower()):
+                label += " (large build, check memory separately)"
+            print("    Chat", name, label)
         for name in provider.get("embeddings", []):
             print("    Embedding", name)
     print(f"For a new installation, consider {hw['preferred']} if supported.")

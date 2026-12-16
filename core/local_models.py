@@ -36,11 +36,19 @@ DEFAULT_ENDPOINTS = [
     {"name": "GPT4All", "endpoint": "http://127.0.0.1:4891/v1"},
 ]
 
+# Restrict recommendations to known builds. A prefix also matches BF16.
+QWEN4_OLLAMA = "qwen4:35b-a3b"
+QWEN4_GGUF = "Qwen4-35B-A3B-GGUF"
+QWEN4_BUILDS = (QWEN4_GGUF, QWEN4_OLLAMA, "qwen4:35b-a3b-q4_K_M", "qwen4:latest")
+QWEN4_IDS = frozenset(mid.lower() for mid in QWEN4_BUILDS)
+QWEN4_MIN_RAM = 60
+QWEN4_MIN_FREE = 44
+
 # First row whose `min_gib` is <= installed RAM wins. `models` are hints:
 # a served id matches when the hint appears in it, ignoring case and
 # the separators - : _ / .
 DEFAULT_RECOMMENDATIONS = [
-    dict(min_gib=60, models=["Qwen4-35B-A3B-GGUF", "Qwen3.5-4B", "Qwen3.5-2B"],
+    dict(min_gib=QWEN4_MIN_RAM, models=[*QWEN4_BUILDS, "Qwen3.5-4B", "Qwen3.5-2B"],
          note="Check free memory and disk before Qwen4. Allow for context and other apps."),
     dict(min_gib=14, models=["Qwen3.5-4B", "Qwen3.5-2B"],
          note="Start with a quantized 4B or 2B model. Check available memory."),
@@ -220,13 +228,24 @@ def _fitting_row(catalog, gib):
     return None
 
 
+def _qwen4_memory(ram, free):
+    return (ram or 0) >= QWEN4_MIN_RAM and (free is None or free >= QWEN4_MIN_FREE)
+
+
 def recommend(ids, catalog, gib):
     """Return `(model_id or None, note)`.
 
     The catalogue row with the highest `min_gib` that still fits is matched against the
     served ids. Unknown RAM does not invent a size.
     """
-    clean = [str(item) for item in (ids or []) if item]
+    clean = []
+    for item in ids or []:
+        if not item:
+            continue
+        name = str(item)
+        if "qwen4" in name.lower() and (name.lower() not in QWEN4_IDS or not _qwen4_memory(gib, None)):
+            continue
+        clean.append(name)
     row = _fitting_row(catalog, gib)
     if gib is None:
         note = "Could not read system memory, so there is no size recommendation."
@@ -255,7 +274,7 @@ def suggest(models, catalog, hw):
                 if hw["npu"] == "XDNA2" and free is not None and free >= 16:
                     return name, "LowMem uses CPU memory as well as the NPU."
                 continue
-            if (ram or 0) < 60 or (free is not None and free < 44):
+            if not _qwen4_memory(ram, free):
                 continue
         eligible.append(name)
     preferred, note = recommend(eligible, catalog, ram)
@@ -314,8 +333,18 @@ def probe(endpoints, timeout=2):
                 tags = _request(item, "/api/tags", timeout=timeout)
                 if not isinstance(tags, dict) or not isinstance(tags.get("models"), list):
                     return None
-                local = {m.get("name") for m in tags["models"] if isinstance(m, dict)
+                local = {m.get("name"): m for m in tags["models"] if isinstance(m, dict)
                          and not m.get("remote_model") and not m.get("remote_host")}
+                # A local alias can point to different weights than the published tag.
+                result["oversized"] = []
+                for name, tag in local.items():
+                    details = tag.get("details") or {}
+                    quant = str(details.get("quantization_level", "")) if isinstance(details, dict) else ""
+                    size = tag.get("size")
+                    if str(name).lower() in QWEN4_IDS and (
+                            quant.upper() in ("BF16", "F16", "FP16", "F32", "FP32")
+                            or (isinstance(size, (int, float)) and size > QWEN4_MIN_FREE * 2**30)):
+                        result["oversized"].append(name)
                 rows = [r for r in rows if isinstance(r, dict) and r.get("id") in local]
             for row in rows:
                 if isinstance(row, str):
@@ -354,7 +383,12 @@ def downloads(provider, hw, embeddings=False):
     if provider["endpoint"] == OLLAMA:
         if embeddings:
             return [("embeddinggemma", 0.7)]
-        return [("qwen3.5:2b", 2)] if (hw["ram"] or 0) >= 7 else []
+        choices = []
+        if _qwen4_memory(hw["ram"], hw["free"]):
+            choices.append((QWEN4_OLLAMA, 37))
+        if (hw["ram"] or 0) >= 7:
+            choices.append(("qwen3.5:2b", 2))
+        return choices
     if provider["endpoint"] != LEMONADE:
         return []
     available = {m.lower(): m for m in provider.get("available", [])}
@@ -366,8 +400,8 @@ def downloads(provider, hw, embeddings=False):
             choices.append(("embed-gemma-300m-FLM", 0.3))
         choices.append(("Qwen3-Embedding-0.6B-GGUF", 0.64))
     else:
-        if ram >= 60 and (free is None or free >= 44):
-            choices.append(("Qwen4-35B-A3B-GGUF", 37.1))
+        if _qwen4_memory(ram, free):
+            choices.append((QWEN4_GGUF, 37.1))
         if npu and free is not None and free >= 16:
             choices.append(("qwen4-lowmem-35b-a3b-FLM", 38.4))
         if ram >= 14:
@@ -465,7 +499,7 @@ def catalog_lines():
     lines.append("  recommendations:")
     lines.append("    # First row whose min_gib is <= installed RAM wins.")
     lines.append("    # `models` are hints. A served id matches when the hint")
-    lines.append("    # appears in it, ignoring case and - : _ / .")
+    lines.append("    # appears in it, ignoring case and - : _ / . Qwen4 requires a known build.")
     for row in DEFAULT_RECOMMENDATIONS:
         lines.append(f"    - min_gib: {int(row['min_gib'])}")
         quoted = ", ".join(yaml_quote(model) for model in row["models"])

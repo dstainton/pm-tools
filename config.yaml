@@ -90,9 +90,9 @@ local_models:
   recommendations:
     # First row whose min_gib is <= installed RAM wins.
     # `models` are hints. A served id matches when the hint
-    # appears in it, ignoring case and - : _ / .
+    # appears in it, ignoring case and - : _ / . Qwen4 requires a known build.
     - min_gib: 60
-      models: ["Qwen4-35B-A3B-GGUF", "Qwen3.5-4B", "Qwen3.5-2B"]
+      models: ["Qwen4-35B-A3B-GGUF", "qwen4:35b-a3b", "qwen4:35b-a3b-q4_K_M", "qwen4:latest", "Qwen3.5-4B", "Qwen3.5-2B"]
       note: "Check free memory and disk before Qwen4. Allow for context and other apps."
     - min_gib: 14
       models: ["Qwen3.5-4B", "Qwen3.5-2B"]
