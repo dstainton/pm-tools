@@ -19,8 +19,8 @@ from core import local_models, migrations, sources
 SHIPPED = textwrap.dedent("""\
     config_version: 7
     model:
-      endpoint: "http://127.0.0.1:11434/v1/chat/completions"
-      name: "qwen3:4b"
+      endpoint: ""
+      name: ""
       api_key: ""
     jira:
       base_url: "https://kept.atlassian.net"
@@ -58,13 +58,13 @@ class UrlTests(unittest.TestCase):
                 return None
 
             def json(self):
-                return {"data": [{"id": "qwen3:8b"}]}
+                return {"data": [{"id": "qwen3.5:4b"}]}
 
         with patch("core.sources.requests.get", return_value=Resp()) as get:
             ids = sources.fetch_model_ids(
                 "http://127.0.0.1:8080/v1/chat/completions",
                 api_key="secret", timeout=2)
-        self.assertEqual(ids, ["qwen3:8b"])
+        self.assertEqual(ids, ["qwen3.5:4b"])
         self.assertEqual(get.call_args.args[0], "http://127.0.0.1:8080/v1/models")
         self.assertEqual(
             get.call_args.kwargs["headers"]["Authorization"], "Bearer secret")
@@ -78,13 +78,13 @@ class UrlTests(unittest.TestCase):
 class RecommendTests(unittest.TestCase):
     def test_size_hint_matches_across_separators(self):
         chosen, note = local_models.recommend(
-            ["qwen3:8b", "llama3.2"], local_models.DEFAULT_RECOMMENDATIONS, 16)
-        self.assertEqual(chosen, "qwen3:8b")
-        self.assertIn("8B", note)
+            ["qwen3.5:4b", "llama3.2"], local_models.DEFAULT_RECOMMENDATIONS, 16)
+        self.assertEqual(chosen, "qwen3.5:4b")
+        self.assertIn("4B", note)
         chosen, _note = local_models.recommend(
-            ["Qwen/Qwen3-8B-GGUF", "other"],
+            ["Qwen/Qwen3.5-4B-GGUF", "other"],
             local_models.DEFAULT_RECOMMENDATIONS, 16)
-        self.assertEqual(chosen, "Qwen/Qwen3-8B-GGUF")
+        self.assertEqual(chosen, "Qwen/Qwen3.5-4B-GGUF")
 
     def test_an_alias_is_not_treated_as_a_size(self):
         chosen, note = local_models.recommend(
@@ -94,43 +94,42 @@ class RecommendTests(unittest.TestCase):
 
     def test_a_larger_machine_prefers_the_larger_model(self):
         chosen, note = local_models.recommend(
-            ["qwen3:8b", "Qwen/Qwen3-30B-A3B"],
-            local_models.DEFAULT_RECOMMENDATIONS, 48)
-        self.assertEqual(chosen, "Qwen/Qwen3-30B-A3B")
-        self.assertIn("30B", note)
+            ["qwen3.5:4b", "Qwen4-35B-A3B-GGUF"],
+            local_models.DEFAULT_RECOMMENDATIONS, 64)
+        self.assertEqual(chosen, "Qwen4-35B-A3B-GGUF")
+        self.assertIn("Qwen4", note)
 
-    def test_a_32gb_machine_matches_the_27b_the_prompts_prefer(self):
-        chosen, note = local_models.recommend(
-            ["Qwen3.8-27B-GSQ-RCO-GGUF-IQ3_S", "qwen3:4b"],
-            local_models.DEFAULT_RECOMMENDATIONS, 32)
-        self.assertEqual(chosen, "Qwen3.8-27B-GSQ-RCO-GGUF-IQ3_S")
-        self.assertIn("27B", note)
-        chosen, _note = local_models.recommend(
-            ["qwen3:4b", "qwen3:8b"], local_models.DEFAULT_RECOMMENDATIONS, 8)
-        self.assertEqual(chosen, "qwen3:4b")
+    def test_conservative_recommendations(self):
+        for ram, expected in [(32, "Qwen3.5-4B-FLM"), (8, "qwen3.5:2b"), (4, None)]:
+            ids = ["Qwen4-35B-A3B-GGUF", "qwen3.5:2b", "Qwen3.5-4B-FLM"]
+            self.assertEqual(local_models.recommend(ids, local_models.DEFAULT_RECOMMENDATIONS, ram)[0], expected)
 
-    def test_one_served_model_is_the_recommendation(self):
+    def test_one_served_model_is_not_evidence_it_fits(self):
         chosen, _note = local_models.recommend(
-            ["qwen-local"], local_models.DEFAULT_RECOMMENDATIONS, 16)
-        self.assertEqual(chosen, "qwen-local")
+            ["Qwen4-35B-A3B-GGUF"], local_models.DEFAULT_RECOMMENDATIONS, 16)
+        self.assertIsNone(chosen)
 
     def test_unknown_memory_does_not_invent_a_size(self):
         chosen, note = local_models.recommend(
-            ["qwen3:8b", "other"], local_models.DEFAULT_RECOMMENDATIONS, None)
+            ["qwen3.5:4b", "other"], local_models.DEFAULT_RECOMMENDATIONS, None)
         self.assertIsNone(chosen)
         self.assertIn("Could not read", note)
         chosen, note = local_models.recommend(["only"], [], None)
-        self.assertEqual(chosen, "only")
+        self.assertIsNone(chosen)
         self.assertIn("Could not read", note)
 
 
 class ProbeTests(unittest.TestCase):
     def test_failures_are_skipped_and_an_empty_list_counts(self):
-        def fake(endpoint, api_key="", timeout=15):
+        def fake(item, path, timeout=15):
+            endpoint = item["endpoint"]
+            api_key = local_models.expand_secret(item.get("api_key"))
             if "11434" in endpoint:
                 if api_key != "secret":
                     raise requests.HTTPError("401")
-                return ["qwen3:8b"]
+                if path == "/api/tags":
+                    return {"models": [{"name": "qwen3.5:4b"}]}
+                return [{"id": "qwen3.5:4b"}]
             if "1234" in endpoint:
                 return []
             raise requests.ConnectionError("down")
@@ -141,13 +140,78 @@ class ProbeTests(unittest.TestCase):
              "api_key": "${ENV:LOCAL}"},
             {"name": "LM Studio", "endpoint": "http://127.0.0.1:1234/v1"},
         ]
-        with patch("core.local_models.sources.fetch_model_ids", side_effect=fake), \
+        with patch("core.local_models._request", side_effect=fake), \
                 patch.dict(os.environ, {"LOCAL": "secret"}):
             found = local_models.probe(endpoints, timeout=2)
         self.assertEqual([item["name"] for item in found], ["Ollama", "LM Studio"])
-        self.assertEqual(found[0]["models"], ["qwen3:8b"])
+        self.assertEqual(found[0]["models"], ["qwen3.5:4b"])
         self.assertEqual(found[0]["api_key"], "${ENV:LOCAL}")
         self.assertEqual(found[1]["models"], [])
+
+
+class HardwareTests(unittest.TestCase):
+    def test_platforms_with_and_without_telemetry(self):
+        for system, arch, gpu, expected in (
+                ("Darwin", "arm64", "", "Lemonade"), ("Darwin", "x86_64", "", "Ollama"),
+                ("Linux", "x86_64", "NVIDIA RTX", "Ollama"), ("Windows", "AMD64", "Radeon", "Lemonade"),
+                ("Windows", "AMD64", "NVIDIA", "Ollama"), ("Linux", "x86_64", "Radeon", "Lemonade")):
+            device = "amd_gpu" if gpu == "Radeon" else "nvidia_gpu"
+            devices = {device: [dict(available=bool(gpu), name=gpu, vram_gb=8)]}
+            with self.subTest(system=system, gpu=gpu), patch("platform.system", return_value=system), \
+                    patch("platform.machine", return_value=arch), patch("shutil.which", return_value=None), \
+                    patch.object(local_models, "windows_memory", return_value=(32, 18)):
+                hw = local_models.hardware([dict(info=dict(devices=devices))])
+                self.assertEqual(hw["preferred"], expected)
+                if gpu:
+                    self.assertIn("8 GB", hw["gpus"][0])
+                if system == "Windows":
+                    self.assertEqual((hw["ram"], hw["free"]), (32, 18))
+
+    def test_lowmem_needs_catalogue_npu_and_available_memory(self):
+        mid = "qwen4-lowmem-35b-a3b-FLM"
+        provider = dict(endpoint=local_models.LEMONADE, available=[mid, "Qwen4-35B-A3B-GGUF"])
+        hw = dict(npu="XDNA2", ram=32, free=16)
+        self.assertEqual(local_models.downloads(provider, hw), [(mid, 38.4)])
+        for change in [dict(npu=None), dict(free=10), dict(free=None)]:
+            self.assertFalse(local_models.downloads(provider, dict(hw, **change)))
+        self.assertFalse(local_models.downloads(dict(provider, available=[]), hw))
+        self.assertEqual(local_models.downloads(provider, dict(hw, ram=64, free=48))[0][1], 37.1)
+
+    def test_filters_uninstalled_and_remote_models(self):
+        rows = [dict(id="a", downloaded=False), dict(id="local"), dict(id="my-cloud"),
+                dict(id="other", recipe="cloud.openai"), dict(id="encoder", labels=["embeddings"])]
+        with patch.object(local_models, "_request", side_effect=[dict(data=rows), dict(data=rows), {}]):
+            server, = local_models.probe([dict(endpoint=local_models.LEMONADE)])
+        self.assertEqual(server["available"], ["a"])
+        self.assertEqual(server["models"], ["local"])
+        self.assertEqual(server["embeddings"], ["encoder"])
+        with patch.object(local_models, "_request", side_effect=[
+                dict(data=[dict(id="proxy")]), dict(models=[dict(name="proxy", remote_host="remote")])]):
+            self.assertFalse(local_models.probe([dict(endpoint=local_models.OLLAMA)])[0]["models"])
+
+    def test_existing_hints_do_not_guarantee_fit(self):
+        hw = dict(ram=64, free=19, npu=None)
+        models = ["Qwen4-35B-A3B-GGUF", "Qwen4-LowMem-35B-A3B-FLM", "Qwen3.5-4B-FLM"]
+        hints = [dict(min_gib=0, models=["qwen4"], note="Always fits")]
+        name, note = local_models.suggest(models, hints, hw)
+        self.assertEqual(name, models[-1])
+        self.assertNotIn("Always fits", note)
+        hw["npu"] = "XDNA2"
+        self.assertEqual(local_models.suggest(models, hints, hw)[0], models[1])
+
+    def test_pull_stays_on_loopback(self):
+        with patch("requests.Session") as session:
+            client = session.return_value.__enter__.return_value
+            client.request.return_value.status_code = 200
+            client.request.return_value.json.return_value = dict(status="success")
+            hw = dict(npu=None, ram=64, free=48)
+            local_models.pull(dict(endpoint=local_models.OLLAMA), "qwen3.5:2b", hw, False)
+            self.assertEqual(client.request.call_args.args, ("POST", "http://127.0.0.1:11434/api/pull"))
+            self.assertFalse(client.trust_env)
+            self.assertFalse(client.request.call_args.kwargs["allow_redirects"])
+            with self.assertRaises(ValueError):
+                local_models._request(dict(endpoint="https://127.0.0.1.example/v1"), "/models")
+            self.assertEqual(client.request.call_count, 1)
 
 
 class InstallerTests(unittest.TestCase):
@@ -244,7 +308,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(again.count("local_models:"), 1)
 
     def test_api_key_is_redacted_in_an_update_preview(self):
-        shown = update.redact('  api_key: "super-secret"\n  name: "qwen"\n')
+        shown = update.redact('  api_key: "${ENV:LOCAL_KEY}"\n  name: "qwen"\n')
         self.assertNotIn("super-secret", shown)
         self.assertIn("qwen", shown)
         self.assertIn("<redacted>", shown)
@@ -272,24 +336,76 @@ class SetupTests(unittest.TestCase):
             text = fh.read()
         return text, out.getvalue(), run_install
 
+    def test_first_scan_does_not_create_settings(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(local_models, "probe", return_value=[]), \
+                patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", return_value=""), \
+                patch("sys.stdout", StringIO()):
+            setup.run(_ns(path=os.path.join(folder, "config.yaml"), section="model"))
+            self.assertEqual(os.listdir(folder), [])
+
+    def test_separate_evidence_authorization_and_no_key_transfer(self):
+        server = dict(endpoint=local_models.LEMONADE, name="Lemonade", models=["Qwen3.5-4B-FLM"],
+                      embeddings=["embed-gemma-300m-FLM"])
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.yaml")
+            original = SHIPPED.replace('api_key: ""', 'api_key: "secret"')
+            for answers in ([""], ["1", "1", "", "no"], ["e", "1", "1", "yes", "no"]):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(original)
+                text, shown, _ = self._run(path, answers, [[server]], section="model")
+                self.assertEqual(text, original)
+                self.assertNotIn("secret", shown)
+            text, _, _ = self._run(path, ["1", "1", "", "yes"], [[server]], section="model")
+            chat = yaml.safe_load(text)["model"]
+            self.assertEqual(chat["api_key"], "")
+            self.assertTrue(chat["server_sampling"])
+            for decision in ("", "yes"):
+                text, _, _ = self._run(path, ["e", "1", "1", decision, "yes"], [[server]], section="model")
+                data = yaml.safe_load(text)
+                self.assertEqual(data["model"], chat)
+                self.assertEqual(data["knowledge"]["allow_embeddings"], decision == "yes")
+                self.assertEqual(data["classification"]["endpoint"], local_models.LEMONADE + "/embeddings")
+            text, _, _ = self._run(path, ["off", "yes"], [[]], section="model")
+            self.assertFalse(yaml.safe_load(text)["knowledge"]["allow_embeddings"])
+            self.assertFalse(yaml.safe_load(text)["model"]["endpoint"])
+
+    def test_pull_requires_approval_and_visible_installation_before_save(self):
+        server = dict(endpoint=local_models.LEMONADE, name="Lemonade", models=[], available=["Qwen3.5-2B-GGUF"])
+        with tempfile.TemporaryDirectory() as folder, patch.object(local_models, "pull") as pull:
+            path = os.path.join(folder, "config.yaml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(SHIPPED)
+            text, shown, _ = self._run(path, ["1", "1", "y"], [[server]], section="model")
+            self.assertIn("2.01 GB", shown)
+            server["sizes"] = {"Qwen3.5-2B-GGUF": 2.4}
+            self.assertIn("2.4 GB", self._run(path, ["1", "1", "no"], [[server]], section="model")[1])
+            self.assertEqual(text, SHIPPED)
+            pull.assert_not_called()
+            text, _, _ = self._run(path, ["1", "1", "yes"], [[server], []], section="model")
+            self.assertEqual(text, SHIPPED)
+            installed = dict(server, models=["Qwen3.5-2B-GGUF"])
+            text, _, _ = self._run(path, ["1", "1", "yes", "", "yes"],
+                                   [[server], [installed]], section="model")
+            self.assertEqual(yaml.safe_load(text)["model"]["name"], "Qwen3.5-2B-GGUF")
+
     def test_a_choice_writes_the_endpoint_name_and_key(self):
         found = [{
             "name": "Ollama",
             "endpoint": "http://127.0.0.1:11434/v1",
             "api_key": "",
-            "models": ["qwen3:8b", "llama3.2"],
+            "models": ["qwen3.5:4b", "llama3.2"],
         }]
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "config.yaml")
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(SHIPPED)
             text, shown, run_install = self._run(
-                path, ["1", "1", "super-secret"], [found], section="model")
+                path, ["1", "1", "LOCAL_KEY", "yes"], [found], section="model")
         run_install.assert_not_called()
         self.assertIn(
             'endpoint: "http://127.0.0.1:11434/v1/chat/completions"', text)
-        self.assertIn('name: "qwen3:8b"', text)
-        self.assertIn('api_key: "super-secret"', text)
+        self.assertIn('name: "qwen3.5:4b"', text)
+        self.assertIn('api_key: "${ENV:LOCAL_KEY}"', text)
         self.assertNotIn("super-secret", shown)
         self.assertIn("recommended", shown)
         self.assertIn("https://kept.atlassian.net", text)
@@ -299,7 +415,7 @@ class SetupTests(unittest.TestCase):
             "name": "Ollama",
             "endpoint": "http://127.0.0.1:11434/v1",
             "api_key": "${ENV:LOCAL_KEY}",
-            "models": ["qwen3:8b"],
+            "models": ["qwen3.5:4b"],
         }]
         plan = {
             "name": "Ollama",
@@ -314,20 +430,19 @@ class SetupTests(unittest.TestCase):
                 fh.write(SHIPPED)
             with patch("commands.setup.local_models.installer", return_value=plan):
                 text, _shown, run_install = self._run(
-                    path, ["1", "y"], [[], found], section="model")
-            self.assertIn(local_models.SHIPPED_ENDPOINT, text)
-            self.assertIn(local_models.SHIPPED_NAME, text)
+                    path, ["i", "1", "y"], [[], found], section="model")
+            self.assertEqual(text, SHIPPED)
             run_install.assert_not_called()
 
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(SHIPPED)
             with patch("commands.setup.local_models.installer", return_value=plan):
                 text, shown, run_install = self._run(
-                    path, ["1", "yes", "1", "1", ""], [[], found], section="model")
+                    path, ["i", "1", "yes", "1", "1", "", "yes"], [[], found], section="model")
         run_install.assert_called_once()
         self.assertIn(
             'endpoint: "http://127.0.0.1:11434/v1/chat/completions"', text)
-        self.assertIn('name: "qwen3:8b"', text)
+        self.assertIn('name: "qwen3.5:4b"', text)
         self.assertIn('api_key: "${ENV:LOCAL_KEY}"', text)
         self.assertIn("https://ollama.com/install.sh", shown)
         self.assertNotIn("LOCAL_KEY=", shown)
@@ -337,7 +452,7 @@ class SetupTests(unittest.TestCase):
             "name": "Ollama",
             "endpoint": "http://127.0.0.1:11434/v1",
             "api_key": "",
-            "models": ["qwen3:8b"],
+            "models": ["qwen3.5:4b"],
         }]
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "config.yaml")
@@ -356,7 +471,7 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(text, SHIPPED)
             shown = out.getvalue()
             self.assertIn("Ollama", shown)
-            self.assertIn("qwen3:8b", shown)
+            self.assertIn("qwen3.5:4b", shown)
             self.assertNotIn("Type yes", shown)
 
             out = StringIO()
@@ -389,20 +504,20 @@ class SetupTests(unittest.TestCase):
             path = os.path.join(folder, "config.yaml")
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(SHIPPED)
-            with patch("commands.setup.sources.fetch_model_ids", return_value=["qwen3:8b"]), \
+            with patch("commands.setup.sources.fetch_model_ids", return_value=["qwen3.5:4b"]), \
                     patch("sys.stdout", StringIO()):
                 setup.run(_ns(
                     path=path, yes=True,
                     model_endpoint="http://127.0.0.1:1234/v1",
-                    model_name="qwen3:8b",
+                    model_name="qwen3.5:4b",
                     model_api_key_env="LOCAL_KEY"))
             with open(path, encoding="utf-8") as fh:
                 text = fh.read()
             self.assertIn(
                 'endpoint: "http://127.0.0.1:1234/v1/chat/completions"', text)
-            self.assertIn('name: "qwen3:8b"', text)
+            self.assertIn('name: "qwen3.5:4b"', text)
             self.assertIn('api_key: "${ENV:LOCAL_KEY}"', text)
-            self.assertNotIn(local_models.SHIPPED_NAME, text)
+            self.assertNotIn('name: ""', text)
 
             custom = text.replace(
                 'endpoint: "http://127.0.0.1:1234/v1/chat/completions"',
@@ -418,7 +533,7 @@ class SetupTests(unittest.TestCase):
             with open(path, encoding="utf-8") as fh:
                 kept = fh.read()
         self.assertIn("http://custom/v1/chat/completions", kept)
-        self.assertIn('name: "qwen3:8b"', kept)
+        self.assertIn('name: "qwen3.5:4b"', kept)
 
     def test_jira_section_does_not_probe_or_open_a_browser(self):
         with tempfile.TemporaryDirectory() as folder:

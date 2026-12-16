@@ -13,7 +13,7 @@ import sys
 import yaml
 
 from core import (
-    conventions, filters, fiscal, products as product_core, prompts, queries,
+    conventions, filters, fiscal, local_models, products as product_core, prompts, queries,
     workstreams as ws_core,
 )
 from core.paths import HOME
@@ -22,8 +22,9 @@ from core.paths import HOME
 # Filled in memory when a block or key is absent. This does not write the file.
 SECTION_DEFAULTS = {
     "model": {
-        "endpoint": "http://127.0.0.1:11434/v1/chat/completions",
-        "name": "qwen3:4b",
+        "endpoint": local_models.SHIPPED_ENDPOINT,
+        "name": local_models.SHIPPED_NAME,
+        "server_sampling": False,
         "api_key": "",
         "temperature": 0.4,
         "json_temperature": 0.2,

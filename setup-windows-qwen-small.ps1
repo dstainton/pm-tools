@@ -1,5 +1,6 @@
 ﻿<#
 .SYNOPSIS
+Historical llama.cpp example. Use pm setup --section model for current guidance.
 Set up a small local Qwen model for pm-tools on Windows.
 
 .DESCRIPTION
@@ -13,7 +14,7 @@ Designed for:
   Windows x64
 
 The small model uses the API alias "qwen-local", same as the larger 27B
-setup. The CLI default is Ollama and qwen3:4b. Point model.endpoint at
+setup. New installations leave chat off. Point model.endpoint at
 http://127.0.0.1:8080/v1/chat/completions and model.name at qwen-local
 when you use this script.
 
@@ -38,6 +39,7 @@ param(
     [int]$Port = 8080
 )
 
+Write-Warning "Historical Qwen setup. For current options use pm setup --section model."
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 

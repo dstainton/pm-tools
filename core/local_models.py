@@ -15,24 +15,24 @@ import subprocess
 
 import requests
 
-from core import sources
 
-
-# Ollama is the easiest install. `qwen3:4b` is about 2.5 GB, so a
-# low-end laptop can run it, including `pm warm`.
-SHIPPED_ENDPOINT = "http://127.0.0.1:11434/v1/chat/completions"
-SHIPPED_NAME = "qwen3:4b"
+# New installations stay factual until the user selects an approved model.
+SHIPPED_ENDPOINT = ""
+SHIPPED_NAME = ""
+LEMONADE = "http://127.0.0.1:13305/v1"
+OLLAMA = "http://127.0.0.1:11434/v1"
 
 # `endpoint` is the OpenAI-compatible base (it ends in /v1). Chat is
 # `{endpoint}/chat/completions`. An entry may set `api_key` (or
 # `${ENV:NAME}`) when that server expects a bearer token.
 DEFAULT_ENDPOINTS = [
-    {"name": "Ollama", "endpoint": "http://127.0.0.1:11434/v1"},
+    {"name": "Lemonade", "endpoint": LEMONADE},
+    {"name": "Ollama", "endpoint": OLLAMA},
     {"name": "llama.cpp", "endpoint": "http://127.0.0.1:8080/v1"},
     {"name": "LM Studio", "endpoint": "http://127.0.0.1:1234/v1"},
     {"name": "vLLM", "endpoint": "http://127.0.0.1:8000/v1"},
     {"name": "Jan", "endpoint": "http://127.0.0.1:1337/v1"},
-    {"name": "Lemonade", "endpoint": "http://127.0.0.1:13305/api/v1"},
+    {"name": "Lemonade (legacy)", "endpoint": "http://127.0.0.1:13305/api/v1"},
     {"name": "GPT4All", "endpoint": "http://127.0.0.1:4891/v1"},
 ]
 
@@ -40,36 +40,12 @@ DEFAULT_ENDPOINTS = [
 # a served id matches when the hint appears in it, ignoring case and
 # the separators - : _ / .
 DEFAULT_RECOMMENDATIONS = [
-    {
-        "min_gib": 48,
-        "models": ["qwen3-30b", "qwen3-32b", "qwen2.5-32b"],
-        "note": "About 48 GB of RAM. A 30B-class model fits.",
-    },
-    {
-        "min_gib": 32,
-        "models": ["qwen3.8-27b", "qwen3-27b", "qwen3-30b", "qwen3-32b"],
-        "note": "About 32 GB of RAM. A 27B model fits, and pm warm will use a lot of that memory.",
-    },
-    {
-        "min_gib": 24,
-        "models": ["qwen3-14b", "qwen2.5-14b"],
-        "note": "About 24 GB of RAM. A 14B-class model fits.",
-    },
-    {
-        "min_gib": 16,
-        "models": ["qwen3-8b", "qwen2.5-7b", "llama3.1-8b"],
-        "note": "About 16 GB of RAM. An 8B-class model fits.",
-    },
-    {
-        "min_gib": 8,
-        "models": ["qwen3-4b", "qwen2.5-3b", "llama3.2-3b"],
-        "note": "About 8 GB of RAM. A 3B or 4B model fits.",
-    },
-    {
-        "min_gib": 0,
-        "models": ["qwen3-1.7b", "qwen3-0.6b", "qwen2.5-1.5b"],
-        "note": "Under 8 GB of RAM. Stay with a small model.",
-    },
+    dict(min_gib=60, models=["Qwen4-35B-A3B-GGUF", "Qwen3.5-4B", "Qwen3.5-2B"],
+         note="Check free memory and disk before Qwen4. Allow for context and other apps."),
+    dict(min_gib=14, models=["Qwen3.5-4B", "Qwen3.5-2B"],
+         note="Start with a quantized 4B or 2B model. Check available memory."),
+    dict(min_gib=7, models=["Qwen3.5-2B"], note="Try a small 2B model or stay factual."),
+    dict(min_gib=0, models=[], note="Stay factual on a low-memory computer."),
 ]
 
 _ENV_RE = re.compile(r"^\$\{ENV:([A-Za-z0-9_]+)\}$")
@@ -120,6 +96,8 @@ def chat_url(endpoint):
 
 def memory_gib():
     """Installed RAM in GiB, or None when this platform does not say."""
+    if platform.system() == "Windows":
+        return windows_memory()[0]
     try:
         with open("/proc/meminfo", "r", encoding="utf-8") as fh:
             for line in fh:
@@ -136,6 +114,84 @@ def memory_gib():
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     return None
+
+
+def windows_memory():
+    try:
+        import ctypes
+        # MEMORYSTATUSEX starts with two DWORDs, then seven DWORDLONGs.
+        buf = (ctypes.c_uint64 * 8)()
+        buf[0] = ctypes.sizeof(buf)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(buf)):
+            return buf[1] / 2**30, buf[2] / 2**30
+    except (AttributeError, OSError):
+        pass
+    return None, None
+
+
+def hardware(found):
+    system, arch = platform.system(), platform.machine().lower()
+    ram, free = memory_gib(), None
+    if system == "Windows":
+        free = windows_memory()[1]
+    elif system == "Linux":
+        try:
+            with open("/proc/meminfo", encoding="utf-8") as fh:
+                free = next((int(line.split()[1]) / 2**20 for line in fh
+                             if line.startswith("MemAvailable:")), None)
+        except (OSError, ValueError, IndexError):
+            pass
+    info = next((p["info"] for p in found if p.get("info")), {})
+    devices = info.get("devices") if isinstance(info, dict) else {}
+    if not isinstance(devices, dict):
+        devices = {}
+    npu = devices.get("amd_npu")
+    if not isinstance(npu, dict):
+        npu = {}
+    family = npu.get("family") if npu.get("available") is True else None
+    gpus = []
+    for kind in ("amd_gpu", "nvidia_gpu", "apple_gpu", "intel_gpu"):
+        for gpu in devices[kind] if isinstance(devices.get(kind), list) else []:
+            if isinstance(gpu, dict) and gpu.get("available") is True:
+                gpus.append(f"{gpu.get('name') or kind} ({gpu.get('vram_gb', '?')} GB VRAM)")
+    if not gpus and system == "Linux":
+        from pathlib import Path
+        for card in Path("/sys/class/drm").glob("card[0-9]*/device"):
+            try:
+                vendor = card.joinpath("vendor").read_text().strip()
+                if vendor == "0x1002":
+                    memory = card / "mem_info_vram_total"
+                    size = f"{int(memory.read_text()) / 2**30:.1f} GiB" if memory.is_file() else "unknown"
+                    gpus.append(f"AMD GPU (VRAM {size})")
+            except (OSError, ValueError):
+                continue
+    if not gpus and shutil.which("nvidia-smi"):
+        try:
+            output = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                text=True, timeout=2, stderr=subprocess.DEVNULL)
+            gpus = ["NVIDIA " + row for row in output.splitlines() if row.strip()]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if not gpus and system == "Windows" and shutil.which("powershell.exe"):
+        try:
+            output = subprocess.check_output(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                 "(Get-CimInstance Win32_VideoController).Name"],
+                text=True, timeout=3, stderr=subprocess.DEVNULL)
+            # AdapterRAM is a 32-bit value and can misreport large cards.
+            gpus = [name + " (VRAM unknown)" for name in output.splitlines() if name.strip()]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    preferred = "Ollama"
+    if system == "Darwin" and arch in ("arm64", "aarch64") and not gpus:
+        gpus.append("Apple Silicon (shared memory)")
+    if (system == "Darwin" and arch in ("arm64", "aarch64")) or (
+            system in ("Windows", "Linux") and arch in ("amd64", "x86_64")
+            and (family or not any("nvidia" in g.lower() for g in gpus))):
+        preferred = "Lemonade"
+    return dict(system=system, arch=arch, ram=ram, free=free, gpus=gpus,
+                npu=family, preferred=preferred)
 
 
 def _compact(text):
@@ -167,8 +223,7 @@ def _fitting_row(catalog, gib):
 def recommend(ids, catalog, gib):
     """Return `(model_id or None, note)`.
 
-    One served model is the recommendation. Otherwise the catalog row
-    with the highest `min_gib` that still fits is matched against the
+    The catalogue row with the highest `min_gib` that still fits is matched against the
     served ids. Unknown RAM does not invent a size.
     """
     clean = [str(item) for item in (ids or []) if item]
@@ -179,55 +234,161 @@ def recommend(ids, catalog, gib):
         note = str(row.get("note") or "")
     else:
         note = "No size recommendation matches this machine."
-    if len(clean) == 1:
-        return clean[0], note or "This server has one model."
     if gib is None or row is None:
         return None, note
     hints = [_compact(hint) for hint in (row.get("models") or []) if hint]
-    for model_id in clean:
-        compact = _compact(model_id)
-        if any(hint and hint in compact for hint in hints):
-            return model_id, note
+    for hint in hints:
+        for model_id in clean:
+            if hint and hint in _compact(model_id) and not embedding(model_id):
+                return model_id, note
     extra = " None of the served models match that size."
     return None, (note + extra) if note else extra.strip()
 
 
+def suggest(models, catalog, hw):
+    """Prefer compatible installed models. Keep older user hints separate."""
+    ram, free = hw["ram"], hw["free"]
+    eligible = []
+    for name in models:
+        if "qwen4" in name.lower():
+            if name.lower() == "qwen4-lowmem-35b-a3b-flm":
+                if hw["npu"] == "XDNA2" and free is not None and free >= 16:
+                    return name, "LowMem uses CPU memory as well as the NPU."
+                continue
+            if (ram or 0) < 60 or (free is not None and free < 44):
+                continue
+        eligible.append(name)
+    preferred, note = recommend(eligible, catalog, ram)
+    if catalog != DEFAULT_RECOMMENDATIONS:
+        # Old template notes made unconditional claims about what fits.
+        current, note = recommend(eligible, DEFAULT_RECOMMENDATIONS, ram)
+        if preferred:
+            return preferred, "From your saved catalogue. Check available memory before loading."
+        return current, note
+    return preferred, note
+
+
+def local_base(url):
+    return bool(re.fullmatch(r"https?://(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d{1,5})?/(?:api/)?v1", url))
+
+
+def _request(provider, path, payload=None, timeout=2):
+    base = provider["endpoint"]
+    if not local_base(base):
+        raise ValueError("Only local servers can be discovered")
+    url = (base[:-3] if path.startswith("/api/") else base) + path
+    with requests.Session() as client:
+        client.trust_env = False
+        token = expand_secret(provider.get("api_key"))
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        reply = client.request("GET" if payload is None else "POST", url, headers=headers,
+                               json=payload, timeout=timeout, allow_redirects=False)
+        if reply.status_code != 200:
+            raise ValueError("Local server could not complete the request")
+        return reply.json()
+
+
+def embedding(name):
+    return any(word in name.lower() for word in ("embed", "bge-", "e5-"))
+
+
+def _available(row):
+    return (isinstance(row, dict) and isinstance(row.get("id"), str)
+            and row["id"].isprintable() and row["id"] and "$" not in row["id"]
+            and not any(word in row["id"].lower() for word in (":cloud", "-cloud"))
+            and not str(row.get("recipe", "")).startswith(("cloud", "collection"))
+            and not row.get("remote_host") and not row.get("cloud_provider") and row.get("source") != "cloud")
+
+
 def probe(endpoints, timeout=2):
-    """Ask each server for model ids. A failure is skipped.
-
-    A 200 with an empty list still counts as responsive. `api_key` on an
-    entry is sent as a bearer token when it is set.
-    """
-    rows = [
-        item for item in (endpoints or [])
-        if isinstance(item, dict) and item.get("endpoint")
-    ]
-    if not rows:
-        return []
-
+    """Read local metadata only. Never load a model during discovery."""
     def one(item):
         try:
-            ids = sources.fetch_model_ids(
-                str(item["endpoint"]),
-                api_key=expand_secret(item.get("api_key")),
-                timeout=timeout)
-        except (requests.RequestException, ValueError, OSError):
+            data = _request(item, "/models", timeout=timeout)
+            rows = data.get("data") if isinstance(data, dict) else data
+            if not isinstance(rows, list):
+                return None
+            result = dict(item, models=[], embeddings=[], available=[])
+            if item["endpoint"].endswith(":11434/v1"):
+                # An installed Ollama tag can still point at a remote model.
+                tags = _request(item, "/api/tags", timeout=timeout)
+                if not isinstance(tags, dict) or not isinstance(tags.get("models"), list):
+                    return None
+                local = {m.get("name") for m in tags["models"] if isinstance(m, dict)
+                         and not m.get("remote_model") and not m.get("remote_host")}
+                rows = [r for r in rows if isinstance(r, dict) and r.get("id") in local]
+            for row in rows:
+                if isinstance(row, str):
+                    row = {"id": row}
+                if not _available(row) or row.get("downloaded") is False:
+                    continue
+                name = row["id"]
+                labels = row.get("labels") or []
+                if embedding(name) or "embeddings" in labels or "embedding" in labels:
+                    result["embeddings"].append(name)
+                elif not labels or "chat" in labels:
+                    result["models"].append(name)
+            if item["endpoint"] == LEMONADE:
+                try:
+                    catalogue = _request(item, "/models?show_all=true")
+                    result["sizes"] = {}
+                    for row in catalogue.get("data", []):
+                        if _available(row) and row.get("downloaded") is False:
+                            result["available"].append(row["id"])
+                            if type(row.get("size")) in (float, int) and row["size"] > 0:
+                                result["sizes"][row["id"]] = row["size"]
+                    result["info"] = _request(item, "/system-info")
+                except (requests.RequestException, ValueError, OSError, AttributeError, TypeError):
+                    pass
+            return result
+        except (requests.RequestException, ValueError, OSError, TypeError):
             return None
-        return {
-            "name": str(item.get("name") or item["endpoint"]),
-            "endpoint": str(item["endpoint"]),
-            "api_key": str(item.get("api_key") or ""),
-            "models": list(ids or []),
-        }
 
     from concurrent.futures import ThreadPoolExecutor
-    found = []
-    workers = min(8, len(rows))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for result in pool.map(one, rows):
-            if result is not None:
-                found.append(result)
-    return found
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return [result for result in pool.map(one, endpoints or []) if result]
+
+
+def downloads(provider, hw, embeddings=False):
+    """Only known local recipes. Use the exact spelling returned by Lemonade."""
+    if provider["endpoint"] == OLLAMA:
+        if embeddings:
+            return [("embeddinggemma", 0.7)]
+        return [("qwen3.5:2b", 2)] if (hw["ram"] or 0) >= 7 else []
+    if provider["endpoint"] != LEMONADE:
+        return []
+    available = {m.lower(): m for m in provider.get("available", [])}
+    ram, free = hw["ram"] or 0, hw["free"]
+    npu = hw["npu"] == "XDNA2"
+    choices = []
+    if embeddings:
+        if npu:
+            choices.append(("embed-gemma-300m-FLM", 0.3))
+        choices.append(("Qwen3-Embedding-0.6B-GGUF", 0.64))
+    else:
+        if ram >= 60 and (free is None or free >= 44):
+            choices.append(("Qwen4-35B-A3B-GGUF", 37.1))
+        if npu and free is not None and free >= 16:
+            choices.append(("qwen4-lowmem-35b-a3b-FLM", 38.4))
+        if ram >= 14:
+            if npu:
+                choices.append(("Qwen3.5-4B-FLM", 4))
+            choices.append(("Qwen3.5-4B-GGUF", 3.58))
+        if ram >= 7:
+            choices.append(("Qwen3.5-2B-GGUF", 2.01))
+    sizes = provider.get("sizes", {})
+    return [(name, max(size, sizes.get(name, 0))) for mid, size in choices
+            if (name := available.get(mid.lower()))]
+
+
+def pull(provider, name, hw, embeddings):
+    if name not in dict(downloads(provider, hw, embeddings)):
+        raise ValueError("No approved download choice")
+    body = {"model": name, "stream": False}
+    path = "/api/pull" if provider["endpoint"] == OLLAMA else "/pull"
+    reply = _request(provider, path, body, timeout=(3, 3600))
+    if not isinstance(reply, dict) or reply.get("error"):
+        raise ValueError("Model download failed")
 
 
 def installer(kind):
@@ -244,31 +405,20 @@ def installer(kind):
         if system == "Linux":
             return _plan("Ollama", docs,
                          ["sh", "-c", OLLAMA_INSTALL], OLLAMA_INSTALL, after)
-        if system == "Darwin" and shutil.which("brew"):
-            return _plan("Ollama", docs, ["brew", "install", "ollama"],
-                         "brew install ollama", after)
-        if system == "Windows" and shutil.which("winget"):
-            display = "winget install --id Ollama.Ollama -e"
-            return _plan("Ollama", docs,
-                         ["winget", "install", "--id", "Ollama.Ollama", "-e"],
-                         display, after)
         return _plan("Ollama", docs, None,
                      "Download the installer from https://ollama.com/download",
                      after)
     if kind == "lemonade":
         docs = "https://lemonade-server.ai/docs/guide/install/"
-        after = ("Lemonade listens at http://127.0.0.1:13305/api/v1. "
+        after = ("Lemonade listens at http://127.0.0.1:13305/v1. "
                  "Then run `pm setup --section model`.")
         if system == "Linux" and shutil.which("snap"):
             return _plan("Lemonade Server", docs,
                          ["sudo", "snap", "install", "lemonade-server"],
                          LEMONADE_SNAP, after)
-        if system == "Windows" and shutil.which("winget"):
-            display = "winget install --id AMD.LemonadeServer -e"
-            return _plan(
-                "Lemonade Server", docs,
-                ["winget", "install", "--id", "AMD.LemonadeServer", "-e"],
-                display, after)
+        if system != "Linux":
+            return _plan("Lemonade Server", docs, None,
+                         "Use the official Windows 11 MSI or Apple Silicon macOS package.", after)
         display = LEMONADE_SNAP + "\n  or, on Ubuntu:\n  " + LEMONADE_PPA
         return _plan("Lemonade Server", docs, None, display, after)
     raise ValueError(f"unknown installer {kind}")

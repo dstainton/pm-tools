@@ -246,10 +246,20 @@ def _check_membership(cfg):
 
 def _check_model(cfg):
     model_cfg = cfg.get("model") or {}
+    if model_cfg.get("endpoint") == "" and not model_cfg.get("name"):
+        return _ok("model", "optional chat off. To enable it, run pm setup --section model")
+    if model_cfg.get("endpoint") and not model_cfg.get("name"):
+        return _warn("model", "choose an installed chat model", fix="pm setup --section model")
     if not model_cfg.get("endpoint"):
         return _warn("model", "no model.endpoint configured",
                      fix="pm setup --section model")
-    ok, detail = model_core.ping(model_cfg)
+    try:
+        timeout = min(30, float(model_cfg.get("timeout", 30)))
+        if timeout <= 0:
+            raise ValueError
+    except (ValueError, TypeError):
+        return _warn("model", "Check model.timeout. Use a positive number of seconds.")
+    ok, detail = model_core.ping(dict(model_cfg, timeout=timeout))
     name = model_cfg.get("name") or "model"
     text = f"{name} {detail}"
     return _ok("model", text) if ok else _warn(

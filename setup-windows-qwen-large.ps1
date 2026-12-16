@@ -1,5 +1,6 @@
 ﻿<#
 .SYNOPSIS
+Historical llama.cpp example. Use pm setup --section model for current guidance.
 Set up a local Qwen3.8-27B OpenAI-compatible server on Windows for pm-tools.
 
 .DESCRIPTION
@@ -16,7 +17,7 @@ It does NOT modify AMD drivers, BIOS/VGM settings, Windows firewall rules,
 execution policy outside the current shell, or system-wide environment
 variables.
 
-The CLI default is Ollama and qwen3:4b. This script publishes the alias
+New installations leave chat off. This script publishes the alias
 qwen-local on port 8080. Point model.endpoint and model.name at this
 server when you use it.
 #>
@@ -34,6 +35,7 @@ param(
     [int]$Port = 8080
 )
 
+Write-Warning "Historical Qwen setup. For current options use pm setup --section model."
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 

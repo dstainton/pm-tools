@@ -30,8 +30,8 @@ SECRET_KEYS = ("api_token", "client_secret", "webhook", "api_key")
 # Shipped defaults that a later release changed. A file that still has one
 # of these was never edited there.
 EARLIER_DEFAULTS = {
-    "model.endpoint": ["http://127.0.0.1:8080/v1/chat/completions"],
-    "model.name": ["qwen-local"],
+    "model.endpoint": ["http://127.0.0.1:8080/v1/chat/completions", "http://127.0.0.1:11434/v1/chat/completions"],
+    "model.name": ["qwen-local", "qwen3:4b"],
     "cache.path": ["~/.pm/cache"],
     "today.state_file": ["~/.pm/today.json"],
     "output.directory": ["~/.pm/out"],

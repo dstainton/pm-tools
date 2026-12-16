@@ -1,7 +1,7 @@
 """`pm setup` — fill in the config one step at a time.
 
 Writes the local file only. Jira and Confluence are read to check an
-answer, never to change them. A value that is already set is left alone.
+answer, never to change them. Switching an existing model needs approval.
 When stdin is not a terminal, this names the flags and stops.
 """
 
@@ -67,7 +67,7 @@ def _flags_help():
         "  pm setup --site dpdd --email you@example.com "
         "--token-env JIRA_TOKEN --project APS --yes\n"
         "  pm setup --section model --model-endpoint http://127.0.0.1:11434/v1 "
-        "--model-name qwen3:8b\n"
+        "--model-name qwen3.5:2b\n"
         "  pm setup --section confluence --confluence-space \"POSM Chapter\" "
         "--confluence-team-page \"API Program Services (APS) Team\"\n"
         "One section later:  pm setup --section jira|model|workstreams|confluence|registers\n"
@@ -155,6 +155,13 @@ def apply_known(text, args):
     if key_env:
         api_key = "${{ENV:{0}}}".format(key_env)
     if endpoint or name or api_key:
+        from core import config_template as ct
+        saved = ct.load(text).get("model") or {}
+        if ((endpoint and saved.get("endpoint") and local_models.chat_url(endpoint) != saved["endpoint"])
+                or (name and saved.get("name") and name != saved["name"])
+                or (endpoint and not saved.get("endpoint") and saved.get("api_key"))):
+            notes.append("Existing model settings kept. Use pm setup --section model to switch.")
+            return apply_confluence_settings(text, args)[0], notes
         if not migrations.has_top_level(text, "model"):
             text = migrations.insert_missing_block(
                 text, "model", [], before_key="jira")
@@ -675,134 +682,220 @@ def _run_registers(args, dest, text):
 
 
 def _catalog(text):
-    import yaml
-    loaded = yaml.safe_load(text) or {}
-    if not isinstance(loaded, dict):
-        loaded = {}
-    catalog = local_models.settings(loaded)
-    endpoints = []
-    for item in catalog["endpoints"]:
-        if not isinstance(item, dict) or not item.get("endpoint"):
+    from core import config_template as ct
+    cfg = ct.load(text)
+    settings = local_models.settings(cfg)
+    current = cfg.get("model") or {}
+    rows = []
+    if current.get("endpoint"):
+        rows.append(dict(name="Current", endpoint=current["endpoint"], api_key=current.get("api_key")))
+    rows.extend(settings["endpoints"])
+    endpoints = {}
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("endpoint"):
             continue
-        endpoints.append({
-            "name": str(item.get("name") or item["endpoint"]),
-            "endpoint": str(item["endpoint"]),
-            "api_key": str(item.get("api_key") or ""),
-        })
-    return endpoints, catalog["recommendations"]
+        base = sources.models_url(str(row["endpoint"])).removesuffix("/models")
+        if not local_models.local_base(base):
+            continue
+        if base == "http://127.0.0.1:13305/api/v1":
+            # Old catalogues predate the shorter Lemonade base path.
+            endpoints.setdefault(local_models.LEMONADE, dict(name="Lemonade", endpoint=local_models.LEMONADE))
+        endpoints.setdefault(base, dict(name=row.get("name") or base, endpoint=base,
+                                        api_key=row.get("api_key") or ""))
+    return list(endpoints.values()), settings["recommendations"]
 
 
-def _print_scan(found, endpoints, gib, recommendations):
-    if gib is None:
-        print("Memory: could not read system RAM.")
-    else:
-        print(f"Memory: {gib:.1f} GiB.")
+def _print_scan(found, hw, recommendations, current):
+    def memory(value):
+        return f"{value:.1f} GiB" if value is not None else "unknown"
+
+    print(f"{hw['system']} {hw['arch']} | RAM {memory(hw['ram'])} | available {memory(hw['free'])}")
+    print("GPU and memory", ", ".join(hw["gpus"]) or "unknown")
+    print("AMD NPU", hw["npu"] or "unknown")
+    if current.get("name"):
+        print("Current chat model", current["name"], "(keep it if it works)")
     if not found:
-        print("No local server answered. Checked:")
-        for item in endpoints:
-            print(f"  {item['name']}  {item['endpoint']}")
-        return
-    print("Local servers that answered:")
-    for number, item in enumerate(found, 1):
-        print(f"  {number}  {item['name']}  {item['endpoint']}")
-        recommended, note = local_models.recommend(
-            item["models"], recommendations, gib)
+        print("No local server answered.")
+    else:
+        print("Local servers and installed models. Listing does not test generation.")
+    for number, provider in enumerate(found, 1):
+        print(f"  {number}  {provider['name']}  {provider['endpoint']}")
+        models = provider["models"]
+        preferred, note = local_models.suggest(models, recommendations, hw)
+        if local_models.chat_url(provider["endpoint"]) == current.get("endpoint"):
+            if current.get("name") in models:
+                preferred = current["name"]
         if note:
-            print(f"     {note}")
-        if not item["models"]:
-            print("     (no model ids)")
-            continue
-        for model_id in item["models"]:
-            mark = " (recommended)" if model_id == recommended else ""
-            print(f"     {model_id}{mark}")
+            print("    " + note)
+        for name in models:
+            print("    Chat", name, "(recommended)" if name == preferred else "")
+        for name in provider.get("embeddings", []):
+            print("    Embedding", name)
+    print(f"For a new installation, consider {hw['preferred']} if supported.")
+    print("Keep an approved working model first. On tight memory choose a small model or stay factual.")
+    print("Use only approved local models. Check for remote routing in the server.")
 
 
-def _choose_model(found, gib, recommendations, args):
-    raw = _ask("Provider number (blank to skip): ")
-    if not raw:
-        return
-    try:
-        provider = found[int(raw) - 1]
-    except (ValueError, IndexError):
+def _number(raw, options):
+    if raw.isdecimal() and len(raw) <= 5 and 1 <= int(raw) <= len(options):
+        return options[int(raw) - 1]
+    if raw:
         print("That number is not in the list.")
-        return
-    models = provider["models"]
-    recommended, _note = local_models.recommend(models, recommendations, gib)
-    if models:
-        print(f"Models on {provider['name']}:")
-        for number, model_id in enumerate(models, 1):
-            mark = " (recommended)" if model_id == recommended else ""
-            print(f"  {number}  {model_id}{mark}")
-        picked = _ask("Model number (blank to skip): ")
-        if not picked:
-            return
-        try:
-            args.model_name = models[int(picked) - 1]
-        except (ValueError, IndexError):
-            print("That number is not in the list.")
-            return
-    args.model_endpoint = local_models.chat_url(provider["endpoint"])
-    existing = provider.get("api_key") or ""
-    hint = ""
-    if existing:
-        hint = " Press enter to use the key already on this provider."
-    typed = _ask("API key (blank for none, or ${ENV:NAME})." + hint + " ")
-    if typed:
-        args.model_api_key = typed
-    elif existing:
-        args.model_api_key = existing
+    return None
 
 
-def _offer_install(endpoints, recommendations, args):
-    print("Install a local server?")
-    print("  1  Ollama")
-    print("  2  Lemonade Server")
-    choice = _ask("Choice (blank to skip): ").strip()
-    kind = {"1": "ollama", "2": "lemonade"}.get(choice)
+def _offer_install():
+    print("1  Ollama\n2  Lemonade Server")
+    kind = _number(_ask("Server to install (Enter cancels): "), ["ollama", "lemonade"])
     if not kind:
-        print("Did not install a local server.")
-        return
+        return False
     plan = local_models.installer(kind)
     print(plan["display"])
     print(plan["docs"])
-    if not plan.get("command"):
+    if not plan["command"]:
+        print("Check the installer size and disk space first. Runtimes can take several GB.")
         print(plan["after"])
+        return False
+    print("The server and runtime can take several GB. Check free disk space and installation permissions.")
+    print("Model downloads require separate approval.")
+    if _ask("Type yes to run this official installer: ").lower() != "yes":
         print("Did not install a local server.")
-        return
-    confirm = _ask("Type yes to run this official installer: ")
-    if confirm.strip().lower() != "yes":
-        print("Did not install a local server.")
-        return
-    code = local_models.run_install(plan)
-    if code != 0:
-        print(f"The installer exited {code}.")
-        print(plan["after"])
-        return
-    found = local_models.probe(endpoints)
-    gib = local_models.memory_gib()
-    _print_scan(found, endpoints, gib, recommendations)
-    if not found:
-        print(plan["after"])
-        return
-    _choose_model(found, gib, recommendations, args)
+        return False
+    try:
+        code = local_models.run_install(plan)
+    except OSError:
+        code = 1
+    if code:
+        print("Installation failed. Check permissions and follow the provider instructions.")
+    print(plan["after"])
+    return code == 0
 
 
-def _discover_models(text, args, interactive):
-    """Probe configured endpoints. Prompt only when this is a terminal."""
+def _select_model(provider, hw, embeddings):
+    installed = provider.get("embeddings" if embeddings else "models", [])
+    choices = [(name, None) for name in installed]
+    choices.extend((name, size) for name, size in local_models.downloads(provider, hw, embeddings)
+                   if name not in installed and name + ":latest" not in installed)
+    if not choices:
+        print("No matching local model. Install one in the server and repeat setup.")
+        return
+    print("Choose an embedding model for retrieval." if embeddings else "Choose a chat model for drafting.")
+    for i, (name, size) in enumerate(choices, 1):
+        detail = f"download about {size} GB" if size else "installed"
+        if i == 1 and not installed:
+            detail += " (suggested download)"
+        print(f"  {i}  {name}  {detail}")
+    chosen = _number(_ask("Model number (Enter cancels): "), choices)
+    if not chosen:
+        return
+    name, size = chosen
+    if not size:
+        return name
+    print(f"Download {name} from the provider registry to this computer, about {size} GB.")
+    print("Allow at least that much disk plus temporary space. Runtime and context need extra memory.")
+    if "lowmem" in name.lower():
+        print("LowMem still needs about 16 GB available for full speed, including CPU work.")
+    if _ask("Type yes to download now: ").lower() != "yes":
+        print("Download cancelled.")
+        return
+    print("Downloading. Large models may take a long time. Check the server for progress.", flush=True)
+    try:
+        local_models.pull(provider, name, hw, embeddings)
+        scanned = local_models.probe([provider])
+        if scanned:
+            for model in scanned[0].get("embeddings" if embeddings else "models", []):
+                if model in (name, name + ":latest"):
+                    return model
+    except (OSError, ValueError):
+        pass
+    print("Download unconfirmed. Check the server and free space before repeating setup.")
+
+
+def _model_settings(text, values):
+    """Preview and replace the selection together, including any key change."""
+    from core import config_template as ct
+    updated = text
+    for key, value in values.items():
+        section, field = key.split(".")
+        path = (section, field)
+        if not migrations.has_top_level(updated, section):
+            updated = migrations.insert_missing_block(updated, section, [], before_key="jira")
+        updated = ct.set_value(updated, path, value) or ct.add_key(updated, path, value)
+        if not updated or ct.lookup(ct.load(updated), path) != ("yes", value):
+            print("Could not safely edit this layout. Settings unchanged. Check", key)
+            return text
+        print(" ", key, ct.shown(value, path) if field != "api_key" else ("set" if value else "cleared"))
+    if _ask("Type yes to save these settings: ").lower() == "yes":
+        return updated
+    print("Settings unchanged. Any completed downloads remain installed.")
+    return text
+
+
+def _discover_models(text, interactive):
+    from core import config_template as ct
     endpoints, recommendations = _catalog(text)
+    current = ct.load(text).get("model") or {}
+    print("Checking local servers and hardware. No model will run.", flush=True)
     found = local_models.probe(endpoints)
-    gib = local_models.memory_gib()
-    _print_scan(found, endpoints, gib, recommendations)
-    if found:
-        if interactive:
-            _choose_model(found, gib, recommendations, args)
-        return
+    hw = local_models.hardware(found)
+    _print_scan(found, hw, recommendations, current)
     if not interactive:
-        print("Did not install a local server.")
-        print("Re-run `pm setup` in a terminal to choose one, "
-              "or pass --model-endpoint and --model-name.")
-        return
-    _offer_install(endpoints, recommendations, args)
+        print("Did not install a local server. Run pm setup --section model in a terminal to choose.")
+        return text
+    print("Enter keeps current settings. With no model, use pm report --facts and lexical search.")
+    raw = _ask("Chat server number, E for embeddings, I to install a server, or OFF to disable inference: ").lower()
+    if raw == "off":
+        print("Turn off chat and evidence embeddings. The chat key will be cleared.")
+        return _model_settings(text, {"model.endpoint": "", "model.name": "", "model.api_key": "",
+                                      "knowledge.allow_embeddings": False})
+    if raw == "i":
+        if not _offer_install():
+            return text
+        found = local_models.probe(endpoints)
+        hw = local_models.hardware(found)
+        _print_scan(found, hw, recommendations, current)
+        if not found:
+            return text
+        raw = _ask("Chat server number or E for embeddings (Enter cancels): ").lower()
+    embeddings = raw == "e"
+    if embeddings and not found:
+        print("Start an approved local embedding server and repeat setup.")
+        return text
+    if embeddings:
+        raw = _ask("Embedding server number (Enter cancels): ")
+    provider = _number(raw, found)
+    if not provider:
+        return text
+    base = provider["endpoint"]
+    if embeddings and ("localhost" in base or "/api/" in base or provider.get("api_key")):
+        print("Use a private numeric loopback /v1 endpoint without a key for embeddings.")
+        return text
+    name = _select_model(provider, hw, embeddings)
+    if not name:
+        return text
+    if embeddings:
+        print("Hybrid search sends questions and authorized evidence to this local model.")
+        print("It stores passage vectors locally. Enter keeps retrieval lexical.")
+        enabled = _ask("Type yes only if authorized to enable evidence embeddings: ").lower() == "yes"
+        return _model_settings(text, {"classification.endpoint": base + "/embeddings",
+                                      "classification.model": name, "knowledge.allow_embeddings": enabled})
+    endpoint = local_models.chat_url(base)
+    if endpoint == current.get("endpoint") and name == current.get("name"):
+        print("Already selected. Settings unchanged.")
+        return text
+    key = provider.get("api_key") or ""
+    print("A provider switch uses only the selected server's key.")
+    env = _ask("Optional key environment variable name (Enter uses the server's configured key): ")
+    if env:
+        if not env.isidentifier():
+            print("Invalid environment variable name. Settings unchanged.")
+            return text
+        key = "${ENV:" + env + "}"
+    values = {"model.endpoint": endpoint, "model.name": name, "model.api_key": key}
+    if "qwen4" in name.lower() or "qwen3.5" in name.lower():
+        print("Use the server's sampling profile. Your numeric tuning stays in the file.")
+        values["model.server_sampling"] = True
+    return _model_settings(text, values)
 
 
 def run(args):
@@ -835,12 +928,11 @@ def run(args):
         sys.exit(_flags_help())
 
     dest = _dest(args)
-    if not os.path.exists(dest):
+    # Preview a first model scan without creating settings or a review record.
+    preview = section == "model" and not os.path.exists(dest)
+    if not preview and not os.path.exists(dest):
         init_cmd.run(type("A", (), {"path": dest, "force": False})())
-    if not os.path.exists(dest):
-        sys.exit(f"No config at {dest}.")
-
-    text = _read(dest)
+    original = text = _read(migrations.bundled_template_path() if preview else dest)
     if section == "registers":
         _run_registers(args, dest, text)
         return
@@ -873,12 +965,22 @@ def run(args):
 
     discover = section == "model" or (interactive and section is None)
     if discover:
-        _discover_models(text, args, interactive)
+        text = _discover_models(text, interactive and not any(
+            getattr(args, k, None) for k in ("model_endpoint", "model_name", "model_api_key", "model_api_key_env")))
 
     if interactive and section in (None, "confluence"):
         _ask_confluence(text, args)
 
     text, notes = apply_known(text, args)
+    if section == "model" and text == original:
+        for note in notes:
+            print(note)
+        print("No settings changed.")
+        return
+    if preview:
+        if os.path.exists(dest):
+            sys.exit("A config appeared during setup. Check it and repeat setup.")
+        init_cmd.run(type("A", (), {"path": dest, "force": False})())
     _write(dest, text)
     print(f"Updated {dest}")
     for note in notes:

@@ -3,8 +3,8 @@
 Product Manager tools (`pm`).
 
 One tool, several commands, all sharing a single config.yaml and your defined
-workstreams. Runs entirely against your own Jira / Confluence / SharePoint and
-your local model — nothing leaves your machine unless you run `pm mcp`.
+workstreams. Uses configured sources and optional local inference. Check
+approved storage, server routing, and sharing before use.
 
 Commands:
     pm init              Create a starter config at ~/.pm-tools/config.yaml.
@@ -13,7 +13,7 @@ Commands:
     pm today             One bounded daily screen (the habit command).
     pm do N              Preview, then write, the action `pm today` numbered N.
     pm doctor            Verify config, Jira, statuses, fields, model, cache.
-    pm report            Weekly state-of-product report (uses the local model).
+    pm report            Product report with optional drafting. Use --facts to skip it.
                          role chooses pm, work, leadership, or partner.
                          --audience overrides that for one run. Comments since
                          that shape's last report.
@@ -399,11 +399,10 @@ def build_parser():
     p_setup.add_argument("--project", default=None, help="Jira project key")
     p_setup.add_argument(
         "--model-endpoint", default=None,
-        help="OpenAI-compatible base or chat URL, written when blank "
-             "or still the shipped default")
+        help="Approved local OpenAI-compatible base or chat URL")
     p_setup.add_argument(
         "--model-name", default=None,
-        help="Model id, written when blank or still qwen3:4b")
+        help="Installed local chat model ID. Use interactive setup to switch providers")
     p_setup.add_argument(
         "--model-api-key", default=None,
         help="Bearer token for the local server, written when blank")

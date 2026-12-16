@@ -192,5 +192,55 @@ class ReviewPromptTests(unittest.TestCase):
         self.assertLess(len(trimmed), 800)
 
 
+class LocalCompatibilityTests(unittest.TestCase):
+    def test_qwen4_chat_and_structured_pm_tasks(self):
+        for port, option, value in [(13305, "enable_thinking", False), (11434, "reasoning_effort", "none"),
+                                    (8080, "chat_template_kwargs", {"enable_thinking": False})]:
+            settings = cfg(name="Qwen4-35B-A3B-GGUF", server_sampling=True,
+                           endpoint=f"http://127.0.0.1:{port}/v1/chat/completions")
+            response = FakeResponse({"choices": [{"message": {
+                "reasoning_content": "private", "content": '[{"summary":"Pilot approved"}]'}}]})
+            with patch("core.model.requests.post", return_value=response) as post:
+                data, error = model.call_model_json(settings, "Summarize this decision", "Pilot approved")
+                self.assertIsNone(error)
+                self.assertEqual(data[0]["summary"], "Pilot approved")
+                body = post.call_args.kwargs["json"]
+                self.assertEqual(body[option], value)
+                self.assertEqual(body["messages"][1]["content"], "Pilot approved")
+                for field in ("temperature", "top_k", "top_p", "presence_penalty"):
+                    self.assertNotIn(field, body)
+                self.assertEqual(body["max_tokens"], 2048)
+
+    def test_disabled_chat_and_incomplete_replies(self):
+        settings = cfg(endpoint="", name="")
+        with patch("core.model.requests.post") as post:
+            self.assertTrue(model.facts_only(model.optional_drafting(dict(model=settings), None)))
+            self.assertIn("model is off", model.call_model(settings, "Summary", "Pilot"))
+            post.assert_not_called()
+        for reason, text in [("length", "partial"), ("stop", "<think>unfinished")]:
+            self.assertFalse(model.message_text(dict(choices=[dict(finish_reason=reason, message=dict(content=text))])))
+
+    def test_cache_separates_server_and_request_controls(self):
+        from core import model_cache
+        def key(**kwargs):
+            return model_cache.make_key(cfg(**kwargs), "system", "body", 0.4)
+        self.assertEqual(len({key(), key(endpoint="other"), key(api_key="a"),
+                              key(server_sampling=True), key(no_think_suffix=False)}), 5)
+
+    def test_flm_single_input_and_batch_contract(self):
+        from core import knowledge_vectors
+        settings = dict(model="embed-gemma-300m-FLM", endpoint="http://127.0.0.1:13305/v1/embeddings")
+        with patch("requests.Session") as session:
+            client = session.return_value.__enter__.return_value
+            reply = client.post.return_value.__enter__.return_value
+            reply.status_code = 200
+            reply.raw.read.return_value = b'{"data":[{"index":0,"embedding":[0.1,0.2]}]}'
+            self.assertEqual(knowledge_vectors.encode(dict(classification=settings), ["a", "b"]), [[0.1, 0.2]] * 2)
+            self.assertEqual([c.kwargs["json"]["input"] for c in client.post.call_args_list], ["a", "b"])
+            reply.raw.read.return_value = b'{"data":[{"index":0,"embedding":[NaN]}]}'
+            with self.assertRaises(ValueError):
+                knowledge_vectors.encode(dict(classification=settings), ["a"])
+
+
 if __name__ == "__main__":
     unittest.main()

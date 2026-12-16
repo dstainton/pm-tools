@@ -1,7 +1,7 @@
 """File cache for model replies.
 
-A key is a hash of the prompt, the user content, the model name, and the
-sampling settings. An issue whose text did not change produces the same key,
+A key is a hash of the prompt, the user content, the endpoint, credential,
+model name, and request settings. An issue whose text did not change produces the same key,
 so a second `pm inbox` or a re-run of `pm review` after a small edit only
 pays for the batches that changed.
 
@@ -31,7 +31,11 @@ def _file(model_cfg, key):
 
 def make_key(model_cfg, system_prompt, user_content, temperature):
     return cache_key(
-        "model",
+        "model-v2",
+        model_cfg.get("endpoint"),
+        model_cfg.get("api_key"),
+        model_cfg.get("server_sampling", False),
+        model_cfg.get("no_think_suffix", True),
         model_cfg.get("name"),
         temperature,
         model_cfg.get("top_p"),
