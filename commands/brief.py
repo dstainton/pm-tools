@@ -16,7 +16,7 @@ import sys
 
 import requests
 
-from commands import awareness, knowledge as knowledge_cli, today as today_cmd
+from commands import awareness, knowledge as knowledge_cli, report, today as today_cmd
 from core import (
     checklist, citations, comments, conventions, filters, model, output, paths, progress, prompts, queries, registers,
     render, sources, state, terminal, workstreams, writes,
@@ -149,13 +149,15 @@ def gather(cfg, audience_name, window=None, author=True):
         changed_scope = bool(prior_products and (prior_products != set(scope) or partial_product))
     cfg["_brief_scope_changed"] = changed_scope
     limited = set()
-    jira_limits = set()
+    privacy = cfg.get("_report_privacy")
+    jira_limits = cfg.get("_report_limits", set())
     cfg["jira"] = dict(cfg["jira"], _report_limits=jira_limits)
     sections = []
     cfg["_brief_incomplete"] = False
     seen = 0
     for product, group in groups:
         product_issues = []
+        private_issues = []
         product_pages = []
         for ws in group:
             seen += 1
@@ -166,6 +168,13 @@ def gather(cfg, audience_name, window=None, author=True):
                       if jql else [])
             if jira_limits:
                 cfg["_brief_incomplete"] = True
+            if privacy:
+                private_issues.extend(today_cmd._tag_issue(i, ws, product) for i in issues)
+                # Detailed Jira reads call the parent field "epic". Strip denied
+                # parents and links on copies, preserving the private delivery view.
+                issues = report._visible_issues(cfg, [dict(i, parent=i.get("epic")) for i in issues])
+                for issue in issues:
+                    issue["epic"] = issue.pop("parent")
             comments.attach(
                 cfg, cfg.get("jira") or {}, issues,
                 comments.audience_cutoff(last, comments.settings(cfg)),
@@ -201,6 +210,13 @@ def gather(cfg, audience_name, window=None, author=True):
                     "url": issue.get("url") or "",
                 })
             epic_rows.extend(epic_core.build(cfg, ws, report_items, window, ([], [], [])))
+        if privacy == "leadership":
+            opts = audience_core.settings(cfg)[privacy]
+            epic_rows = [e for e in epic_rows if audience_core.leadership_visible(e, opts)]
+            visible_keys = {e["key"] for e in epic_rows if e.get("key")}
+            for issue in product_issues:
+                if issue.get("epic") not in visible_keys:
+                    issue["epic"] = None
         key = product.get("abbrev") or "UNASSIGNED"
         prev_snap = prev.get(key) or {}
         first = key not in prev
@@ -213,6 +229,7 @@ def gather(cfg, audience_name, window=None, author=True):
             "streams": {ws["abbrev"] for ws in group},
             "product": product,
             "issues": product_issues,
+            "private_issues": private_issues if privacy else product_issues,
             "needs": _needs(product_issues, cfg),
             "change": state.build_change_block(new, changed, dropped, first, meeting=True),
             "first": first,
@@ -228,17 +245,27 @@ def gather(cfg, audience_name, window=None, author=True):
     cfg["_brief_page_limits"] = sorted(limited)
     if limited or jira_limits or cfg.get("_dropped_content_types"):
         cfg["_brief_incomplete"] = True
-    found = awareness.scoped_registers(cfg, window, prev)
+    reserved = set()
+    found = awareness.scoped_registers(cfg, window, prev, reserved=reserved)
     from core import page_summaries
     registered = {str(row["page_id"]) for r in found
                   for row in [r["root"], *r.get("snapshot_catalog", r["catalog"]), *r["entries"]]}
+    if privacy:
+        found = report._report_registers(cfg, found, reserved)
+        cfg["_register_memory"] = registers.snapshot(found)
     for section in sections:
         docs = section["pages"]
-        section["document_count"] = len({str(p["page_id"]) for p in docs} - registered)
-        # Keep the original selection boundary for operational model summaries.
         section["documents"] = [p for p in docs if str(p["page_id"]) not in registered]
-        section["pages"] = [p for p in docs[:5] if str(p["page_id"]) not in registered]
-        page_summaries.fill(cfg, section["pages"])
+        visible = report._report_pages(cfg, section["documents"], reserved)
+        section["document_count"] = len({str(p["page_id"]) for p in visible})
+        # Filtering must not widen the original five-page model input.
+        section["pages"] = [p for p in docs[:5] if p in visible]
+        drafts = section["pages"]
+        if privacy == "leadership":
+            names, keys = _leadership_scope([section])
+            drafts = [p for p in drafts if not audience_core.redact(
+                " ".join(str(p.get(k) or "") for k in ("title", "labels", "body_text")), names, keys)[1]]
+        page_summaries.fill(cfg, drafts)
         for record in found:
             scope = record["scope"]
             if (scope.get("product") == section["product"]["abbrev"]
@@ -292,6 +319,12 @@ def _link_tags(cfg, section, text):
         cmap.setdefault(key, (key, render.browse_url(cfg, key, _sample_url(section))))
     linked, _removed = citations.resolve(text or "", cmap)
     return linked
+
+
+def _leadership_scope(sections):
+    names = {i.get("assignee") for s in sections for i in s.get("private_issues", [])}
+    keys = {e["key"] for s in sections for e in s.get("epics", []) if e.get("key")}
+    return names, keys
 
 
 def _leadership_prep(section, cfg=None):
@@ -515,6 +548,11 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
     text = "\n".join(lines)
     if level == "partner":
         return text
+    if level == "leadership":
+        # A visible title or register line can still name a hidden Jira item.
+        text, removed = audience_core.redact(text, *_leadership_scope(sections))
+        if removed:
+            text += "\nSome lines were omitted for this audience. Check the sources privately."
     known = {issue["key"]: (issue["key"], issue["url"])
              for section in sections for issue in section.get("issues") or []
              if issue.get("key") and issue.get("url")}
@@ -529,7 +567,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
     with contextlib.redirect_stdout(sys.stderr):
         print("\nPRIVATE PREPARATION | Do not distribute. Excluded from the brief file.")
         if privacy != "partner":
-            issues = [i for section in sections for i in section["issues"]]
+            issues = [i for section in sections for i in section.get("private_issues", section["issues"])]
             dates, links, warnings = awareness.delivery(cfg, issues)
             print(awareness.freshness(cfg))
             for line in dates + links + warnings:
@@ -594,6 +632,8 @@ def run_prep(cfg, args):
     # Component membership resolution mutates the live workstream dictionaries.
     # Preserve the original settings for M4 verification just before display.
     evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg.get("workstreams", [])])
+    if privacy in ("leadership", "partner"):
+        cfg = report._report_config(cfg, privacy)
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
     if getattr(args, "reopen", None):

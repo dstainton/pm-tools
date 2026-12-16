@@ -9,13 +9,15 @@ from commands import inbox, knowledge as knowledge_cli
 from core import answers, dependencies, knowledge, knowledge_sources, paths, products, progress, registers
 
 
-def scoped_registers(cfg, window, previous, *, current_only=False):
+def scoped_registers(cfg, window, previous, *, current_only=False, reserved=None):
     streams = cfg.get("_workstreams", cfg.get("workstreams", []))
     cfg["_products"] = [p for p, group in products.group_workstreams(cfg, streams)]
     progress.start("Checking current register status", hold=not cfg.get("registers"))
     try:
-        found, _ = registers.gather(cfg, window, previous, current_only=current_only,
-                                    tolerate_errors=True)
+        found, skip = registers.gather(cfg, window, previous, current_only=current_only,
+                                       tolerate_errors=True)
+        if reserved is not None:
+            reserved.update(skip)
         return found
     finally:
         progress.finish()

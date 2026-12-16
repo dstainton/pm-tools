@@ -103,6 +103,50 @@ class PersonalTests(unittest.TestCase):
                 self.assertNotIn(hidden, full)
             detail.assert_not_called()
 
+    def test_leadership_brief_filters_before_drafting_and_publishing(self):
+        self.cfg.update(audiences=dict(leadership=dict(exclude_labels=["staff"])),
+                        cache=dict(path=str(self.root / "cache")), pages=dict(summaries=True))
+        issues = [dict(key="APP-1", issuetype="Epic", summary="Public epic"),
+                  dict(key="APP-2", issuetype="Epic", summary="Secret epic", labels=["staff"]),
+                  dict(key="APP-3", issuetype="Epic", summary="Secret restricted epic", restricted=True),
+                  dict(key="APP-4", epic="APP-2", due_date="2020-01-01", summary="Overdue")]
+        docs = [dict(page_id="30", title="Secret page", restricted=True),
+                dict(page_id="31", title="Secret staff page", labels=["staff"]),
+                dict(page_id="32", title="Secret reserved page", ancestor_ids=["70"]),
+                dict(page_id="33", title="Public decision"),
+                dict(page_id="34", title="Check APP-2")]
+        for page in docs:
+            page.update(kind="decision", version="1", body_text=page["title"])
+        entries = [dict(page_id="71", title="Secret entry", status="Open", labels=["staff"]),
+                   dict(page_id="72", title="Secret restriction", status="Open", restricted=True),
+                   dict(page_id="73", title="Public entry", status="Open")]
+        record = dict(type="decision", scope={}, root=dict(page_id="70"), name="Register",
+                      catalog=entries, entries=entries, total=3)
+        args = self.parse(["brief", "--for", "Board", "--audience", "leadership", "--publish", "--documents"])
+        with patch("core.workstreams.scope_jql", return_value="JQL"), \
+                patch("core.sources.fetch_jira_detailed", return_value=issues), \
+                patch("core.sources.fetch_issues_by_key", return_value=[]), \
+                patch("core.sources.search_issues", return_value=[
+                    dict(key="APP-9", fields=dict(parent=dict(key="APP-1"), labels=["staff"]))]), \
+                patch("core.pages.gather", return_value=docs), \
+                patch("core.registers.gather", return_value=([record], {"70"})), \
+                patch("core.model.call_model_json", return_value=([dict(summary="Summary")], None)) as model, \
+                patch("commands.publish.publish_file") as publish:
+            path = brief.run(self.cfg, args)
+        self.assertEqual(publish.call_args.args[2], path)
+        text = Path(path).read_text(encoding="utf8")
+        self.assertIn("Public decision", text)
+        self.assertIn("Public entry", text)
+        self.assertIn("Public epic", text)
+        self.assertIn("0 / 0", text)
+        self.assertNotIn("APP-2", text)
+        self.assertIn("Secret page", self.private.getvalue())
+        self.assertIn("Public decision", str(model.call_args_list))
+        for content in (text, self.out.getvalue(), str(model.call_args_list),
+                        Path(brief._state_path(self.cfg, "Board")).read_text(encoding="utf8")):
+            self.assertNotIn("Secret", content)
+            self.assertNotIn("APP-2", content)
+
     def test_meeting_checkpoint(self):
         path = Path(brief._state_path(self.cfg, "Board"))
         before = '{"_last":"2024-01-01","_profile":"leadership"}'
