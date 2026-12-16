@@ -540,6 +540,12 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         "",
     ]
 
+    if bundle.get("scope"):
+        lines.insert(1, "Scope | " + bundle["scope"])
+    limited = bundle.get("jira_limited")
+    if limited:
+        lines.insert(0, "Jira incomplete. Check access and limits, then retry with --refresh.")
+
     def _ended(sprint):
         raw = sprint.get("end")
         if not raw:
@@ -609,7 +615,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     lines.append(f"MOVED SINCE YESTERDAY ({len(moved)}"
                  f"{'' if len(bundle['moved']) <= len(moved) else ' of ' + str(len(bundle['moved']))})")
     if not moved:
-        lines.append("  No status changes.")
+        lines.append("  Status changes unconfirmed." if limited else "  No status changes.")
     for card in moved:
         last = (card.get("transitions") or [{}])[-1]
         arrow = f"{last.get('from', '?')} → {last.get('to', '?')}"
@@ -631,7 +637,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     extra = f" of {aging_total}" if aging_total > len(aging_rows) else ""
     lines.append(f"AGING ({len(aging_rows)}{extra})")
     if not aging_rows:
-        lines.append("  Nothing in progress past the stale threshold.")
+        lines.append("  Aging unconfirmed." if limited else "  Nothing in progress past the stale threshold.")
     for row in aging_rows:
         issue = row["issue"]
         loc = issue.get("product_name") or issue.get("workstream") or ""
@@ -656,7 +662,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
                 f"{stream['total']} items still fail the team's ready "
                 f"agreement     pm refine -w {stream['abbrev']}")
     if not any_gaps:
-        lines.append("  Every in-scope item meets the team's ready agreement.")
+        lines.append("  Readiness unconfirmed." if limited else
+                     "  Every in-scope item meets the team's ready agreement.")
     lines.append("")
     lines.append("`pm do N` previews, then writes after one confirmation.")
     if dependencies is not None:
@@ -669,6 +676,11 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         for line in dependencies:
             lines.append(f"  {terminal.render_line(line, caps)}")
         lines.append("")
+    if width and width < 90:
+        # Preserve existing goal indentation and never split terminal hyperlinks.
+        lines = [textwrap.fill(line, width=width, subsequent_indent="    ",
+                               break_long_words=False, break_on_hyphens=False)
+                 if len(line) > width and "\x1b" not in line else line for line in lines]
     return "\n".join(lines)
 
 
@@ -705,6 +717,8 @@ def run_today(cfg, args):
         from commands import awareness
         status = awareness.snapshot(cfg, args)
         bundle, actions, aging = _prepare_today(cfg, args)
+        bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
+                                                     getattr(args, "workstream", None)))) or "All configured workstreams"
         bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
         text = render_screen(bundle, actions, aging, cfg=cfg,
                              links=terminal_links() and not getattr(args, "plain", False),

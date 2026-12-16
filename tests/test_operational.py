@@ -21,6 +21,16 @@ class Operations(unittest.TestCase):
             self.assertEqual((a[0]["n"], b[0]["n"]), (8, 9))
             self.assertEqual(today.load_actions(path)["actions"], [{"n": 7}])
 
+    def test_incomplete_day_avoids_false_all_clear(self):
+        bundle = dict(products=1, open_items=[], moved=[], sprints=[], ready_gaps=[],
+                      jira_limited=True, scope="APP", opts=dict(max_moved=2))
+        screen = today.render_screen(bundle, [], ([], 0), width=42)
+        self.assertTrue(screen.startswith("Jira incomplete"))
+        self.assertIn("Scope | APP", screen)
+        self.assertNotIn("Every in-scope", screen)
+        self.assertNotIn("No status changes", screen)
+        self.assertTrue(all(len(line) <= 42 for line in screen.splitlines()))
+
     def test_unconfirmed_jira_never_cached(self):
         with tempfile.TemporaryDirectory() as d:
             store = cache.FetchCache(d, 500)
