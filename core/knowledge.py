@@ -4,7 +4,7 @@ import json
 import re
 import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -66,6 +66,8 @@ def connect(cfg):
         db.execute("PRAGMA temp_store=MEMORY")
         fts._init(db)
         db.executescript("""
+            CREATE TABLE IF NOT EXISTS maintenance(
+                id INTEGER PRIMARY KEY, started TEXT, finished TEXT, result TEXT);
             CREATE TABLE IF NOT EXISTS scans(
                 source TEXT PRIMARY KEY, boundary TEXT, state TEXT);
             CREATE TABLE IF NOT EXISTS evidence(
@@ -83,6 +85,61 @@ def connect(cfg):
         yield db
     finally:
         db.close()
+
+
+@contextmanager
+def writer(cfg):
+    """A process-owned SQLite lock, released on crash without holding the index open for writes."""
+    lock = Path(paths.local_dir(cfg)) / "knowledge.lock"
+    with closing(sqlite3.connect(str(lock), timeout=0)) as guard:
+        try:
+            guard.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            raise ValueError("Knowledge busy or locked. Check pm knowledge status and retry later.") from exc
+        try:
+            yield
+        finally:
+            guard.rollback()
+
+
+def last_refresh(db):
+    row = db.execute("SELECT started, finished, result FROM maintenance WHERE id=1").fetchone()
+    return dict(row) if row else {}
+
+
+def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None):
+    """Resume pending work without refreshing completed peers on every continuation."""
+    if not 1 <= pages <= 10000:
+        raise ValueError("Use --pages from 1 to 10000 per source.")
+    states = status(db, cfg, selected)
+    pending = any(v["status"] in ("partial", "interrupted", "unavailable") for v in states.values())
+    if scheduled:
+        with db:
+            db.execute("INSERT OR REPLACE INTO maintenance VALUES(1,?,NULL,'running or interrupted')", (now(),))
+    try:
+        for source, prior in states.items():
+            if not restart:
+                if scheduled and prior["status"] == "stale" and not prior.get("finished"):
+                    note(f"{source} expired before verification. Check pm knowledge status.")
+                    continue
+                if prior["status"] == "complete" and pending:
+                    age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
+                    if age < MAX_AGE / 2:
+                        note(f"{source} already verified. Continuing other sources.")
+                        continue
+            (start or note)(f"Collecting {source} evidence and indexing locally")
+            states[source] = sync(db, cfg, source, pages, restart, note)
+    except KeyboardInterrupt:
+        if scheduled:
+            with db:
+                db.execute("UPDATE maintenance SET finished=?,result='interrupted' WHERE id=1", (now(),))
+        raise
+    states = status(db, cfg, selected)
+    if scheduled:
+        outcome = "complete" if all(s["status"] == "complete" for s in states.values()) else "incomplete"
+        with db:
+            db.execute("UPDATE maintenance SET finished=?,result=? WHERE id=1", (now(), outcome))
+    return states
 
 
 def _remove(db, source, keep=None):
@@ -125,6 +182,9 @@ def _scan(db, cfg, source):
     state = json.loads(row["state"])
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(state["started"])).total_seconds()
     if not 0 <= age <= MAX_AGE:
+        if not state.get("finished"):
+            state["reason"] = ("Scan expired before verification. Narrow the source or increase --pages, "
+                               "then run pm knowledge sync --restart.")
         state["status"] = "stale"
     return state
 

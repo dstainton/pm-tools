@@ -44,7 +44,7 @@ def _run(db, cfg, args):
         raise ValueError("Unexpected argument. Use --source jira or --source confluence.")
     if action != "search" and args.offset:
         raise ValueError("Use --offset only for search.")
-    if action in ("sync", "purge", "status") and any(v is not None for v in (
+    if action in ("sync", "refresh", "purge", "status") and any(v is not None for v in (
             args.project, args.product, args.workstream)):
         raise ValueError("Use --source here. Project, product and workstream filters apply to ask, search and show.")
     if action == "purge":
@@ -53,15 +53,17 @@ def _run(db, cfg, args):
         return {"removed": knowledge.purge(db, selected if args.source else all_sources)}
     if action == "status":
         states = knowledge.status(db, cfg, selected if args.source else all_sources)
-        return {"coverage": {s: v for s, v in states.items()
-                             if s in selected or v["status"] != "not collected"}}
-    if action == "sync":
+        result = {"coverage": {s: v for s, v in states.items()
+                               if s in selected or v["status"] != "not collected"}}
+        if knowledge.last_refresh(db):
+            result["refresh"] = knowledge.last_refresh(db)
+        return result
+    if action in ("sync", "refresh"):
         if not selected or any(s not in configured for s in selected):
             raise ValueError("Configure a project or documentation source with pm setup --guided")
-        coverage = {}
-        for source in selected:
-            progress.start(f"Collecting {source} evidence and indexing locally")
-            coverage[source] = knowledge.sync(db, cfg, source, args.pages, args.restart, progress.note)
+        progress.start("Refreshing authorized evidence")
+        coverage = knowledge.refresh(db, cfg, selected, args.pages, args.restart,
+                                     action == "refresh", progress.note, progress.start)
         return {"coverage": coverage}
     if not args.value:
         raise ValueError("Enter a question, search words or a reference from pm knowledge search")
@@ -122,6 +124,9 @@ def _print(data):
     if "removed" in data:
         print(f"Removed {data['removed']} local records. Source systems unchanged.")
         return
+    if data.get("refresh"):
+        job = data["refresh"]
+        print(f"Last refresh {job['result']} | {job['finished'] or job['started']}")
     coverage = data["coverage"]
     for source, state in coverage.items():
         print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
@@ -174,11 +179,15 @@ def run(cfg, args):
         try:
             progress.start("Checking local knowledge and source scope")
             with knowledge.connect(cfg) as db:
-                data = _run(db, cfg, args)
-            if args.action == "sync" and any(s["status"] != "complete" for s in data["coverage"].values()):
+                if args.action in ("sync", "refresh", "purge"):
+                    with knowledge.writer(cfg):
+                        data = _run(db, cfg, args)
+                else:
+                    data = _run(db, cfg, args)
+            if args.action in ("sync", "refresh") and any(s["status"] != "complete" for s in data["coverage"].values()):
                 code = 1
         except (KeyboardInterrupt, EOFError):
-            message = "Cancelled. Run pm knowledge sync to resume." if args.action == "sync" else "Cancelled."
+            message = "Cancelled. Run pm knowledge sync to resume." if args.action in ("sync", "refresh") else "Cancelled."
             data, code = {"error": message}, 130
         except ValueError as exc:
             data, code = {"error": _safe(exc)}, 2

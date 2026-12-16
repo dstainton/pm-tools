@@ -58,10 +58,23 @@ def snapshot(cfg, args):
         with knowledge.connect(cfg) as db:
             if not topic:
                 coverage = knowledge.status(db, cfg, knowledge_sources.configured(cfg))
-                labels = [f"{s} {v['status']} {v.get('started', '')}".strip()
-                          + (" (limits)" if v.get("limitations") else "")
-                          for s, v in coverage.items()]
-                return "Knowledge " + (", ".join(labels) or "unconfigured") + ". See pm knowledge status."
+                refresh = knowledge.last_refresh(db)
+                issues = [f"{s} {v['status']}" for s, v in coverage.items() if v["status"] != "complete"]
+                if refresh and refresh["result"] != "complete":
+                    issues.append("last refresh " + refresh["result"])
+                if not coverage:
+                    return "Knowledge unconfigured. See pm knowledge status."
+                verified = min((v.get("finished", "") for v in coverage.values()
+                                if v["status"] == "complete"), default="")
+                if issues:
+                    last = ", ".join(f"{s} {v['last_complete'][:16]}" for s, v in coverage.items()
+                                     if v.get("last_complete"))
+                    return ("Knowledge incomplete | " + ", ".join(issues)
+                            + (" | last verified UTC " + last if last else "")
+                            + ". Run pm knowledge status for recovery.")
+                skipped = [s for s, v in coverage.items() if s.startswith("files:") and v.get("limitations")]
+                return ("Knowledge ready | verified since " + verified[:16] + " UTC"
+                        + (" | skips in " + ", ".join(skipped) + ". See pm knowledge status." if skipped else ""))
             scope = {}
             if getattr(args, "workstream", None):
                 scope["workstream"] = knowledge_cli._scope(cfg["workstreams"], args.workstream)

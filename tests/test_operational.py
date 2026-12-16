@@ -71,3 +71,34 @@ class Memory(unittest.TestCase):
             self.assertNotIn("Overdue", screen())
             inbox.run_inbox(cfg, parse(["inbox", "--find", "SUPPLIER"]))
             self.assertIn("Ask supplier", out.getvalue())
+
+
+class Maintenance(unittest.TestCase):
+    def test_explicit_local_schedule_and_lock(self):
+        from argparse import Namespace
+        from commands import mcp_server, schedule
+        from core import knowledge
+        with tempfile.TemporaryDirectory() as d:
+            cfg = dict(state=dict(local_path=d), _config_path=str(Path(d, "a b.yaml")))
+            with patch.object(schedule, "_register_windows", return_value=None):
+                schedule._add(cfg, Namespace(target="knowledge", at="06:15"))
+            job = schedule._store(cfg)["jobs"][0]
+            self.assertIn("15 6,18 * * * pm knowledge refresh", schedule.cron_line(job))
+            self.assertNotIn("knowledge", mcp_server.tool_names())
+            with knowledge.writer(cfg), self.assertRaisesRegex(ValueError, "busy"):
+                with knowledge.writer(cfg):
+                    self.fail("overlap")
+
+    def test_refresh_continues_and_records_outcome(self):
+        from core import knowledge
+        from tests import test_knowledge
+        f = test_knowledge.EvidenceTests()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        f.sync("jira")
+        with patch("core.knowledge_sources.Feed.page", return_value=([], [0, None], 0)):
+            self.assertEqual(f.sync("confluence", pages=1)["status"], "partial")
+        with patch.object(knowledge, "sync", wraps=knowledge.sync) as sync:
+            knowledge.refresh(f.db, f.cfg, ["jira", "confluence"], 200, False, True, lambda msg: None)
+            self.assertEqual([c.args[2] for c in sync.call_args_list], ["confluence"])
+        self.assertEqual(knowledge.last_refresh(f.db)["result"], "complete")

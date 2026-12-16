@@ -9,10 +9,11 @@ written next to the job list.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
-from core import paths
+from core import paths, state
 
 
 SAFE = {
@@ -41,16 +42,15 @@ def _store(cfg):
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (ValueError, OSError):
-        return {"jobs": []}
-    if not isinstance(data, dict) or "jobs" not in data:
-        return {"jobs": []}
+        sys.exit("Cannot read schedule.json. Check access and restore a valid copy.")
+    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+        sys.exit("Invalid schedule.json. Restore a valid copy.")
     return data
 
 
 def _save(cfg, store):
     path = paths.schedule_path(cfg)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(store, fh, indent=2)
+    state.save_state(path, store)
 
 
 def parse_when(at=None, weekly=None):
@@ -76,9 +76,11 @@ def parse_when(at=None, weekly=None):
 
 def cron_line(job, pm="pm"):
     hour, minute = job["time"].split(":")
-    args = " ".join(job.get("args") or [])
+    args = shlex.join(job.get("args") or []).replace("%", r"\%")
     cmd = f"{pm} {job['command']}" + (f" {args}" if args else "")
-    if job["kind"] == "weekdays":
+    if job["kind"] == "daily":
+        return f"{int(minute)} {int(hour)},{(int(hour)+12)%24} * * * {cmd}"
+    elif job["kind"] == "weekdays":
         dow = "1-5"
     else:
         names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
@@ -147,7 +149,7 @@ def _add(cfg, args):
     if not command:
         sys.exit("Which command? e.g.  pm schedule add today --at 08:30")
     name = command.lower()
-    if name in UNSAFE or name not in SAFE:
+    if name != "knowledge" and (name in UNSAFE or name not in SAFE):
         sys.exit(f"`pm {command}` is not safe unattended. "
                  f"Schedule one of: {', '.join(sorted(SAFE))}.")
     extra = []
@@ -176,6 +178,14 @@ def _add(cfg, args):
                           weekly=getattr(args, "weekly", None))
     except ValueError as err:
         sys.exit(str(err))
+    hour, minute = map(int, when["time"].split(":"))
+    if hour > 23 or minute > 59:
+        sys.exit("Use a 24-hour time such as 06:30.")
+    if name == "knowledge":
+        if extra or getattr(args, "weekly", None) or getattr(args, "audience", None):
+            sys.exit("Use pm schedule add knowledge --at HH:MM for all authorized sources.")
+        when.update(kind="daily", days=["daily"])
+        extra = ["refresh", "--pages", "200", "--config", os.path.abspath(cfg["_config_path"])]
     job = {
         "name": name,
         "command": name,
@@ -187,12 +197,17 @@ def _add(cfg, args):
     store["jobs"].append(job)
     _save(cfg, store)
     cron = _write_cron(cfg, store)
-    print(f"Scheduled {name} ({when['kind']} at {when['time']}).")
+    label = "Saved" if name == "knowledge" else "Scheduled"
+    print(f"{label} {name} ({when['kind']} at {when['time']}).")
     if os.name == "nt":
         problem = _register_windows(job)
+        job["registration"] = "failed" if problem else "registered"
+        _save(cfg, store)
         if problem:
             print(f"Not registered with Task Scheduler: {problem}")
             print("The job is saved. Run `pm schedule add` again to retry.")
+            if name == "knowledge":
+                sys.exit(1)
         else:
             print("Registered with Task Scheduler.")
     else:
@@ -213,6 +228,7 @@ def _list(cfg, args):
     for job in jobs:
         days = ",".join(job.get("days") or [])
         extra = " ".join(job.get("args") or [])
+        print("  " + job.get("registration", "Check scheduler registration"))
         print(f"  {job['name']:<12} {job['kind']:<8} {job['time']}  "
               f"{days}   pm {job['command']}"
               + (f" {extra}" if extra else ""))

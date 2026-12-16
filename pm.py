@@ -635,7 +635,7 @@ def build_parser():
     p_sched.add_argument("target", nargs="?",
                          help="The command to add or the job to remove")
     p_sched.add_argument("--at", metavar="HH:MM",
-                         help="Weekday time, e.g. 08:30")
+                         help="Weekday time, e.g. 08:30 (knowledge repeats every 12 hours)")
     p_sched.add_argument("--weekly", metavar="DAY@HH:MM",
                          help="One day a week, e.g. fri@16:00")
     p_sched.add_argument("--audience", choices=["pm", "work", "leadership", "partner"],
@@ -749,7 +749,7 @@ def build_parser():
 
     p_knowledge = sub.add_parser(
         "knowledge", parents=[help_opts], help="Sync, search and ask about local Jira and Confluence evidence")
-    p_knowledge.add_argument("action", choices=("sync", "status", "search", "show", "ask", "purge", "add-folder"))
+    p_knowledge.add_argument("action", choices=("sync", "refresh", "status", "search", "show", "ask", "purge", "add-folder"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
     p_knowledge.add_argument("--as-of", help="Compare decision effective dates on YYYY-MM-DD (ask)")
     modes = p_knowledge.add_mutually_exclusive_group()
@@ -971,7 +971,7 @@ def main():
             knowledge.run(cfg, args)
         return
     if not cfg["workstreams"] and command not in (
-            "assess", "doctor", "workstreams", "products", "note", "inbox"):
+            "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule"):
         sys.exit("This command needs a workstream. Use pm assess for the project "
                  "or pm setup --guided to add a workstream.")
     # `pm workstreams add/remove` edits this file, and every command mentions it
