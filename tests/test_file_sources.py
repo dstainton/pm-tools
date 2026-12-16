@@ -1,9 +1,11 @@
 import os
+import stat
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from core import answers, file_sources as files, knowledge
 from tests import test_knowledge
@@ -41,6 +43,34 @@ class Library(unittest.TestCase):
 
     def find(self, query=None, **kw):
         return knowledge.retrieve(self.db, self.cfg, query, **kw)["results"]
+
+    def test_windows_availability_and_reparse_metadata(self):
+        local, pinned, unpinned = 0x20, 0x80000, 0x100000
+        reparse, offline, on_open, on_read = 0x400, 0x1000, 0x40000, 0x400000
+        for attributes, tag, mode, withheld in [
+                (0x80, 0, stat.S_IFREG, False), (local, 0, stat.S_IFREG, False),
+                (local | pinned, 0, stat.S_IFREG, False), (unpinned, 0, stat.S_IFREG, True),
+                (pinned | on_read, 0, stat.S_IFREG, True), (offline, 0, stat.S_IFREG, True),
+                (on_open, 0, stat.S_IFDIR, True), (on_read, 0, stat.S_IFREG, True),
+                (pinned | reparse, 0x9000001A, stat.S_IFREG, True),  # Cloud placeholder
+                (reparse, 0xA0000003, stat.S_IFDIR, True),  # Junction
+                (reparse, 0xA000000C, stat.S_IFLNK, True),
+                (reparse, 0, stat.S_IFREG, True), (local, 1, stat.S_IFREG, True)]:
+            with self.subTest(attributes=attributes, tag=tag):
+                info = SimpleNamespace(st_mode=mode, st_file_attributes=attributes, st_reparse_tag=tag)
+                self.assertEqual(files._unsafe(info), withheld)
+
+    def test_enumeration_recall_flag_prevents_open(self):
+        entry = MagicMock(path=str(self.folder / "virtual.txt"))
+        entry.stat.return_value = SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=0x40000)
+        with patch("core.file_sources.os.scandir") as scan, patch("core.file_sources._read") as read:
+            scan.return_value.__enter__.return_value = [entry]
+            result = self.sync()
+            self.assertEqual(result["status"], "complete")
+            self.assertEqual(result["indexed"], 0)
+            self.assertIn("1 skipped", str(result["limitations"]))
+            entry.stat.assert_called_with(follow_symlinks=False)
+            read.assert_not_called()
 
     def test_structures_and_cross_source_question(self):
         package(self.folder / "policy.docx", {

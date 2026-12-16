@@ -50,10 +50,18 @@ def validate(cfg, root):
     return folder
 
 
+# Win32 file attributes. Pinning describes intent and cannot override a
+# recall flag or establish that a reparse point is safe to traverse.
+_RECALL_ON_OPEN = 0x40000
+_UNPINNED = 0x100000
+_RECALL_ON_DATA_ACCESS = 0x400000
+_WITHHOLD = (stat.FILE_ATTRIBUTE_OFFLINE | stat.FILE_ATTRIBUTE_REPARSE_POINT
+             | _RECALL_ON_OPEN | _RECALL_ON_DATA_ACCESS | _UNPINNED)
+
+
 def _unsafe(info):
-    # Offline, reparse (including junctions), recall on open or data access.
-    return (stat.S_ISLNK(info.st_mode)
-            or getattr(info, "st_file_attributes", 0) & (0x1000 | 0x400 | 0x40000 | 0x400000))
+    return bool(stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0)
+                or getattr(info, "st_file_attributes", 0) & _WITHHOLD)
 
 
 def _check(path):
@@ -148,9 +156,14 @@ class Feed:
                     if any(fnmatch.fnmatchcase(s.casefold(), pat.casefold())
                            for s in (key, path.name) for pat in DEFAULT_EXCLUDES + self.root["exclude"]):
                         continue
+                    # RECALL_ON_OPEN can be reported only during enumeration.
+                    # Check that metadata before a separate path lookup.
+                    if _unsafe(entry.stat(follow_symlinks=False)):
+                        self.skip("link, mount, reparse point or uncertain local availability")
+                        continue
                     info = path.lstat()
                     if _unsafe(info) or info.st_dev != device or (stat.S_ISDIR(info.st_mode) and os.path.ismount(path)):
-                        self.skip("link, mount or offline placeholder")
+                        self.skip("link, mount, reparse point or uncertain local availability")
                     elif stat.S_ISDIR(info.st_mode):
                         stack.append(path)
                     elif not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
