@@ -83,7 +83,7 @@ def freshness(cfg):
     return "Operational reads this run without cached results."
 
 
-def delivery(cfg, issues, already_shown=(), *, detail=False):
+def delivery(cfg, issues, already_shown=(), *, detail=False, link_label=None):
     """Keep dated work and directed links distinct. Never infer a link from a label."""
     by_key = {i["key"]: i for i in issues}
     # Either direction can be encountered first. Use available endpoint evidence
@@ -130,6 +130,9 @@ def delivery(cfg, issues, already_shown=(), *, detail=False):
                 summary = by_key.get(other, {}).get("summary") or link.get("summary")
                 if summary:
                     suffix += f" | {other} {summary}"
+            if link_label:
+                suffix = " (verify status in Jira)" if unknown else ""
+                pair = tuple(link_label(k) for k in pair)
             links.append(f"{label} | {pair[0]} blocks {pair[1]}{suffix}")
     warnings = []
     if gaps:

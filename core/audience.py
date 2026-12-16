@@ -108,6 +108,8 @@ def output_name(cfg, who, date):
 
 
 def partner_visible_epic(epic, ws, opts):
+    if excluded(epic, opts):
+        return False
     labels = {str(label).lower() for label in (epic.get("labels") or [])}
     wanted = {str(label).lower() for label in (opts.get("epic_labels") or [])}
     if labels & wanted:
@@ -116,6 +118,8 @@ def partner_visible_epic(epic, ws, opts):
 
 
 def partner_visible_page(page, opts):
+    if excluded(page, opts):
+        return False
     labels = {str(label).lower() for label in (page.get("labels") or [])}
     wanted = {str(label).lower() for label in (opts.get("page_labels") or [])}
     return bool(labels & wanted)
@@ -140,3 +144,42 @@ def redact(text, names, allowed_keys, drop_all_keys=False):
             continue
         kept.append(line)
     return "\n".join(kept), removed
+
+
+LEADERSHIP_EXCLUSIONS = {"leadership-visible", "private", "restricted", "confidential"}
+
+
+def leadership_visible(page, opts):
+    labels = {str(label).casefold() for label in page.get("labels") or []}
+    # A reviewed excerpt must never be included automatically as an operational summary.
+    return not labels.intersection(LEADERSHIP_EXCLUSIONS) and not excluded(page, opts)
+
+
+def restriction_flag(*records):
+    """Carry only explicit restrictions. Missing information makes no access claim."""
+    if any(row and (row.get("restricted") or row.get("restrictions")) for row in records):
+        return {"restricted": True}
+    return {}
+
+
+def report_cache_record(value):
+    """Minimize restriction data in operational responses before caching."""
+    if isinstance(value, list):
+        return [report_cache_record(row) for row in value]
+    if not isinstance(value, dict):
+        return value
+    result = dict(value)
+    for key in ("restricted", "restrictions"):
+        result.pop(key, None)
+    result.update(restriction_flag(value))
+    for key in ("fields", "parent", "issuelinks", "inwardIssue", "outwardIssue", "metadata", "ancestors"):
+        if key in result:
+            result[key] = report_cache_record(result[key])
+    return result
+
+
+def excluded(item, opts):
+    if restriction_flag(item):
+        return True
+    labels = {str(label).casefold() for label in item.get("labels") or []}
+    return bool(labels.intersection(str(label).casefold() for label in opts.get("exclude_labels") or []))

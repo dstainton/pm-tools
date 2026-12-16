@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from core import blocked, queries, sources, workstreams
+from core import audience, blocked, queries, sources, workstreams
 
 
 def parent_map(cfg, items, epic_types, max_depth=3):
@@ -33,6 +33,9 @@ def parent_map(cfg, items, epic_types, max_depth=3):
         for raw in raws:
             key = raw.get("key")
             f = raw.get("fields") or {}
+            if (audience.restriction_flag(raw)
+                    or audience.excluded(f, (cfg.get("jira") or {}).get("_report_opts") or {})):
+                continue
             parent = (f.get("parent") or {}).get("key")
             parents[key] = parent
             status = f.get("status") or {}
@@ -81,6 +84,7 @@ def _child_row(raw):
         "issuetype": (f.get("issuetype") or {}).get("name") or "",
         "status": status.get("name") or "",
         "status_category": (status.get("statusCategory") or {}).get("key") or "",
+        **audience.restriction_flag(raw, f),
         "labels": list(f.get("labels") or []),
     }
 
@@ -98,6 +102,8 @@ def child_counts(cfg, epic_keys, blocked_cfg):
                 jira, jql, fields=["status", "issuetype", "parent", "labels"],
                 max_items=0):
             row = _child_row(raw)
+            if audience.excluded(row, jira.get("_report_opts") or {}):
+                continue
             if str(row["issuetype"]).lower() == "sub-task":
                 continue
             parent = row["parent"]
@@ -176,7 +182,14 @@ def build(cfg, ws, items, window, prev_changes):
         base = workstreams.membership_jql(cfg, ws, "epics")
         if base:
             jql = queries.render(cfg, "epics.resolved", base=base, since=window_start.isoformat())
-            for raw in sources.search_issues(cfg.get("jira") or cfg, jql, fields=["summary", "status", "issuetype", "duedate", "updated"], max_items=0):
+            jira = cfg.get("jira") or cfg
+            fields = ["summary", "status", "issuetype", "duedate", "updated"]
+            if jira.get("_report_opts"):
+                fields.append("labels")
+            for raw in sources.search_issues(jira, jql, fields=fields, max_items=0):
+                if (audience.restriction_flag(raw)
+                        or audience.excluded(raw.get("fields") or {}, jira.get("_report_opts") or {})):
+                    continue
                 keys.add(raw.get("key"))
                 if raw.get("key") not in fields_by_key:
                     f = raw.get("fields") or {}
@@ -223,6 +236,7 @@ def build(cfg, ws, items, window, prev_changes):
             "children_in_progress": bucket["in_progress"],
             "blocked": bucket["blocked"],
             "in_scope": key in owned,
+            **audience.restriction_flag(own),
             "labels": list(own.get("labels") or []),
             "items": [it for it in jira_items if it.get("epic") == key],
             "moved": [it for it in jira_items if it.get("epic") == key and it.get("key") in changed_keys],

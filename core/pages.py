@@ -9,7 +9,7 @@ import re
 
 from core import cache as cache_core
 from core import model as model_core
-from core import sources
+from core import audience, sources
 
 
 _KEY = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
@@ -115,7 +115,8 @@ def cache_fetch(cfg, kind, key_parts, fetch):
         return hit
     payload = fetch()
     try:
-        store.put(key, payload)
+        stored = audience.report_cache_record(payload) if cfg.get("_report_privacy") else payload
+        store.put(key, stored)
     except OSError:
         pass
     return payload
@@ -193,6 +194,7 @@ def normalise(raw, base_url, ws=None, product=None, projects=None,
     ancestors = [a for a in (raw.get("ancestors") or []) if isinstance(a, dict)]
     return {
         "source": "Confluence",
+        **audience.restriction_flag(raw, raw.get("metadata"), *ancestors),
         "uid": f"confluence:{page_id or title}",
         "page_id": page_id,
         "ref": "",
@@ -292,6 +294,8 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
              if name not in dropped]
     scope = "labelled" if opts["scope"] == "labelled" else "space"
     cql = filters.build_cql(ws, cfg, scope=scope, types=types)
+    if not cql and limited is not None and (ws.get("confluence_page") or ws.get("confluence_page_id")):
+        limited.add(ws["abbrev"])
     if not cql and not opts.get("follow_jira_links"):
         return []
     since = _window_start(window)
@@ -338,6 +342,8 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
                 seen.add(page_id)
                 pages.append(page)
     pages.sort(key=lambda page: page.get("updated") or "", reverse=True)
+    if limited is not None and len(pages) > opts["max_pages"]:
+        limited.add(ws["abbrev"])
     kept = pages[: opts["max_pages"]]
     return apply_excerpt(kept, opts, cutoff=None)
 

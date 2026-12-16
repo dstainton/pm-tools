@@ -37,17 +37,19 @@ def _warm_pages(cfg):
     page_summaries.fill(cfg, collected)
 
 
-def _prepare_report(cfg, author):
+def _prepare_report(cfg, author, privacy):
     """The same gather `pm report` does for one shape, without writing a file."""
     from commands import report as report_cmd
     from core import products as product_core
     from core import registers
     from core import window as window_core
+    cfg = report_cmd._report_config(cfg, privacy)
     state_path = output.place(
         cfg, cfg["output"].get("state_file", "report_state.json"), None)
     previous = state.load_state(state_path)
     window = window_core.resolve(cfg, None, default_start=None, projects=[])
     found_registers, skip_ids = registers.gather(cfg, window, previous)
+    found_registers = report_cmd._report_registers(cfg, found_registers, skip_ids)
     prepared = []
     streams = cfg["_workstreams"]
     for index, ws in enumerate(streams, 1):
@@ -87,12 +89,12 @@ def _warm_report(cfg, levels):
     """Cache the same section prompt `pm report` will send for each profile."""
     from commands import report as report_cmd
     from core import report_profiles
-    prepared_by_names = {}
+    prepared_by_privacy = {}
 
-    def prepared_for(names):
-        if names not in prepared_by_names:
-            prepared_by_names[names] = _prepare_report(cfg, author=names)
-        return prepared_by_names[names]
+    def prepared_for(privacy):
+        if privacy not in prepared_by_privacy:
+            prepared_by_privacy[privacy] = _prepare_report(cfg, privacy == "pm", privacy)
+        return prepared_by_privacy[privacy]
 
     cached = {}
     profiles = []
@@ -107,7 +109,7 @@ def _warm_report(cfg, levels):
         key = (names, roles)
         if not roles or key in cached:
             continue
-        prepared, groups = prepared_for(names)
+        prepared, groups = prepared_for(profile["privacy"])
         cached[key] = (prepared, groups, _infer_sections(cfg, prepared, names, roles))
     for profile in profiles:
         if profile["id"] not in ("leadership", "partner"):
@@ -117,7 +119,7 @@ def _warm_report(cfg, levels):
         if (names, roles) in cached:
             prepared, groups, sections = cached[(names, roles)]
         else:
-            prepared, groups = prepared_for(names)
+            prepared, groups = prepared_for(profile["privacy"])
             sections = [(ws, "") for ws, _row in prepared]
         report_cmd._audience_summaries(
             cfg, groups, prepared, sections, profile["privacy"])

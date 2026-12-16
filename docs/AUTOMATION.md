@@ -15,7 +15,7 @@ pm schedule add report --at 07:30
 
 ## Scripts
 
-Some read commands accept `--json` where a script needs structure. `pm lint --json` and `pm metrics --json` write a JSON file and print its path. `pm report --json` writes a JSON file beside the Markdown report. `pm show KEY --json` prints JSON. `pm today --json` prints only the numbered actions as JSON on standard output; progress goes to standard error, and the list is still saved to `today.json`. `pm schedule` registers read-only commands and refuses anything that writes.
+Some read commands accept `--json` where a script needs structure. `pm lint --json` and `pm metrics --json` write a JSON file and print its path. `pm report --json` writes a JSON file beside the Markdown report. Product management retains its detailed export. For all other profiles, update scripts that read raw products, team pages or issue objects. Those could reveal material absent from the audience file. Use `audience`, `window` (label, start, end and explicit) and the ordered `sections` instead. Each section has a heading, level and lines. Where present, `tables` give columns and rows of displayed cells. Keep both files under the same distribution controls. `pm show KEY --json` prints JSON. `pm today --json` prints only the numbered actions as JSON on standard output; progress goes to standard error, and the list is still saved to `today.json`. `pm schedule` registers read-only commands and refuses anything that writes.
 
 Exit status: `pm lint --fail-on error` and `pm ready --fail-under` exit non-zero when the gate fails. `pm coverage` exits non-zero when work is unclaimed. Other commands exit non-zero when they cannot do what you asked.
 
