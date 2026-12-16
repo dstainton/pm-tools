@@ -2,6 +2,8 @@
 
 import re
 
+import requests
+
 from core import pages, queries, sources
 
 
@@ -257,7 +259,7 @@ def _high(entry, reg):
     return str((entry.get("fields") or {}).get(field) or "").lower() in values
 
 
-def gather_one(cfg, reg, window, previous):
+def gather_one(cfg, reg, window, previous, *, current_only=False):
     """One register record. Prints a line and returns None when the root is missing."""
     root = resolve_root(cfg, reg)
     if root is None:
@@ -267,7 +269,8 @@ def gather_one(cfg, reg, window, previous):
             where += f", under \"{reg['under']}\""
         elif reg.get("under_id"):
             where += f", under page {reg['under_id']}"
-        print(f"_{reg.get('name')}: summary page not found ({where})._")
+        if not current_only:
+            print(f"_{reg.get('name')}: summary page not found ({where})._")
         return None
     start = window.get("start")
     since = start.isoformat() if hasattr(start, "isoformat") else str(start or "")[:10]
@@ -279,8 +282,9 @@ def gather_one(cfg, reg, window, previous):
     opts = pages.page_settings(cfg)
     base = (cfg.get("confluence") or {}).get("base_url") or ""
     changed = []
-    for raw in sources.fetch_confluence_results(cfg, cql, since=since or "1970-01-01",
-                                                 limit=opts["max_pages"]):
+    changes = [] if current_only else sources.fetch_confluence_results(
+        cfg, cql, since=since or "1970-01-01", limit=opts["max_pages"])
+    for raw in changes:
         page = pages.normalise(raw, base, {}, None, pages.project_keys(cfg), since, opts)
         if since and page.get("updated") and page["updated"] < since:
             continue
@@ -326,9 +330,9 @@ def gather_one(cfg, reg, window, previous):
         "partner_visible": bool(reg.get("partner_visible")),
         "root": root,
         "total": len(listed),
-        "incomplete": capped or any(
+        "incomplete": capped or (not current_only and any(
             row["page_id"] not in changed_by_id and (not since or row["updated"] >= since)
-            for row in listed),
+            for row in listed)),
         "entries": changed,
         "removed": removed,
         "first_run": not bool(snap),
@@ -497,7 +501,7 @@ def dedupe_entries(records):
     return kept
 
 
-def gather(cfg, window, previous):
+def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
     """Registers in scope for this run, and the page ids the general reader must skip."""
     found = []
     memory_rows = []
@@ -505,7 +509,13 @@ def gather(cfg, window, previous):
     for reg in settings(cfg):
         if not _selected(cfg, reg):
             continue
-        record = gather_one(cfg, reg, window or {}, previous or {})
+        try:
+            options = {"current_only": True} if current_only else {}
+            record = gather_one(cfg, reg, window or {}, previous or {}, **options)
+        except (requests.RequestException, OSError, ValueError, KeyError, TypeError):
+            if not tolerate_errors:
+                raise
+            record = None
         if record is None:
             cfg["_register_incomplete"] = True
             continue

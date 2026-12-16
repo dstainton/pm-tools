@@ -6,13 +6,16 @@ attention. Debrief asks the local model to turn scribbles into a decision
 list and an action list; `--apply` creates the action tickets after a preview.
 """
 
+import contextlib
 import datetime as dt
 import json
 import os
 import re
 import sys
 
-from commands import today as today_cmd
+import requests
+
+from commands import awareness, knowledge as knowledge_cli, today as today_cmd
 from core import (
     checklist, citations, comments, conventions, filters, model, output, paths, progress, prompts, queries, registers,
     render, sources, state, terminal, workstreams, writes,
@@ -107,12 +110,26 @@ def prep_level(cfg, args, previous):
 
 def gather(cfg, audience_name, window=None, author=True):
     streams = cfg.get("_workstreams") or []
-    prev = state.load_state(_state_path(cfg, audience_name))
+    prev = state.load_checkpoint(_state_path(cfg, audience_name))
     last = prev.get("_last")
-    snapshot = {}
+    groups = product_core.group_workstreams(cfg, streams)
+    scope = {p["abbrev"]: sorted(ws["abbrev"] for ws in group) for p, group in groups}
+    snapshot = {"_scope": scope}
+    # Old snapshots identify products but cannot distinguish sibling streams.
+    if "_scope" in prev:
+        changed_scope = prev["_scope"] != scope
+    else:
+        prior_products = {key for key in prev if not key.startswith("_")}
+        configured = product_core.group_workstreams(cfg, cfg.get("workstreams", streams))
+        partial_product = any(len(scope[p["abbrev"]]) < len(group) for p, group in configured
+                              if p["abbrev"] in scope)
+        changed_scope = bool(prior_products and (prior_products != set(scope) or partial_product))
+    cfg["_brief_scope_changed"] = changed_scope
+    limited = set()
     sections = []
+    cfg["_brief_incomplete"] = False
     seen = 0
-    for product, group in product_core.group_workstreams(cfg, streams):
+    for product, group in groups:
         product_issues = []
         product_pages = []
         for ws in group:
@@ -120,8 +137,10 @@ def gather(cfg, audience_name, window=None, author=True):
             name = progress.numbered(seen, len(streams), f"{ws.get('name')} ({ws.get('abbrev')})")
             progress.start(f"{name} — reading Jira")
             jql = workstreams.scope_jql(cfg, ws, "lint")
-            issues = (sources.fetch_jira_detailed(cfg["jira"], jql)
+            issues = (sources.fetch_jira_detailed(cfg["jira"], jql, include_links=True)
                       if jql else [])
+            if len(issues) >= int(cfg["jira"].get("max_results") or 100):
+                cfg["_brief_incomplete"] = True
             comments.attach(
                 cfg, cfg.get("jira") or {}, issues,
                 comments.audience_cutoff(last, comments.settings(cfg)),
@@ -129,11 +148,13 @@ def gather(cfg, audience_name, window=None, author=True):
             for issue in issues:
                 issue["workstream"] = ws["abbrev"]
                 product_issues.append(today_cmd._tag_issue(issue, ws, product))
-            page_since = window["start"] if window and window.get("start") else None
             from core import pages as page_core
-            page_window = {"start": page_since} if page_since else (window or {})
             progress.start(f"{name} — reading Confluence")
-            product_pages.extend(page_core.gather(cfg, ws, window=page_window))
+            try:
+                pages = page_core.gather(cfg, ws, window=window or {}, limited=limited)
+                product_pages.extend(pages)
+            except (requests.RequestException, OSError, ValueError):
+                cfg["_brief_incomplete"] = True
         items = _as_items(product_issues)
         from core import epics as epic_core
         epic_rows = []
@@ -158,33 +179,48 @@ def gather(cfg, audience_name, window=None, author=True):
         prev_snap = prev.get(key) or {}
         first = key not in prev
         new, changed, dropped = state.compute_changes(prev_snap, items)
+        if changed_scope:
+            # Absence from a different selection says nothing about the old ticket.
+            dropped = []
         snapshot[key] = state.snapshot_items(items)
         sections.append({
+            "streams": {ws["abbrev"] for ws in group},
             "product": product,
             "issues": product_issues,
             "needs": _needs(product_issues, cfg),
-            "change": state.build_change_block(new, changed, dropped, first),
+            "change": state.build_change_block(new, changed, dropped, first, meeting=True),
             "first": first,
             "risks": [],
-            "pages": product_pages[:5],
+            "pages": product_pages,
+            "page_start": (window or {}).get("start"),
             "epics": epic_rows,
             "registers": [],
             "new": len(new),
             "changed": len(changed),
             "dropped": len(dropped),
         })
-    if cfg.get("registers"):
-        progress.start("Reading registers")
-    found, _skip = registers.gather(cfg, window or {"start": None}, prev)
+    cfg["_brief_page_limits"] = sorted(limited)
+    if limited or cfg.get("_dropped_content_types"):
+        cfg["_brief_incomplete"] = True
+    found = awareness.scoped_registers(cfg, window, prev)
     from core import page_summaries
+    registered = {str(row["page_id"]) for r in found
+                  for row in [r["root"], *r.get("snapshot_catalog", r["catalog"]), *r["entries"]]}
     for section in sections:
-        page_summaries.fill(cfg, section.get("pages") or [])
-        section["registers"] = found
-        if any(record.get("type") == "risk" for record in found):
-            section["risks"] = []
-        else:
-            section["risks"] = [page for page in section.get("pages") or []
-                                if (page.get("kind") or "").lower() == "risk"][:3]
+        docs = section["pages"]
+        section["document_count"] = len({str(p["page_id"]) for p in docs} - registered)
+        # Keep the original selection boundary for operational model summaries.
+        section["pages"] = [p for p in docs[:5] if str(p["page_id"]) not in registered]
+        page_summaries.fill(cfg, section["pages"])
+        for record in found:
+            scope = record["scope"]
+            if (scope.get("product") == section["product"]["abbrev"]
+                    or scope.get("workstream") in section["streams"]):
+                section["registers"].append(record)
+        section["risks"] = [page for page in section["pages"]
+                            if (page.get("kind") or "").lower() == "risk"][:3]
+    if sections:
+        sections[0]["team_registers"] = [r for r in found if not r["scope"]]
     snapshot["_registers"] = registers.saved_memory(cfg, found)
     snapshot["_last"] = dt.date.today().isoformat()
     snapshot["_audience"] = audience_name
@@ -276,6 +312,7 @@ def _leadership_prep(section, cfg=None):
         blocked = kinds.count("blocked")
         lines.append(f"- {_epic_ref(cfg, section, epic)}: {overdue} overdue, {blocked} blocked.")
     lines.append("")
+    _document_notice(lines, section, decisions)
     from core.report_render import SIGNAL_FOOTER
     lines.append(SIGNAL_FOOTER)
     lines.append("")
@@ -318,6 +355,16 @@ def _partner_prep(cfg, section):
         lines.append(f"- {render.markdown_link(name, issue.get('url'))} ({kind})")
     lines.append("")
     return lines
+
+
+def _document_notice(lines, section, shown):
+    omitted = section.get("document_count", 0) - len({p["page_id"] for p in shown if "page_id" in p})
+    if omitted > 0:
+        start = section.get("page_start")
+        when = f" since {start}" if start else " in this window"
+        noun = "document" if omitted == 1 else "documents"
+        lines.extend([f"This view omits {omitted} collected {noun}. "
+                      f"Review this product's Confluence changes{when}, sorted by last modified.", ""])
 
 
 def render_prep(audience, sections, last, level="pm", cfg=None):
@@ -390,18 +437,9 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
                 f"- {_issue_ref(issue)}: {issue.get('summary')} "
                 f"({kind} — {today_cmd.describe_action(kind, issue)})")
         lines.append("")
-        lines.append("### Risks")
-        lines.append("")
         from core import render as render_core
-        from core import report_render
-        risk_regs = [record for record in (section.get("registers") or [])
-                     if record.get("type") == "risk"]
-        if risk_regs:
-            for record in risk_regs:
-                lines.append(report_render.register_block(record, level, {}))
-                lines.append("")
-        elif not section["risks"]:
-            lines.append("_No recent risk pages._")
+        if section["risks"]:
+            lines.extend(["### Risks", ""])
         for risk in section["risks"]:
             title = risk.get("title") or "page"
             link = render_core.markdown_link(title, risk.get("url"))
@@ -409,6 +447,7 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
             lines.append(f"- {link}" + (f" — {sentence}" if sentence else ""))
         lines.append("")
         docs = section.get("pages") or []
+        chosen = []
         from core import report_profiles
         profile = (report_profiles.get(level)
                    if level in report_profiles.PROFILES else None)
@@ -429,14 +468,24 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
                     summary = page.get("summary") or ""
                     lines.append(f"- {link}" + (f" — {summary}" if summary else ""))
                 lines.append("")
+        _document_notice(lines, section, section["risks"] + chosen[:8])
         from core import report_render
-        records = [row for row in (section.get("registers") or [])
-                   if (row.get("scope") or {}).get("product") in (None, product.get("abbrev"))
-                   or not (row.get("scope") or {})]
-        if records:
-            report_render.append_registers(
-                lines, records, level, "",
-                lambda scope: True)
+        report_render.append_registers(lines, section.get("registers"), level, "",
+                                       lambda scope: True, fold_current=True)
+    if level != "partner" and sections and sections[0].get("team_registers"):
+        lines.extend(["## Team", ""])
+        report_render.append_registers(lines, sections[0]["team_registers"], level, "",
+                                       lambda scope: True, fold_current=True)
+    if cfg and cfg.get("_brief_scope_changed"):
+        lines.append("Meeting scope changed. Use the original selection to update meeting memory.")
+    if cfg and cfg.get("_brief_page_limits") and level != "partner":
+        streams = ", ".join(cfg["_brief_page_limits"])
+        start = sections[0].get("page_start") if sections else None
+        period = f"since {start}" if start else "for the full period"
+        lines.append(f"Confluence collection limit reached for {streams}. Earlier changes may be missing. "
+                     f"Review Confluence changes {period}, sorted by last modified.")
+    if cfg and (cfg.get("_register_incomplete") or cfg.get("_brief_incomplete")):
+        lines.append("Coverage incomplete. Check Jira and Confluence before relying on this comparison.")
     text = "\n".join(lines)
     if level == "partner":
         return text
@@ -446,12 +495,45 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
     return citations.link_keys(text, known)
 
 
+def _private_prep(cfg, args, sections, privacy, evidence):
+    """Keep private context out of Markdown, comparison state and publishing."""
+    selected = getattr(args, "note", None) or []
+    if privacy == "partner" and not (selected or evidence):
+        return
+    with contextlib.redirect_stdout(sys.stderr):
+        print("\nPRIVATE PREPARATION | Do not distribute. Excluded from the brief file.")
+        if privacy != "partner":
+            issues = [i for section in sections for i in section["issues"]]
+            dates, links, warnings = awareness.delivery(cfg, issues)
+            print(awareness.freshness(cfg))
+            for line in dates + links + warnings:
+                print(knowledge_cli._safe(line))
+        if selected:
+            try:
+                active = {n["n"]: n for n in awareness.notes(cfg, args)}
+            except SystemExit:
+                print("Inbox unavailable. Check pm inbox.")
+            else:
+                for number in dict.fromkeys(selected):
+                    note = active.get(number)
+                    if note:
+                        label = "Follow-up" if note.get("follow_up") else "Note"
+                        print(f"{label} #{number} | " + knowledge_cli._safe(note["text"]))
+                    else:
+                        print(f"Note #{number} unavailable in this scope. Check pm inbox.")
+        if isinstance(evidence, dict):
+            knowledge_cli._print_answer(evidence)
+        elif evidence:
+            print(evidence)
+        print("End of private preparation.", flush=True)
+
+
 def run_prep(cfg, args):
     audience = getattr(args, "for_audience", None) or getattr(args, "for", None)
     if not audience:
         sys.exit("Which audience? e.g.  pm brief --for \"Monthly portfolio review\"")
     from core import audience as audience_core
-    previous = state.load_state(_state_path(cfg, audience))
+    previous = state.load_checkpoint(_state_path(cfg, audience))
     level = prep_level(cfg, args, previous)
     from core import report_profiles
     privacy = (report_profiles.privacy(level)
@@ -459,10 +541,17 @@ def run_prep(cfg, args):
     print(f"Preparing the brief for {audience} ({level}) ...")
     from core import window as window_core
     try:
-        window = window_core.resolve(cfg, args, default_start=None, projects=[])
+        projects = []
+        if getattr(args, "sprint", None) is not None:
+            progress.start("Finding the meeting sprint")
+            projects = dict.fromkeys(workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"])
+        window = window_core.resolve(cfg, args, default_start=window_core.parse_date(previous.get("_last")),
+                                     projects=[p for p in projects if p])
     except window_core.WindowError as exc:
         sys.exit(str(exc))
-    from core import audience as audience_core
+    # Component membership resolution mutates the live workstream dictionaries.
+    # Preserve the original settings for M4 verification just before display.
+    evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg.get("workstreams", [])])
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
     text = render_prep(audience, sections, last, level, cfg=cfg)
@@ -471,18 +560,28 @@ def run_prep(cfg, args):
     path = output.place(
         cfg, f"brief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with open(path, "w", encoding="utf-8") as fh:
+    checkpoint = _state_path(cfg, audience)
+    with output.required_file(path, checkpoint) as fh:
         fh.write(text)
+    terminal.show(text, args)
+    evidence = awareness.snapshot(evidence_cfg, args) if getattr(args, "topic", None) else None
+    _private_prep(cfg, args, sections, privacy, evidence)
+    sys.stdout.flush()
     if window and window.get("explicit"):
         print(f"Window: {window['label']} (this run does not move the "
               f"memory of when you last met {audience}).")
+    elif cfg.get("_brief_scope_changed"):
+        print("Different meeting scope. Meeting memory unchanged.")
+    elif cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"):
+        print("Incomplete source coverage. Meeting memory unchanged.")
     else:
-        state.save_state(_state_path(cfg, audience), snapshot)
-    terminal.show(text, args)
-    print(f"\nDone. Brief written to: {path}")
+        state.save_state(checkpoint, snapshot)
+    print(f"\nBrief written to: {path}")
     if getattr(args, "publish", False):
         from commands import publish as pub
-        pub.publish_file(cfg, args, path, title=f"{audience} — {dt.date.today().isoformat()}",
+        public_args = type(args)(**{k: v for k, v in vars(args).items()
+                                   if k not in ("topic", "note", "retrieval")})
+        pub.publish_file(cfg, public_args, path, title=f"{audience} — {dt.date.today().isoformat()}",
                          labels=["pm-report", "pm-brief"])
     return path
 
@@ -608,6 +707,10 @@ def run_debrief(cfg, args):
 
 
 def run(cfg, args):
+    if getattr(args, "retrieval", None) and not getattr(args, "topic", None):
+        sys.exit("Use --lexical or --hybrid with --topic.")
     if getattr(args, "debrief", None):
+        if getattr(args, "topic", None) or getattr(args, "note", None):
+            sys.exit("Use --topic and --note for preparation only.")
         return run_debrief(cfg, args)
     return run_prep(cfg, args)

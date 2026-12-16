@@ -390,17 +390,23 @@ def fetch_issue_links(cfg, key):
                         auth=_auth(cfg),
                         headers={"Accept": "application/json"}, timeout=60)
     resp.raise_for_status()
+    return issue_links((resp.json().get("fields") or {}).get("issuelinks") or [])
+
+
+def issue_links(raw):
     links = []
-    for link in (resp.json().get("fields") or {}).get("issuelinks") or []:
+    for link in raw:
         rel = link.get("type") or {}
         other = link.get("outwardIssue") or link.get("inwardIssue") or {}
         direction = "outward" if link.get("outwardIssue") else "inward"
         name = rel.get("outward") if direction == "outward" else rel.get("inward")
+        status = (other.get("fields") or {}).get("status") or {}
         links.append({
             "type": rel.get("name") or "",
             "relation": (name or "").lower(),
             "direction": direction,
             "key": other.get("key"),
+            "status_category": (status.get("statusCategory") or {}).get("key"),
             "summary": ((other.get("fields") or {}).get("summary") or ""),
         })
     return links
@@ -844,7 +850,7 @@ def sharepoint_search_url(site_id, query):
             f"/drive/root/search(q='{encoded}')")
 
 
-def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None):
+def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_links=False):
     """Fetch issues with the extra fields lint needs. Returns list of dicts.
 
     Custom-field IDs (story points, start date, acceptance criteria, epic link)
@@ -861,6 +867,8 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None):
     fields = ["summary", "status", "issuetype", "components",
               "assignee", "labels", "duedate", "updated", "created",
               "description", "parent"]
+    if include_links:
+        fields.append("issuelinks")
     for extra in (sp, sd, ac, epic):
         if extra and extra not in fields:
             fields.append(extra)
@@ -904,6 +912,8 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None):
             "description": adf_to_text(f.get("description")),
             "acceptance_criteria": adf_to_text(f.get(ac)) if ac else "",
         })
+        if include_links and isinstance(f.get("issuelinks"), list):
+            out[-1]["links"] = issue_links(f["issuelinks"])
     return out
 
 

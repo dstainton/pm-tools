@@ -23,7 +23,7 @@ It runs on your computer and supports local model assistance. Use only approved 
 
 | When | Command | What you get |
 |---|---|---|
-| Every morning | `pm today` | One screen: the Sprint Goal, what needs you, what moved yesterday, and what has stalled. Each item has a number. |
+| Every morning | `pm today` | See delivery, current risks, decisions, dependencies and private follow-ups. Only supported actions have numbers. |
 | Catching up | `pm changes` | What changed since you last ran it: decisions, the sprint, new demand, and decision, risk, and ADR pages. |
 | Straight after | `pm do 2` | Carries out item 2 from this morning's list. It shows you the change first and asks before it touches Jira. |
 | During the day | `pm note "..."` | Jots down an idea in a second. File it as a Jira ticket later with `pm inbox`. |
@@ -438,7 +438,7 @@ pm schedule add warm --at 07:00
 
 | Command | What it does |
 |---|---|
-| `pm today` | Your morning screen. `--all` also includes mentions and new bugs. |
+| `pm today` | Your morning screen. [Current matters](docs/EVERYDAY.md#current-matters) are read only. `--all` includes private follow-up text, details, mentions and new bugs. |
 | `pm changes` | What changed since you last caught up. `--since` and `--sprint` do not move that memory. |
 | `pm do N` | Carries out item N from `pm today`, after showing you the change. |
 | `pm show KEY` | One ticket on screen. |
@@ -465,7 +465,7 @@ pm schedule add warm --at 07:00
 | Command | What it does |
 |---|---|
 | `pm report` | The update for your role. Product management opens on what needs attention. Analyst, developer, and service designer each get a different report. Leadership stays short. Partner stays safe to send outside the team. `--audience` overrides the role for one run. `--sources full` adds the source tables. |
-| `pm brief --for "NAME"` | Meeting preparation for one group, including the documents that role cares about. `--debrief notes.md` turns your meeting notes into decisions and actions. |
+| `pm brief --for "NAME"` | Meeting preparation for one group. Add `--topic "Juniper" --note 7` for [private preparation](docs/EVERYDAY.md#private-meeting-preparation). `--debrief notes.md` turns your meeting notes into decisions and actions. |
 | `pm metrics` | How much the team finishes each week, in issues and story points, how long work takes, and a projected finish. The projection is the mean date plus or minus days, and the same window in sprints, labelled with its fiscal quarter, for example `20 Jan 2027 ± 21 d (F27-Q4) · 4.1 ± 1.5 sprints`. It appears once three issues finish in the window. `metrics.year_end` sets the fiscal year-end (default `03-31`). `pm metrics --sprint` is the Sprint review. |
 | `pm release-notes` | Finished work since a date (`--since`) or in a release (`--version`). |
 | `pm publish FILE` | Sends a report to Confluence or Microsoft Teams, after you confirm. |

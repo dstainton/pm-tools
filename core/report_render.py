@@ -471,8 +471,8 @@ def register_block(record, level="pm", opts=None):
     if level != "partner" and record.get("incomplete"):
         lines.extend(["Coverage incomplete. Check the source register for additional entries.", ""])
     entries = record.get("entries") or []
-    if level == "leadership":
-        if record.get("type") == "risk":
+    if level == "leadership" or opts.get("fold_current"):
+        if level == "leadership" and record.get("type") == "risk":
             entries = [e for e in entries if e.get("high") or e.get("change") == "new"]
         period = {e["page_id"]: e for e in entries if e.get("page_id")}
         current = current_register_lines(record, level, period)
@@ -512,7 +512,7 @@ def register_block(record, level="pm", opts=None):
 
 
 def append_registers(lines, records, level, since, match, names=None,
-                     types=None, elevate=None):
+                     types=None, elevate=None, fold_current=False):
     """Print the registers whose scope matches. No heading when none do."""
     from core.audience import names_people
     if names is None:
@@ -531,7 +531,8 @@ def append_registers(lines, records, level, since, match, names=None,
     for record in chosen:
         if level == "partner" and not record.get("partner_visible"):
             continue
-        lines.append(register_block(record, level, {"since": since, "names": names}))
+        lines.append(register_block(record, level, {"since": since, "names": names,
+                                                    "fold_current": fold_current}))
         lines.append("")
 
 

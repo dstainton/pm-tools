@@ -20,6 +20,12 @@ Hybrid ranking boosts overlapping lexical candidates and uses semantic leads on 
 
 Only organizational records enter this store or pass the retrieval visibility filter. Never copy private notes into it. Any future audience requires its own authorized selection and retention rules. Any future document converter must retain source identity, revision and structural locators independently of search text.
 
+## Personal workflows
+
+`commands.awareness` connects current register catalogues, scoped inbox reads, Jira due dates and explicit issue links to the personal commands. Today reads knowledge coverage only. Brief passes an optional topic and scope to `core.answers.ask` with the original workstream settings. It renders private evidence, selected notes and personal delivery context separately from the audience file. No private preparation enters shared reporting, debrief prompts or publishing. Daily screen and JSON output flush before atomic replacement of the numbered action file. Dependency checks use both Jira status categories, including available linked issue fields.
+
+Each meeting checkpoint includes its effective product and workstream selection. Changed selections and explicit windows leave it untouched. Confluence collection limits are detected before filtering and prevent advancement. Bounded document presentation discloses omissions separately. The optional inbox `follow_up` boolean defaults to false. Existing storage, permissions and filing recovery apply.
+
 ## Approved direction
 
 [ADR 0002](decisions/0002-evidence-first-knowledge.md) governs shared evidence. Reuse adapters, normalized facts and indexes where scope and freshness permit. Keep operational queries and business rules appropriate to their purpose. These responsibilities do not require separate layers, services or databases.
@@ -31,7 +37,7 @@ Only organizational records enter this store or pass the retrieval visibility fi
 
 ## Known limitations
 
-Guided setup validates Jira Cloud access before saving. Legacy setup can save before checking access. Inbox listing uses stored notes unless `--suggest` is requested. [Inbox recovery](EVERYDAY.md#inbox-recovery) protects against failed writes but cannot coordinate concurrent writers across synchronized folders. Report and changes checkpoints can advance before output succeeds. Register details depend on the reporting start date and result limits. A page catalogue cannot establish every current status. Native Confluence database rows differ from child pages.
+Guided setup validates Jira Cloud access before saving. Legacy setup can save before checking access. Inbox listing uses stored notes unless `--suggest` is requested. [Inbox recovery](EVERYDAY.md#inbox-recovery) protects against failed writes but cannot coordinate concurrent writers across synchronized folders. Report and changes checkpoints follow required local outputs. Brief also waits for terminal rendering and private preparation. Publishing happens separately. Current risk and decision status uses up to 200 accessible entries per register across dates. Period details remain windowed and bounded. A page catalogue cannot establish every current status. Native Confluence database rows differ from child pages.
 
 Operational and offline collection overlap. Indexed documents can be replaced on refresh. Search hits alone do not establish revision history, authority or supersession. Experimental Confluence previews can lose section boundaries and older records can mix labels into body text. Preserve original structure and validate coverage before relying on reuse.
 

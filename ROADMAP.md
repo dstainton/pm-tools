@@ -9,7 +9,7 @@ Implementation of M0 through M4 is complete and accepted. **M1.3 human adoption 
 - M3 unified knowledge foundation merged in [#122](https://github.com/dstainton/pm-tools/pull/122) with the documented limitations.
 - M4 merged in [#123](https://github.com/dstainton/pm-tools/pull/123). The product owner accepted and closed M4 on 2026-12-16 within the revised scope of [hybrid evidence retrieval and deterministic reasoning](docs/decisions/0003-hybrid-knowledge.md).
 
-Further model-assisted interpretation, iterative gathering and generated synthesis are deferred pending demonstrated user need. M5 has not started.
+Further model-assisted interpretation, iterative gathering and generated synthesis are deferred pending demonstrated user need. M5A (M5.1, M5.2 and M5.4) is implemented for owner review. Acceptance remains pending. [Everyday workflows](docs/EVERYDAY.md#current-matters) integrate current obligations, private follow-ups and cited topic retrieval. M5B shared reporting remains outside this assignment. M5 remains open.
 
 Drew Stainton approved M0C decisions D01–D07 on 2026-12-14 and subsequently approved the roadmap, assignment identifiers and sequence below. Each implementation assignment still requires separate owner authorization.
 
