@@ -2,7 +2,7 @@
 
 pm-tools is a local-first assistant for product managers, business analysts and scrum masters working with Jira. You type short
 commands such as `pm today` or `pm report`, and it reads your Jira (and,
-if you like, Confluence and SharePoint) and tells you what needs your
+if you like, Confluence, SharePoint and approved folders) and tells you what needs your
 attention, what changed, and what is ready for the next Sprint.
 
 It runs on your computer and supports local model assistance. Use only approved sources, storage and model endpoints. Check who may receive a report before sharing it.
@@ -332,6 +332,10 @@ once. A page that appears in both is only listed once.
 
 Only collect content you are authorized to retain locally. Check your configured projects, Confluence spaces, page trees and registers first. A Jira project alone is enough. No model is needed.
 
+- To include local, LAN or synchronized documents, use `pm knowledge add-folder`. Read [folder permissions and formats](docs/FILES.md) before approval.
+- To keep the snapshot current, opt into [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh). Check readiness on `pm today`.
+- For a private investigation, run `pm knowledge ask "Juniper" --save routing`. Resume with `pm knowledge resume routing` or check an original citation with `pm knowledge resume routing --inspect 1`. Resume runs a new lexical search by default. Use `--context` for a personal clarification and `--save` with a new name to keep it. Remove a question or meeting selection with `pm knowledge forget routing --yes`.
+
 ```text
 pm knowledge sync
 pm knowledge status
@@ -343,7 +347,7 @@ pm knowledge search "capacity" --project APP --limit 5 --offset 5
 pm knowledge show REFERENCE
 ```
 
-Ask quotes the selected records and flags gaps, proposals and possible conflicts. Match each numbered observation to its source below. Check the original before acting. Use a specific name or Jira key. Add `--context "Quartz"` to clarify a missing subject or flag a correction for this question only. Context cannot override an approved decision. Your shell may keep command history.
+Ask quotes the selected records and flags gaps, proposals and possible conflicts. Match each numbered observation to its source below. Check the original before acting. Use a specific name or Jira key. Add `--context "Quartz"` to clarify a missing subject or flag a correction for this question. Context cannot override an approved decision. Your shell may keep command history.
 
 Ask uses the local snapshot without an automatic refresh. It follows explicit renames, abbreviations, Jira blockers and replacement decisions. It can compare a measured value with a matching target. Paraphrases, competing rules and indirect connections can still be missed. It shows up to five records by default. Narrow a broad question or use `--limit 10` for more. `--as-of` compares decision effective dates using retained evidence. It cannot reconstruct a past snapshot.
 
@@ -358,13 +362,13 @@ knowledge:
   allow_embeddings: true
 ```
 
-Ask reports the retrieval mode and warns when it falls back to lexical search. JSON includes `retrieval` and `fallback`. The first hybrid query can take time. The unencrypted snapshot retains passage vectors until evidence changes or is removed. Use a distinct model ID when changing weights. pm-tools does not store questions or their vectors.
+Ask reports the retrieval mode and warns when it falls back to lexical search. JSON includes `retrieval` and `fallback`. The first hybrid query can take time. The unencrypted snapshot retains passage vectors until evidence changes or is removed. Use a distinct model ID when changing weights. Only an explicit save retains your question, optional context, filters and citation references. Private selections stay under local state until removed separately. Question vectors are never saved.
 
 Separately, `--assist` can send the question alone to an approved local chat model for alternate terms after a miss. It cannot be combined with `--lexical`. Answers use source extracts and deterministic comparisons. [Generated synthesis is deferred](docs/decisions/0003-hybrid-knowledge.md).
 
 Selected extracts show source wording. Related evidence and semantic leads can help narrow a question even when they cannot establish the requested fact. Check the source before relying on an interpretation.
 
-Replace `REFERENCE` with the reference printed below a match. Search matches all words anywhere in one record, shows five matches by default and accepts a limit of 1 to 50. Ask, search and show also accept `--source jira`, `--source confluence`, `--product` and `--workstream`. Filters must match the same configured scope. A project hit can lack product membership. Use `--json` for structured results with progress on standard error. **Show with JSON includes the original retained content.** Protect redirected output as carefully as the source.
+Replace `REFERENCE` with the reference printed below a match. Search matches all words anywhere in one record, shows five matches by default and accepts a limit of 1 to 50. Ask, search and show also accept `--source jira`, `--source confluence`, `--source files`, `--product` and `--workstream`. Filters must match the same configured scope. A project hit can lack product membership. Use `--json` for structured results with progress on standard error. **Show with JSON includes the original retained content.** Protect redirected output as carefully as the source.
 
 Sync reads up to 20 inventory pages per source per run, plus comments and selected history. Change the budget with `--pages` or choose one source with `--source`. Run the same command again to continue after a cap, cancellation or temporary failure. Check settings and permissions after access errors. Use `--restart` for an expired continuation. An incomplete sync exits unsuccessfully. After completion, sync again to refresh.
 
@@ -372,9 +376,11 @@ Sync reads up to 20 inventory pages per source per run, plus comments and select
 - **Limits** include direct Confluence comments, blog posts in space scans and selected Jira changes such as status, parent and components. Embedded content and formatting can be lost. A complete scan covers visible responses only. Check the original link before relying on status, authority or applicability. A replaced revision can become unavailable.
 - **Refresh** checks visibility separately from content. Results flag Jira descriptions reused by update time and Confluence storage reused by version. Rendered text needs a fresh read. Missing metadata stays unknown. Incomplete Jira membership, including a parent expansion limit, withholds Jira results until resolved. Follow the coverage message and repeat sync.
 - **Access** is checked during collection. Offline search cannot detect later permission changes. It withholds a source during refresh, on failure, after relevant settings change or 24 hours after the scan began. Run sync before sensitive use. Only a completed scan removes records absent from its scope. Removal from this snapshot does not prove source deletion.
-- **Removal** uses `pm knowledge purge --source confluence --yes` for one source or `pm knowledge purge --yes` for both. This clears local knowledge, indexes and checkpoints, including withheld data. It leaves the source, personal notes, experimental stores, exports and backups untouched. Purge promptly if retention authority changes. Keep the database in a private local folder. It is unencrypted.
+- **Removal** uses `pm knowledge purge --source confluence --yes` for one source or `pm knowledge purge --yes` for all sources. This clears local knowledge, indexes and checkpoints, including withheld data. It leaves the source, personal notes, experimental stores, exports and backups untouched. Purge promptly if retention authority changes. Keep the database in a private local folder. It is unencrypted.
 
 ## The AI model
+
+Use `pm report --facts` or `pm brief --for Board --facts` to skip inference. If drafting fails, check the factual fallback and any missing summaries.
 
 These commands use an AI model to write or judge text: `pm report`,
 `pm brief --debrief`, `pm refine`, `pm review`, `pm ready --deep`, the
@@ -484,7 +490,7 @@ pm schedule add warm --at 07:00
 | `pm doctor` | Checks everything and says how to fix problems. |
 | `pm products` | Lists, adds, removes, or checks products. |
 | `pm workstreams` | Lists, adds, removes, or checks workstreams. |
-| `pm schedule` | Records read-only commands to run at set times: `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
+| `pm schedule` | Records read-only source commands. Knowledge refresh runs every 12 hours. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
 | `pm warm` | Prepares AI answers ahead of time. |
 | `pm update` | Installs the latest version, adds any new settings to your file, and lists what changed. |
 | `pm setup --review` | Steps through new settings, changed defaults, and old names, one at a time. |

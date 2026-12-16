@@ -72,9 +72,19 @@ template has and your file lacks, without replacing the file, and lists
 defaults that changed. One run is enough. `pm setup --review` then steps
 through those changes one at a time.
 
+## Protect your working data
+
+Keep `~/.pm-tools` or your configured local state, cache and private output on an approved encrypted device. Check folder permissions, synchronization, backups, terminal capture and retention. Local files include source content, identifiers, access details and personal information. Keep them out of shared report destinations and approved input folders. `state.shared_path` can share the inbox and meeting comparisons. Leave it blank for personal use. Keep one inbox writer.
+
+After updating, verify scope, `pm inbox`, `pm today --refresh` and `pm knowledge status`. Run a fresh report with `--refresh` before relying on old operational caches. Older cache keys may miss, even in cached mode. Check connectivity first. A change to access or membership settings, including added defaults, can withhold earlier evidence. Check the settings and run `pm knowledge sync` for fresh verification. Keep the database and comparison files in place.
+
+If a code upgrade succeeded but settings could not be updated, check the config path, write access and a private backup before `pm update --config-only`. Keep the daily number counter with its list when restoring. Review new numbers after recovery. Recheck scheduler registration after changing environment or installation paths.
+
+Files and [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh) are opt-in. The installation includes lightweight XML and PDF readers. Folder collection and `--facts` preparation need no model.
+
 ## Local model
 
-The commands that write or judge text need a model: `pm report`,
+Generated drafting and assessment use a model, including narrative in `pm report`,
 `pm brief --debrief`, `pm refine`, `pm review`, `pm ready --deep`, `pm inbox`
 filing suggestions, `pm release-notes`, and `pm warm`. Confluence page
 summaries in `pm report` and `pm brief` use it too. The default

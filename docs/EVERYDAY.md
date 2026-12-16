@@ -2,7 +2,7 @@
 
 **Before you start**
 
-- `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Results use the newest 200 accessible pages per register. Missing roots or detected limits leave comparison memory unchanged.
+- `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
 - View stored notes with `pm inbox` without using a model. For drafts on active notes, request `pm inbox --suggest`. Filing with `pm inbox create` still requests a suggestion. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
 Once `pm setup` has run, these are the commands that fill a week.
@@ -25,29 +25,43 @@ A Sprint is both the issues in it and the fortnight it covers. `--sprint 138` us
 
 Start with `pm today`. Use `pm do N` only for numbered actions. Check the separate current matters before reading recent movement. A Jira target on a numbered action is the recorded date. The proposed change still needs review. A blocking link identifies both tickets even when neither has a Blocked label. An unconfirmed link records the relationship. Check the named tickets in Jira before treating it as an outstanding blocker. Either endpoint can need verification. The view uses the configured workstream queries and accessible links. It cannot establish that every commitment is recorded.
 
-Wait for the daily list to finish before using its numbers. The screen or JSON must print successfully before pm-tools replaces the selections used by `pm do`. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
+Wait for the daily list to finish before using its numbers. Each run reserves new numbers, so gaps are normal. If another run replaces your list, review the new list before acting. Never substitute the same position in a new list. The screen or JSON must print successfully before pm-tools replaces the selections used by `pm do`. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
 
-The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The 200-page register limit still applies. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. Today never synchronizes or searches knowledge. `--json` stays actions only.
+The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The catalogue limit still applies. Leadership requests and urgent deadlines appear ahead of lower priority entries within their groups. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. Today never synchronizes or searches knowledge. `--json` stays actions only.
 
-Capture as usual with `pm note "Call supplier"`. Use `pm note --follow-up "Call supplier"` to keep a reminder on the daily screen. For a saved note use `pm inbox edit 7 --follow-up`. Clear it with `pm inbox edit 7 --clear-follow-up` to keep the note. Filing or dropping retires the note. No dates or promises are inferred. When filtering by product or workstream, only matching tagged notes appear. Use `pm inbox` to see everything active.
+Capture as usual with `pm note "Call supplier"`. Use `pm note --follow-up "Call supplier"` to keep a reminder on the daily screen. For a saved note use `pm inbox edit 7 --follow-up`. Clear it with `pm inbox edit 7 --clear-follow-up` to keep the note. Filing or dropping retires the note. No dates or promises are inferred. Global reminders have their own group even on filtered days. Tagged reminders follow the selected scope.
+
+```text
+pm note "Ask supplier for consent"
+pm inbox --find supplier
+pm inbox edit 7 --review 2027-03-08 --due 2027-03-12
+pm inbox edit 7 --review 2027-03-10
+pm inbox edit 7 --clear-follow-up
+pm inbox list 7
+```
+
+Use your actual note number. Either date also works on capture. Review defers attention until that local date. A deadline due within three days or already overdue always brings the reminder back. Clearing completes the reminder and removes both dates. The original text stays searchable.
 
 Protect the screen and logs. Default redirected daily output hides reminder text. **The expanded view includes private text even when redirected.** Check who can read your inbox folder before enabling shared state.
 
 ## Private meeting preparation
 
 ```text
-pm brief --for "Routing review" --topic "What was approved for Juniper?" --note 7 --lexical
+pm brief --for "Routing review" --topic "What was approved for Juniper?" --note 7 --facts --documents --save-private routing
+pm brief --reopen routing
 ```
 
-Each meeting name keeps one comparison. A successful preparation records the products and workstreams it covered. Switching the selection gives a read-only view. Return to the original selection to update its memory, or use a different meeting name for a separate recurring group. Older memory records products only. When a product has several workstreams, select all of them for the first update of that memory.
+The same meeting can keep separate comparisons for different product and workstream selections. Return to the same selection to continue it. Older product-only history stays in place. A partial selection starts separately.
+
+Saving keeps the meeting settings, topic, date and note numbers locally. Reopening reads the sources again and shows current factual preparation privately. It leaves files and comparisons alone. A removed note or unavailable revision may no longer be visible. Remove the selection with `pm knowledge forget routing --yes`.
 
 Repeat `--note N` to select more active notes. A topic and notes are independent. A note never supplies search terms. Private preparation goes to standard error, separate from the saved Markdown, meeting memory and publishing. Keep terminal history and captured streams private. Review the file and audience before any distribution. Partner preparation omits the extra Jira list.
 
-For a topic, use one product or workstream per filter. Multiple selections still work for operational preparation, but topic retrieval stops if it cannot establish a single scope. The [knowledge search controls](../README.md#search-approved-evidence) apply. `--lexical` covers topic retrieval only. Existing operational page summaries have their own model settings. `--hybrid` authorizes local embeddings for the question and scoped evidence. Check the reported fallback, citations and gaps. A proposal cannot establish replacement. Confirm unresolved conflicts with the decision authority. Use `pm knowledge ask` for a deeper search.
+Use comma-separated product or workstream selections for a broader topic. Read each scope separately. The [knowledge search controls](../README.md#search-approved-evidence) apply. `--lexical` covers topic retrieval only. Existing operational page summaries have their own model settings. `--hybrid` authorizes local embeddings for the question and scoped evidence. Check the reported fallback, citations and gaps. A proposal cannot establish replacement. Confirm unresolved conflicts with the decision authority. Use `pm knowledge ask` for a deeper search.
 
 A Confluence collection limit means earlier changes may be missing. Meeting memory stays unchanged even when filtering leaves fewer pages. Check the affected workstreams in Confluence, sorting by last modified and reviewing back to the date shown. The limit is conservative because a full batch can also be the final batch.
 
-A shorter document list alone does not stop the comparison date advancing. The brief considers the first five collected pages per product for its regular document section and applies audience filters. Internal views count omitted documents separately from register entries. Review the indicated period in Confluence for the rest. Use `--since YYYY-MM-DD` to revisit a period without moving meeting memory.
+A shorter document list alone does not stop the comparison date advancing. The brief considers the first five collected pages per product for its regular document section and applies audience filters. Internal views count omitted documents separately from register entries. Use `--documents` for all collected non-register document details privately. Truncated bodies, title-only reads and inaccessible pages still require checking the original. Use `--since YYYY-MM-DD` to revisit a period without moving meeting memory.
 
 A missing or stale snapshot leaves operational preparation available. Failed required output and detected incomplete register, page read or Jira limit checks leave comparison memory unchanged. Explicit windows leave memory unchanged too. Jira status comparisons use the previous meeting snapshot. A missing issue needs verification.
 
@@ -66,7 +80,7 @@ The examples count commands, with mocked source reads. They do not measure elaps
 
 Start with `pm report --audience leadership --product IP`. Replace IP with your product. Add `--since YYYY-MM-DD` or `--sprint` to revisit a period without updating memory. Use `--refresh` for fresh operational reads.
 
-Read the generated summary as a draft. Check the Jira comparison against the previous report for each workstream, even for a named window. The window controls document and register changes and a named Sprint selects Sprint work. Check current Epic targets, open decisions and highlighted risks separately. An outstanding risk explicitly requesting leadership attention remains visible even below the usual priority threshold. A missing item needs verification. A goal gives context. Delivery counts alone cannot show whether the goal was met.
+Use `--facts` on report or brief for a factual view without models. If drafting fails, check the fallback notice and verify any earlier summaries. Complete factual output still updates normal comparison memory. Read any generated summary as a draft. Check the Jira comparison against the previous report for each workstream, even for a named window. The window controls document and register changes and a named Sprint selects Sprint work. Check current Epic targets, open decisions and highlighted risks separately. An outstanding risk explicitly requesting leadership attention remains visible even below the usual priority threshold. A missing item needs verification. A goal gives context. Delivery counts alone cannot show whether the goal was met.
 
 - Look for **Leadership attention requested** on current items. Use an explicit label such as `needs-leadership` or a configured register field such as `Needed from` with value `Leadership`. Check unknown statuses directly.
 - Read **Work under** as a link involving an issue within that Epic. Confirm an unconfirmed endpoint in Jira before describing a blocker as outstanding. Use `pm today --all` privately for ticket details. Only the accessible sprint and roadmap results are checked here. The report shows up to five distinct blocking descriptions and five open or uncertain Jira items of type Milestone or Commitment per workstream. Epic dates remain in the delivery table.
@@ -80,7 +94,8 @@ This step is optional. Keep private preparation, terminal logs and notes out of 
 
 1. Privately run `pm knowledge ask Juniper --product IP --lexical` or `pm knowledge search Juniper --product IP`. Check gaps, open the source links and review each full revision. Use `pm knowledge show REFERENCE` to inspect the retained passage. Include any competing decisions or replacements in the review.
 2. Check the recipients, destination, permissions, names, title, opening passage and decision fields. If unsure, leave the evidence private. Never add a label to work around a restriction.
-3. Copy the references printed below the chosen records. Replace FIRST and SECOND in the example. Use one to five selections for one decision history.
+3. If you saved the question with `--save juniper`, inspect each original citation with `pm knowledge resume juniper --inspect 1`. Use `--leadership-selection juniper:1,2` in place of the reference flags below. Use the original numbers even if a fresh search orders results differently. Keep the confirmation flag. Only eligible Confluence revisions can pass.
+4. Otherwise copy the references printed below the chosen records. Replace FIRST and SECOND in the example. Use one to five selections for one decision history.
 
 ```text
 pm report --audience leadership --product IP --leadership-ref FIRST --leadership-ref SECOND --confirm-leadership-sharing --json
