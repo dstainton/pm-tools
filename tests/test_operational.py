@@ -46,3 +46,28 @@ class Operations(unittest.TestCase):
             self.assertFalse(record["incomplete"])
             self.assertEqual(len(record["catalog"]), 210)
             self.assertIn("Pending", [r["status"] for r in record["catalog"]])
+
+
+class Memory(unittest.TestCase):
+    def test_global_due_deferred_completed_and_found(self):
+        import io
+        from contextlib import redirect_stdout
+        from commands import inbox, awareness
+        from pm import build_parser
+        parse = build_parser().parse_args
+        with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as out:
+            cfg = dict(state=dict(local_path=d), _workstreams=[])
+            inbox.run_note(cfg, parse(["note", "Ask supplier"]))
+            inbox.run_inbox(cfg, parse(["inbox", "edit", "1", "--review", "2099-01-02"]))
+            def screen():
+                return " ".join(awareness.daily(cfg, parse(["today", "-p", "P"]),
+                                                {"open_items": []}, [], ""))
+            self.assertNotIn("Follow-up #1", screen())
+            inbox.run_inbox(cfg, parse(["inbox", "edit", "1", "--due", "2020-01-01"]))
+            self.assertIn("Global reminders", screen())
+            self.assertIn("Overdue", screen())
+            self.assertNotIn("supplier", screen())
+            inbox.run_inbox(cfg, parse(["inbox", "edit", "1", "--clear-follow-up"]))
+            self.assertNotIn("Overdue", screen())
+            inbox.run_inbox(cfg, parse(["inbox", "--find", "SUPPLIER"]))
+            self.assertIn("Ask supplier", out.getvalue())

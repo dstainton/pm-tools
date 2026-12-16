@@ -1,5 +1,6 @@
 """Read-only context for the daily screen and private meeting preparation."""
 
+import datetime as dt
 import sqlite3
 import sys
 from pathlib import Path
@@ -20,7 +21,7 @@ def scoped_registers(cfg, window, previous, *, current_only=False):
         progress.finish()
 
 
-def notes(cfg, args):
+def notes(cfg, args, *, include_global=False):
     """An untagged note belongs to the whole inbox, never to an inferred product."""
     active = [n for n in inbox._load(cfg)["notes"] if not n.get("dropped")]
     if not (getattr(args, "product", None) or getattr(args, "workstream", None)):
@@ -33,6 +34,8 @@ def notes(cfg, args):
 
     def visible(note):
         product, stream = note.get("product"), note.get("workstream")
+        if not (product or stream):
+            return include_global
         for p, group in groups:
             if product and not matches(product, p):
                 continue
@@ -176,7 +179,11 @@ def daily(cfg, args, bundle, actions, knowledge_status):
                 ref = f"page {row['page_id']}"
                 if full:
                     ref += f" v{row.get('version') or '?'} {row.get('url') or ''}"
-                current.append((state == "unknown", not row.get("high"),
+                from core import report_render
+                requested = report_render._marked_for(row, "leadership")
+                if requested:
+                    label = "Leadership requested | " + label
+                current.append(((not requested, state == "unknown"), not row.get("high"),
                                 f"{label} {kind} ({status or 'status missing'}) | {where} | "
                                 f"{title if full else title[:65]} | {ref}"))
         show([line for _, _, line in sorted(current)])
@@ -188,13 +195,24 @@ def daily(cfg, args, bundle, actions, knowledge_status):
     if bundle.get("jira_limited"):
         lines.append("  Jira incomplete. Check access and limits, then retry with --refresh.")
     try:
-        active = notes(cfg, args)
+        active = notes(cfg, args, include_global=True)
         follow = [n for n in active if n.get("follow_up")]
         lines.append(f"  Private inbox | {len(active)} active, {len(follow)} follow-ups. See pm inbox.")
-        if full or sys.stdout.isatty():
-            show([f"Follow-up #{n['n']} | {n['text'] if full else n['text'][:70]}" for n in follow])
-        elif follow:
-            show([f"Follow-up #{n['n']} (text hidden in redirected output)" for n in follow])
+        groups = {"Global reminders": [], "Scoped reminders": []}
+        for n in follow:
+            timing = inbox.reminder(n, dt.date.today())
+            if not timing and not full:
+                continue
+            rank, day, why = timing or (6, dt.date.max, f"Deferred to {n['review']}")
+            text = n["text"] if full else n["text"][:70] if sys.stdout.isatty() else "(text hidden in redirected output)"
+            scope = n.get("workstream") or n.get("product")
+            group = "Scoped reminders" if scope else "Global reminders"
+            label = " | ".join(filter(None, (why, scope, f"Follow-up #{n['n']}", text)))
+            groups[group].append((rank, day, n["n"], label))
+        for title, rows in groups.items():
+            if rows:
+                lines.append("  " + title)
+                show([row[-1] for row in sorted(rows)])
     except SystemExit:
         lines.append("  Inbox unavailable. Run pm inbox for recovery instructions.")
     lines.extend(["  " + freshness(cfg), "  " + knowledge_status])

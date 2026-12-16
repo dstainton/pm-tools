@@ -565,6 +565,10 @@ def build_parser():
                         help="With edit, mark a private follow-up")
     follow.add_argument("--clear-follow-up", dest="follow_up", action="store_false",
                         default=None, help="With edit, clear the flag and keep the note")
+    for capture in (p_note, p_inbox):
+        capture.add_argument("--review", metavar="YYYY-MM-DD", help="Bring the note back on this date")
+        capture.add_argument("--due", metavar="YYYY-MM-DD", help="Record a deadline independently of review")
+    p_inbox.add_argument("--find", metavar="WORDS", help="Find text in active notes and saved edits")
     p_inbox.set_defaults(func=inbox.run_inbox, needs_config=True)
 
     p_metrics = sub.add_parser(

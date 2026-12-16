@@ -395,7 +395,11 @@ def build_needs(open_items, opts, today=None, cfg=None, sprint_end=None,
             continue
         age = _age_days(issue) or 0
         rank = KIND_RANK.get(kind, 9)
-        candidates.append((rank, -age, issue, kind))
+        due = issue.get("due_date") or ""
+        now = today or dt.date.today()
+        imminent = due and due <= (now + dt.timedelta(days=3)).isoformat()
+        priority = (0, due, rank) if imminent else (1, "", rank)
+        candidates.append((priority, -age, issue, kind))
     candidates.sort(key=lambda row: (row[0], row[1], row[2].get("key") or ""))
 
     seen = set()
