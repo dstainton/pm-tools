@@ -98,7 +98,8 @@ On a supported Windows or Linux x64 computer without device information, setup s
 
 Treat these as starting points. Keep disk space for temporary files and room in memory for the OS, other programs, the runtime, and the prompt and reply. Dedicated GPU memory, shared memory, and system RAM cannot simply be added together.
 
-- **Larger machines.** Prefer [Qwen4-35B-A3B](https://github.com/QwenLM/Qwen4) when compatible. Lemonade's [catalogue](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/src/cpp/resources/server_models.json) lists `Qwen4-35B-A3B-GGUF` (UD-Q4_K_XL, about 37.1 GB). Setup uses at least 60 GiB installed and, when known, 44 GiB available as conservative download guidance. The roughly 3B active parameters per token exclude most of the 35B model and do not describe the additional n-gram table. Begin with a modest context such as 8,192 tokens where supported. Leave room for up to 2,048 output tokens and reduce input or review batch size if clipped.
+- **Larger machines.** Prefer [Qwen4-35B-A3B](https://github.com/QwenLM/Qwen4) when compatible. Lemonade's [catalogue](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/src/cpp/resources/server_models.json) lists `Qwen4-35B-A3B-GGUF` (UD-Q4_K_XL, about 37.1 GB). For both Lemonade and Ollama, setup looks for at least 60 GiB installed and, when known, 44 GiB available. Check free memory yourself if it is unknown. The roughly 3B active parameters per token exclude most of the 35B model and do not describe the additional n-gram table. Begin with a modest context such as 8,192 tokens where supported. Leave room for up to 2,048 output tokens and reduce input or review batch size if clipped.
+- **Ollama on larger machines.** Setup offers `qwen4:35b-a3b` (about 37 GB) and recognizes installed `qwen4:latest` and `qwen4:35b-a3b-q4_K_M`. Check the [current Ollama tags and download sizes](https://ollama.com/library/qwen4/tags) before approving. The BF16 builds are about 114 GB and need substantially more memory. Setup leaves them out of recommendations. A local alias can point to different weights. Check the actual build in the server.
 - **Supported AMD XDNA2 NPU.** Check the exact ID returned by Lemonade. [FastFlowLM's Qwen model cards](https://github.com/ROCm/FastFlowLM/blob/v1.0.16/docs/docs/models/qwen.md) describe `qwen4:35b-a3b` (about 45 GB including a 21.8 GB n-gram table, 22.2 GB pinned, 64 GB system recommended). [LowMem in FLM 1.0.16](https://github.com/ROCm/FastFlowLM/releases/tag/v1.0.16) is `qwen4-lowmem:35b-a3b`. It uses IQ3_XXS experts on the CPU, pins 4 GB for the NPU, and downloads about 38.4 GB. Setup requires 16 GiB available and a matching local catalogue entry for the LowMem download. The 128k FLM context limit is not a memory budget. These are native FLM tags. Use the server's listed name in pm-tools.
 - **Ordinary laptops.** Keep a working `Qwen3.5-4B-FLM` on compatible Ryzen AI hardware. Lemonade also lists `Qwen3.5-4B-GGUF` (about 3.58 GB) and `Qwen3.5-2B-GGUF` (about 2 GB). On Ollama try `ollama pull qwen3.5:2b` if approved, or choose an installed local model. [Ollama added Qwen4](https://github.com/ollama/ollama/releases/tag/v0.40.21). Verify the installed tag and runtime support locally.
 
@@ -112,7 +113,21 @@ Use a private, unauthenticated numeric loopback endpoint ending in `/v1/embeddin
 
 [Lemonade](https://github.com/lemonade-sdk/lemonade/blob/v2026.50.10/docs/api/openai.md) uses `http://127.0.0.1:13305/v1`. The older `/api/v1` chat base remains discoverable. [Ollama](https://github.com/ollama/ollama/blob/v0.40.22/docs/api/openai-compatibility.mdx) uses `http://127.0.0.1:11434/v1`. For [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) or another approved local server, add its base to `local_models.endpoints`. The usual llama.cpp base is `http://127.0.0.1:8080/v1`. Check `/models` under that base. Store the full `/chat/completions` URL in `model.endpoint`. Use `model.api_key` for chat authentication. The two Windows Qwen scripts are historical llama.cpp examples.
 
-Interactive setup selects server sampling for new Qwen4 and Qwen3.5 choices. This omits numeric sampling overrides, including JSON temperature. Existing tuning remains stored. Set `model.server_sampling` to false to apply configured values. Verify non-thinking behaviour, context size, and structured replies in your runtime. The default ports select the thinking controls. Custom ports may require server-side configuration. No platform or model recommendation establishes workplace performance or qualification.
+Interactive setup selects server sampling for new Qwen4 and Qwen3.5 choices. This omits numeric sampling overrides, including JSON temperature. Existing tuning remains stored. Set `model.server_sampling` to false to apply configured values. Verify non-thinking behaviour, context size, and structured replies in your runtime.
+
+Loopback chat and local model checks in `pm doctor` ignore environment proxies and automatic `.netrc` credentials. Configure the server key explicitly if needed. Existing server URLs stay in place.
+
+For Qwen4 and Qwen3.5, the default ports select these request fields.
+
+| Server | Field | Thinking off | Thinking on |
+|---|---|---|---|
+| Lemonade | `enable_thinking` | `false` | `true` |
+| Ollama [Qwen4](https://github.com/ollama/ollama/blob/v0.40.22/model/renderers/qwen4.go) | `reasoning_effort` | `"off"` | `"high"` |
+| Ollama [Boolean Qwen3.5](https://github.com/ollama/ollama/blob/v0.40.22/docs/api/openai-compatibility.mdx) | `reasoning_effort` | `"none"` | `"high"` |
+| Native FastFlowLM Qwen4 | `reasoning_effort` | `"none"` | `"high"` |
+| llama.cpp | `chat_template_kwargs.enable_thinking` | `false` | `true` |
+
+`pm doctor` reports the requested `model.enable_thinking` setting. A reply cannot confirm the effective setting. Check server logs or settings, especially on custom ports. No platform or model recommendation establishes workplace performance or qualification.
 
 ## Update an existing installation
 
