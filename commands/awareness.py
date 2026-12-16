@@ -86,10 +86,18 @@ def freshness(cfg):
 def delivery(cfg, issues, already_shown=(), *, detail=False):
     """Keep dated work and directed links distinct. Never infer a link from a label."""
     by_key = {i["key"]: i for i in issues}
+    # Either direction can be encountered first. Use available endpoint evidence
+    # before deduplicating, preferring the issue's own category over a link copy.
+    categories = {k: i.get("status_category") for k, i in by_key.items()}
+    for issue in by_key.values():
+        for link in issue.get("links", []):
+            other = link.get("key")
+            if other and not categories.get(other):
+                categories[other] = link.get("status_category")
     dates, links, gaps = [], [], []
     pairs = set()
     for key, issue in by_key.items():
-        if issue.get("status_category") == "done":
+        if categories[key] == "done":
             continue
         due = issue.get("due_date")
         if due and key not in already_shown:
@@ -109,18 +117,20 @@ def delivery(cfg, issues, already_shown=(), *, detail=False):
             if not other:
                 gaps.append(key)
                 continue
-            category = by_key.get(other, {}).get("status_category") or link.get("status_category")
-            if category == "done" or pair in pairs:
+            if categories[other] == "done" or pair in pairs:
                 continue
             pairs.add(pair)
             suffix = "" if other in by_key else f" ({other} outside this list)"
-            if not category:
-                suffix += f" (verify {other} status)"
+            unknown = [k for k in pair if categories[k] not in ("new", "indeterminate")]
+            label = "Jira link"
+            if unknown:
+                label = "Unconfirmed Jira blocking link"
+                suffix += f" (verify status of {', '.join(unknown)})"
             if detail:
                 summary = by_key.get(other, {}).get("summary") or link.get("summary")
                 if summary:
                     suffix += f" | {other} {summary}"
-            links.append(f"Jira link | {pair[0]} blocks {pair[1]}{suffix}")
+            links.append(f"{label} | {pair[0]} blocks {pair[1]}{suffix}")
     warnings = []
     if gaps:
         warnings.append(f"Blocker links incomplete for {len(set(gaps))} issues. Check Jira.")

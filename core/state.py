@@ -40,7 +40,7 @@ def load_checkpoint(path):
     sys.exit(f"Cannot read checkpoint {path}. Check access or restore a valid copy.")
 
 
-def save_state(path, state):
+def save_state(path, state, *, default=None):
     """Replace the previous snapshot only after closing the complete file."""
     if not path:
         return
@@ -50,7 +50,7 @@ def save_state(path, state):
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False,
                                          dir=os.path.dirname(path), prefix=".state-") as fh:
             temp = fh.name
-            json.dump(state, fh, indent=2)
+            json.dump(state, fh, indent=2, default=default)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(temp, path)

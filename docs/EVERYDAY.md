@@ -23,7 +23,9 @@ A Sprint is both the issues in it and the fortnight it covers. `--sprint 138` us
 
 ## Current matters
 
-Start with `pm today`. Use `pm do N` only for numbered actions. Check the separate current matters before reading recent movement. A Jira target on a numbered action is the recorded date. The proposed change still needs review. A blocking link identifies both tickets even when neither has a Blocked label. Verify the other ticket when its status is unknown. The view uses the configured workstream queries and accessible links. It cannot establish that every commitment is recorded.
+Start with `pm today`. Use `pm do N` only for numbered actions. Check the separate current matters before reading recent movement. A Jira target on a numbered action is the recorded date. The proposed change still needs review. A blocking link identifies both tickets even when neither has a Blocked label. An unconfirmed link records the relationship. Check the named tickets in Jira before treating it as an outstanding blocker. Either endpoint can need verification. The view uses the configured workstream queries and accessible links. It cannot establish that every commitment is recorded.
+
+Wait for the daily list to finish before using its numbers. The screen or JSON must print successfully before pm-tools replaces the selections used by `pm do`. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
 
 The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The 200-page register limit still applies. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. Today never synchronizes or searches knowledge. `--json` stays actions only.
 
@@ -37,9 +39,15 @@ Protect the screen and logs. Default redirected daily output hides reminder text
 pm brief --for "Routing review" --topic "What was approved for Juniper?" --note 7 --lexical
 ```
 
-Use a consistent meeting name. Repeat `--note N` to select more active notes. A topic and notes are independent. A note never supplies search terms. Private preparation goes to standard error, separate from the saved Markdown, meeting memory and publishing. Keep terminal history and captured streams private. Review the file and audience before any distribution. Partner preparation omits the extra Jira list.
+Each meeting name keeps one comparison. A successful preparation records the products and workstreams it covered. Switching the selection gives a read-only view. Return to the original selection to update its memory, or use a different meeting name for a separate recurring group. Older memory records products only. When a product has several workstreams, select all of them for the first update of that memory.
+
+Repeat `--note N` to select more active notes. A topic and notes are independent. A note never supplies search terms. Private preparation goes to standard error, separate from the saved Markdown, meeting memory and publishing. Keep terminal history and captured streams private. Review the file and audience before any distribution. Partner preparation omits the extra Jira list.
 
 For a topic, use one product or workstream per filter. Multiple selections still work for operational preparation, but topic retrieval stops if it cannot establish a single scope. The [knowledge search controls](../README.md#search-approved-evidence) apply. `--lexical` covers topic retrieval only. Existing operational page summaries have their own model settings. `--hybrid` authorizes local embeddings for the question and scoped evidence. Check the reported fallback, citations and gaps. A proposal cannot establish replacement. Confirm unresolved conflicts with the decision authority. Use `pm knowledge ask` for a deeper search.
+
+A Confluence collection limit means earlier changes may be missing. Meeting memory stays unchanged even when filtering leaves fewer pages. Check the affected workstreams in Confluence, sorting by last modified and reviewing back to the date shown. The limit is conservative because a full batch can also be the final batch.
+
+A shorter document list alone does not stop the comparison date advancing. The brief considers the first five collected pages per product for its regular document section and applies audience filters. Internal views count omitted documents separately from register entries. Review the indicated period in Confluence for the rest. Use `--since YYYY-MM-DD` to revisit a period without moving meeting memory.
 
 A missing or stale snapshot leaves operational preparation available. Failed required output and detected incomplete register, page read or Jira limit checks leave comparison memory unchanged. Explicit windows leave memory unchanged too. Jira status comparisons use the previous meeting snapshot. A missing issue needs verification.
 

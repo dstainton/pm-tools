@@ -112,11 +112,24 @@ def gather(cfg, audience_name, window=None, author=True):
     streams = cfg.get("_workstreams") or []
     prev = state.load_checkpoint(_state_path(cfg, audience_name))
     last = prev.get("_last")
-    snapshot = {}
+    groups = product_core.group_workstreams(cfg, streams)
+    scope = {p["abbrev"]: sorted(ws["abbrev"] for ws in group) for p, group in groups}
+    snapshot = {"_scope": scope}
+    # Old snapshots identify products but cannot distinguish sibling streams.
+    if "_scope" in prev:
+        changed_scope = prev["_scope"] != scope
+    else:
+        prior_products = {key for key in prev if not key.startswith("_")}
+        configured = product_core.group_workstreams(cfg, cfg.get("workstreams", streams))
+        partial_product = any(len(scope[p["abbrev"]]) < len(group) for p, group in configured
+                              if p["abbrev"] in scope)
+        changed_scope = bool(prior_products and (prior_products != set(scope) or partial_product))
+    cfg["_brief_scope_changed"] = changed_scope
+    limited = set()
     sections = []
     cfg["_brief_incomplete"] = False
     seen = 0
-    for product, group in product_core.group_workstreams(cfg, streams):
+    for product, group in groups:
         product_issues = []
         product_pages = []
         for ws in group:
@@ -138,7 +151,8 @@ def gather(cfg, audience_name, window=None, author=True):
             from core import pages as page_core
             progress.start(f"{name} — reading Confluence")
             try:
-                product_pages.extend(page_core.gather(cfg, ws, window=window or {}))
+                pages = page_core.gather(cfg, ws, window=window or {}, limited=limited)
+                product_pages.extend(pages)
             except (requests.RequestException, OSError, ValueError):
                 cfg["_brief_incomplete"] = True
         items = _as_items(product_issues)
@@ -165,6 +179,9 @@ def gather(cfg, audience_name, window=None, author=True):
         prev_snap = prev.get(key) or {}
         first = key not in prev
         new, changed, dropped = state.compute_changes(prev_snap, items)
+        if changed_scope:
+            # Absence from a different selection says nothing about the old ticket.
+            dropped = []
         snapshot[key] = state.snapshot_items(items)
         sections.append({
             "streams": {ws["abbrev"] for ws in group},
@@ -174,20 +191,26 @@ def gather(cfg, audience_name, window=None, author=True):
             "change": state.build_change_block(new, changed, dropped, first, meeting=True),
             "first": first,
             "risks": [],
-            "pages": product_pages[:5],
+            "pages": product_pages,
+            "page_start": (window or {}).get("start"),
             "epics": epic_rows,
             "registers": [],
             "new": len(new),
             "changed": len(changed),
             "dropped": len(dropped),
         })
+    cfg["_brief_page_limits"] = sorted(limited)
+    if limited or cfg.get("_dropped_content_types"):
+        cfg["_brief_incomplete"] = True
     found = awareness.scoped_registers(cfg, window, prev)
     from core import page_summaries
     registered = {str(row["page_id"]) for r in found
                   for row in [r["root"], *r.get("snapshot_catalog", r["catalog"]), *r["entries"]]}
     for section in sections:
-        section["pages"] = [p for p in section["pages"]
-                            if str(p.get("page_id")) not in registered]
+        docs = section["pages"]
+        section["document_count"] = len({str(p["page_id"]) for p in docs} - registered)
+        # Keep the original selection boundary for operational model summaries.
+        section["pages"] = [p for p in docs[:5] if str(p["page_id"]) not in registered]
         page_summaries.fill(cfg, section["pages"])
         for record in found:
             scope = record["scope"]
@@ -289,6 +312,7 @@ def _leadership_prep(section, cfg=None):
         blocked = kinds.count("blocked")
         lines.append(f"- {_epic_ref(cfg, section, epic)}: {overdue} overdue, {blocked} blocked.")
     lines.append("")
+    _document_notice(lines, section, decisions)
     from core.report_render import SIGNAL_FOOTER
     lines.append(SIGNAL_FOOTER)
     lines.append("")
@@ -331,6 +355,16 @@ def _partner_prep(cfg, section):
         lines.append(f"- {render.markdown_link(name, issue.get('url'))} ({kind})")
     lines.append("")
     return lines
+
+
+def _document_notice(lines, section, shown):
+    omitted = section.get("document_count", 0) - len({p["page_id"] for p in shown if "page_id" in p})
+    if omitted > 0:
+        start = section.get("page_start")
+        when = f" since {start}" if start else " in this window"
+        noun = "document" if omitted == 1 else "documents"
+        lines.extend([f"This view omits {omitted} collected {noun}. "
+                      f"Review this product's Confluence changes{when}, sorted by last modified.", ""])
 
 
 def render_prep(audience, sections, last, level="pm", cfg=None):
@@ -413,6 +447,7 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
             lines.append(f"- {link}" + (f" — {sentence}" if sentence else ""))
         lines.append("")
         docs = section.get("pages") or []
+        chosen = []
         from core import report_profiles
         profile = (report_profiles.get(level)
                    if level in report_profiles.PROFILES else None)
@@ -433,6 +468,7 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
                     summary = page.get("summary") or ""
                     lines.append(f"- {link}" + (f" — {summary}" if summary else ""))
                 lines.append("")
+        _document_notice(lines, section, section["risks"] + chosen[:8])
         from core import report_render
         report_render.append_registers(lines, section.get("registers"), level, "",
                                        lambda scope: True, fold_current=True)
@@ -440,6 +476,14 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
         lines.extend(["## Team", ""])
         report_render.append_registers(lines, sections[0]["team_registers"], level, "",
                                        lambda scope: True, fold_current=True)
+    if cfg and cfg.get("_brief_scope_changed"):
+        lines.append("Meeting scope changed. Use the original selection to update meeting memory.")
+    if cfg and cfg.get("_brief_page_limits") and level != "partner":
+        streams = ", ".join(cfg["_brief_page_limits"])
+        start = sections[0].get("page_start") if sections else None
+        period = f"since {start}" if start else "for the full period"
+        lines.append(f"Confluence collection limit reached for {streams}. Earlier changes may be missing. "
+                     f"Review Confluence changes {period}, sorted by last modified.")
     if cfg and (cfg.get("_register_incomplete") or cfg.get("_brief_incomplete")):
         lines.append("Coverage incomplete. Check Jira and Confluence before relying on this comparison.")
     text = "\n".join(lines)
@@ -526,6 +570,8 @@ def run_prep(cfg, args):
     if window and window.get("explicit"):
         print(f"Window: {window['label']} (this run does not move the "
               f"memory of when you last met {audience}).")
+    elif cfg.get("_brief_scope_changed"):
+        print("Different meeting scope. Meeting memory unchanged.")
     elif cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"):
         print("Incomplete source coverage. Meeting memory unchanged.")
     else:

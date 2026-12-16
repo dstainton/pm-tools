@@ -24,7 +24,7 @@ from core import blocked as blocked_core
 from core import filters
 from core import queries
 from core import products as product_core
-from core import sources, workstreams, writes
+from core import sources, state, workstreams, writes
 
 
 DEFAULT_STATE = HOME + "/today.json"
@@ -63,11 +63,13 @@ def load_actions(path):
 def save_actions(path, payload):
     if not path:
         return
-    directory = os.path.dirname(os.path.abspath(path))
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=2, default=str)
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        state.save_state(path, payload, default=str)
+    except (OSError, SystemExit):
+        sys.exit(f"Could not save numbered actions to {path}. Previous selections unchanged. "
+                 "Do not use the new numbers with pm do. Check permissions and free space, "
+                 "then rerun the command.")
 
 
 # ---------------------------------------------------------------------------
@@ -667,23 +669,32 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
 
 
 def run_today(cfg, args):
-    if getattr(args, "json", False):
+    machine = getattr(args, "json", False)
+    if machine:
         # Progress and warnings go to stderr so stdout is only the JSON.
         with contextlib.redirect_stdout(sys.stderr):
-            actions = _gather_and_save(cfg, args)[1]
-        print(json.dumps({"actions": actions}, indent=2, default=str))
-        return
-    from commands import awareness
-    status = awareness.snapshot(cfg, args)
-    bundle, actions, aging = _gather_and_save(cfg, args)
-    bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
-    print(render_screen(bundle, actions, aging, cfg=cfg,
-                        links=terminal_links() and not getattr(args, "plain", False),
-                        width=terminal_width()))
-    print(f"\nActions saved to {bundle['opts']['state_file']}.")
+            bundle, actions, aging = _prepare_today(cfg, args)
+        text = json.dumps({"actions": actions}, indent=2, default=str)
+    else:
+        from commands import awareness
+        status = awareness.snapshot(cfg, args)
+        bundle, actions, aging = _prepare_today(cfg, args)
+        bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
+        text = render_screen(bundle, actions, aging, cfg=cfg,
+                             links=terminal_links() and not getattr(args, "plain", False),
+                             width=terminal_width())
+    print(text, flush=True)
+    path = bundle["opts"]["state_file"]
+    save_actions(path, {
+        "date": dt.date.today().isoformat(),
+        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "actions": actions,
+    })
+    if not machine:
+        print(f"\nActions saved to {path}.")
 
 
-def _gather_and_save(cfg, args):
+def _prepare_today(cfg, args):
     print("Gathering today's picture ...")
     bundle = gather(cfg)
     sprint_end = _open_sprint_end(bundle["sprints"])
@@ -694,13 +705,6 @@ def _gather_and_save(cfg, args):
     bundle["needs_total"] = needs_total
     aging = build_aging(bundle["open_items"], bundle["stale_days"],
                         bundle["opts"]["max_aging"])
-
-    payload = {
-        "date": dt.date.today().isoformat(),
-        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "actions": actions,
-    }
-    save_actions(bundle["opts"]["state_file"], payload)
     return bundle, actions, aging
 
 

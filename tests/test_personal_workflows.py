@@ -227,3 +227,131 @@ class PersonalTests(unittest.TestCase):
         self.assertIn("Verify status in Jira", self.out.getvalue())
         self.assertIn("No snapshot", self.private.getvalue())
         self.assertEqual(path.read_text(), before)
+
+    def test_portfolio_narrow_then_portfolio_keeps_comparison(self):
+        streams = self.cfg["workstreams"] + [dict(abbrev="C", product="P")]
+        self.cfg["workstreams"] = self.cfg["_workstreams"] = streams
+        args = self.parse(["brief", "--for", "Board"])
+        path = Path(brief._state_path(self.cfg, "Board"))
+        status = "Open"
+
+        def issues(jira, jql, **kwargs):
+            return [dict(key=jql + "-1", summary=jql + " task", status=status)]
+
+        with patch("core.workstreams.scope_jql", side_effect=lambda cfg, ws, name: ws["abbrev"]), \
+                patch("core.sources.fetch_jira_detailed", side_effect=issues), \
+                patch("core.comments.attach"), patch("core.pages.gather", return_value=[]) as pages:
+            brief.run(self.cfg, args)
+            original = json.loads(path.read_text())
+            original["_last"] = "2025-03-01"
+            path.write_text(json.dumps(original))
+            before = path.read_bytes()
+            status = "Review"
+            for selected in ([streams[0], streams[2]], [streams[0]], streams[:2]):
+                self.cfg["_workstreams"] = selected
+                narrowed = Path(brief.run(self.cfg, args)).read_text(encoding="utf-8")
+                self.assertIn("scope changed", narrowed)
+                if streams[2] not in selected:
+                    self.assertNotIn("C task", narrowed)
+                self.assertEqual(path.read_bytes(), before)
+            self.cfg["_workstreams"] = streams[::-1]
+            result = Path(brief.run(self.cfg, args)).read_text(encoding="utf-8")
+            self.assertEqual(str(pages.call_args.kwargs["window"]["start"]), "2025-03-01")
+            self.assertEqual(result.count("now: Review"), 3)
+            self.assertEqual(json.loads(path.read_text())["Q"]["B-1"]["watch"], "Review")
+            original.pop("_scope")
+            path.write_text(json.dumps(original))
+            self.cfg["_workstreams"] = streams[:2]
+            brief.run(self.cfg, args)
+            self.assertEqual(json.loads(path.read_text()), original)
+
+    def test_raw_page_limit_survives_exclusions_and_preserves_checkpoint(self):
+        path = Path(brief._state_path(self.cfg, "Board"))
+        before = '{"_last":"2025-01-01"}'
+        path.write_text(before)
+        self.cfg["pages"] = dict(max_pages=2, summaries=False)
+        rows = [dict(id="1", title="One"), dict(id="2", title="Two")]
+        with patch("core.workstreams.scope_jql", return_value=None), \
+                patch("core.filters.build_cql", return_value="space = DOC"), \
+                patch("core.sources.fetch_confluence_results", return_value=rows) as fetch, \
+                patch("core.pages.excluded", side_effect=[True, False]):
+            view = Path(brief.run(self.cfg, self.parse(["brief", "--for", "Board"])))
+        self.assertEqual(fetch.call_args.kwargs["limit"], 2)
+        self.assertIn("Confluence collection limit reached for A", view.read_text(encoding="utf-8"))
+        self.assertIn("Meeting memory unchanged", self.out.getvalue())
+        self.assertEqual(path.read_text(), before)
+
+    def test_presentation_limit_is_disclosed_but_advances(self):
+        path = Path(brief._state_path(self.cfg, "Board"))
+        path.write_text('{"_last":"2025-01-01"}')
+        docs = [dict(page_id=str(i), title=f"Document {i}") for i in range(7)]
+        with patch("core.workstreams.scope_jql", return_value=None), \
+                patch("core.pages.gather", return_value=docs), patch("core.page_summaries.fill"):
+            view = Path(brief.run(self.cfg, self.parse(["brief", "--for", "Board"])))
+        text = view.read_text(encoding="utf-8")
+        self.assertIn("Document 4", text)
+        self.assertNotIn("Document 5", text)
+        self.assertIn("omits 2 collected documents", text)
+        self.assertIn("Confluence changes since 2025-01-01", text)
+        self.assertNotIn("Coverage incomplete", text)
+        self.assertNotEqual(json.loads(path.read_text())["_last"], "2025-01-01")
+
+    def test_both_dependency_endpoints_need_known_status(self):
+        for a, b, verify in [(None, "new", "A-1"), ("indeterminate", None, "B-1"),
+                             (None, None, "A-1, B-1"), ("new", "indeterminate", "")]:
+            with self.subTest(a=a, b=b):
+                items = [dict(key="A-1", status_category=a, links=[
+                    dict(key="B-1", relation="blocks", direction="outward")]),
+                    dict(key="B-1", status_category=b, links=[
+                        dict(key="A-1", relation="is blocked by", direction="inward")])]
+                line, = awareness.delivery(self.cfg, items)[1]
+                self.assertIn("A-1 blocks B-1", line)
+                if verify:
+                    self.assertIn("Unconfirmed", line)
+                    self.assertIn(f"verify status of {verify})", line)
+                else:
+                    self.assertNotIn("Unconfirmed", line)
+                for item in items:
+                    previous = item["status_category"]
+                    item["status_category"] = "done"
+                    self.assertEqual(awareness.delivery(self.cfg, items)[1], [])
+                    item["status_category"] = previous
+
+    def test_reciprocal_link_supplies_completed_status_before_deduplication(self):
+        items = [dict(key="A-1", links=[dict(key="B-1", relation="blocks", direction="outward")]),
+                 dict(key="B-1", status_category="new", links=[
+                     dict(key="A-1", relation="is blocked by", direction="inward", status_category="done")])]
+        for order in (items, items[::-1]):
+            self.assertEqual(awareness.delivery(self.cfg, order)[1], [])
+
+    def test_daily_failure_and_interruption_preserve_selections(self):
+        path = self.root / "today.json"
+        before = b'{"actions":[{"n":1,"key":"OLD-1"}]}'
+        path.write_bytes(before)
+        with patch("core.workstreams.scope_jql", return_value=None):
+            for target, failure in (("commands.awareness.daily", RuntimeError),
+                                    ("commands.awareness.daily", KeyboardInterrupt),
+                                    ("commands.today.render_screen", ValueError)):
+                with self.subTest(target=target), patch(target, side_effect=failure) as stage:
+                    with self.assertRaises(failure):
+                        today.run_today(self.cfg, self.parse(["today"]))
+                    stage.assert_called_once()
+                    self.assertEqual(path.read_bytes(), before)
+            for flags in ([], ["--json"]):
+                with patch.object(self.out, "flush", side_effect=BrokenPipeError):
+                    with self.assertRaises(BrokenPipeError):
+                        today.run_today(self.cfg, self.parse(["today"] + flags))
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_atomic_action_save_failure_after_presentation(self):
+        path = self.root / "today.json"
+        before = b'{"actions":[{"n":1,"key":"OLD-1"}]}'
+        path.write_bytes(before)
+        with patch("core.workstreams.scope_jql", return_value=None):
+            for target in ("json.dump", "os.fsync", "os.replace"):
+                with patch(target, side_effect=OSError), redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(SystemExit, "Do not use the new numbers"):
+                        today.run_today(self.cfg, self.parse(["today", "--json"]))
+                self.assertEqual(json.loads(output.getvalue()), {"actions": []})
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(list(self.root.iterdir()), [path])

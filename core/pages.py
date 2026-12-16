@@ -281,7 +281,7 @@ def _within(page, since):
     return not updated or updated >= since
 
 
-def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None):
+def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, limited=None):
     """Changed pages for one workstream, plus pages an in-scope Epic links to."""
     opts = page_settings(cfg)
     if not opts["enabled"]:
@@ -307,6 +307,9 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None):
                 raise
             raws = _fetch_dropping_rejected_types(
                 cfg, ws, scope, types, since, opts["max_pages"])
+        # Filtering, exclusions and deduplication can hide a full source batch.
+        if limited is not None and len(raws) >= opts["max_pages"]:
+            limited.add(ws["abbrev"])
         for raw in raws:
             page = normalise(raw, base, ws, product, projects, since, opts)
             if not _within(page, since) or excluded(page, cfg, skip_ids):

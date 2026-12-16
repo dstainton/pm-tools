@@ -22,7 +22,9 @@ Only organizational records enter this store or pass the retrieval visibility fi
 
 ## Personal workflows
 
-`commands.awareness` connects current register catalogues, scoped inbox reads, Jira due dates and explicit issue links to the personal commands. Today reads knowledge coverage only. Brief passes an optional topic and scope to `core.answers.ask` with the original workstream settings. It renders private evidence, selected notes and personal delivery context separately from the audience file. No private preparation enters shared reporting, debrief prompts or publishing. The optional inbox `follow_up` boolean defaults to false. Existing storage, permissions and filing recovery apply.
+`commands.awareness` connects current register catalogues, scoped inbox reads, Jira due dates and explicit issue links to the personal commands. Today reads knowledge coverage only. Brief passes an optional topic and scope to `core.answers.ask` with the original workstream settings. It renders private evidence, selected notes and personal delivery context separately from the audience file. No private preparation enters shared reporting, debrief prompts or publishing. Daily screen and JSON output flush before atomic replacement of the numbered action file. Dependency checks use both Jira status categories, including available linked issue fields.
+
+Each meeting checkpoint includes its effective product and workstream selection. Changed selections and explicit windows leave it untouched. Confluence collection limits are detected before filtering and prevent advancement. Bounded document presentation discloses omissions separately. The optional inbox `follow_up` boolean defaults to false. Existing storage, permissions and filing recovery apply.
 
 ## Approved direction
 
