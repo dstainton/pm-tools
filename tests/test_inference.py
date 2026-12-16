@@ -216,7 +216,7 @@ class ModelCacheTests(unittest.TestCase):
             def json(self):
                 return reply
 
-        with patch("core.model.requests.post", return_value=Resp()) as post:
+        with patch("core.model.requests.Session.post", return_value=Resp()) as post:
             first = model.call_model(cfg, "sys", "user")
             second = model.call_model(cfg, "sys", "user")
         self.assertEqual(first, "hello")
@@ -240,7 +240,7 @@ class ModelCacheTests(unittest.TestCase):
             def json(self):
                 return reply
 
-        with patch("core.model.requests.post", return_value=Resp()) as post:
+        with patch("core.model.requests.Session.post", return_value=Resp()) as post:
             model.call_model(cfg, "sys", "user")
             cfg["_cache_mode"] = "refresh"
             model.call_model(cfg, "sys", "user")
@@ -249,7 +249,7 @@ class ModelCacheTests(unittest.TestCase):
     def test_a_spent_budget_does_not_call(self):
         cfg = self._cfg(tempfile.mkdtemp(prefix="pm-budget-"))
         cfg["_deadline"] = time.monotonic() - 1
-        with patch("core.model.requests.post") as post:
+        with patch("core.model.requests.Session.post") as post:
             text = model.call_model(cfg, "sys", "user")
         self.assertTrue(text.startswith("_The model budget"))
         self.assertEqual(post.call_count, 0)

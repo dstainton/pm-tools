@@ -30,8 +30,10 @@ def _file(model_cfg, key):
 
 
 def make_key(model_cfg, system_prompt, user_content, temperature):
+    # A cached Qwen4 answer may predate named thinking controls.
+    version = "model-v3" if "qwen4" in str(model_cfg.get("name")).lower() else "model-v2"
     return cache_key(
-        "model-v2",
+        version,
         model_cfg.get("endpoint"),
         model_cfg.get("api_key"),
         model_cfg.get("server_sampling", False),

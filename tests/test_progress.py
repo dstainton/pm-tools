@@ -84,7 +84,7 @@ class ProgressTests(unittest.TestCase):
 
     def test_a_fast_model_call_stays_quiet_until_it_takes_a_second(self):
         buf = io.StringIO()
-        with redirect_stdout(buf), patch("core.model.requests.post",
+        with redirect_stdout(buf), patch("core.model.requests.Session.post",
                                          return_value=_reply()) as post:
             model.call_model(_model(), "sys", "pong", use_cache=False)
             self.assertEqual(post.call_count, 1)

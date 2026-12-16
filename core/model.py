@@ -1,9 +1,11 @@
 """Chat requests and visible replies for the selected OpenAI-compatible server."""
 
+import ipaddress
 import json
 import os
 import re
 import time
+from urllib.parse import urlsplit
 
 import requests
 
@@ -107,16 +109,20 @@ def build_payload(model_cfg, system_prompt, user_content, temperature=None):
     if "qwen4" in name or "qwen3.5" in name:
         payload["messages"][1]["content"] = user_content
         payload.pop("chat_template_kwargs")
-        from urllib.parse import urlsplit
         try:
             port = urlsplit(model_cfg.get("endpoint", "")).port
         except ValueError:
             port = None
         if port == 13305:
             payload["enable_thinking"] = thinking
-        elif port in (11434, 52625):
-            if not thinking:
-                payload["reasoning_effort"] = "none"
+        elif port == 11434:
+            # Ollama resolves Qwen4's named levels literally. "none" only
+            # disables thinking for Boolean models such as Qwen3.5.
+            off = "off" if "qwen4" in name else "none"
+            payload["reasoning_effort"] = "high" if thinking else off
+        elif port == 52625:
+            if "qwen4" in name or not thinking:
+                payload["reasoning_effort"] = "high" if thinking else "none"
         else:
             payload["chat_template_kwargs"] = {"enable_thinking": thinking}
     return payload
@@ -267,6 +273,19 @@ def drafting_notice(cfg):
     return ""
 
 
+def _loopback(endpoint):
+    """Recognize local destinations without resolving configured server names."""
+    host = urlsplit(endpoint).hostname or ""
+    if host.rstrip(".") == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    return (mapped or address).is_loopback
+
+
 def call_model(model_cfg, system_prompt, user_content, temperature=None,
                use_cache=True):
     """Send one system+user turn and return the visible assistant text.
@@ -309,10 +328,14 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
             timeout = min(float(timeout), 30)
             if model_cfg.get("_deadline"):
                 timeout = min(timeout, max(0.1, model_cfg["_deadline"] - time.monotonic()))
-        resp = requests.post(model_cfg["endpoint"], json=payload,
-                             headers=headers, timeout=timeout, allow_redirects=False)
-        resp.raise_for_status()
-        text = message_text(resp.json())
+        endpoint = model_cfg["endpoint"]
+        with requests.Session() as client:
+            if _loopback(endpoint):
+                client.trust_env = False
+            resp = client.post(endpoint, json=payload, headers=headers,
+                               timeout=timeout, allow_redirects=False)
+            resp.raise_for_status()
+            text = message_text(resp.json())
         if optional and not text:
             model_cfg["_unavailable"] = True
             return ""
@@ -466,13 +489,13 @@ def ping(model_cfg):
     finally:
         progress.finish()
     elapsed = time.monotonic() - start
-    thinking = "thinking on" if model_cfg.get("enable_thinking") else "thinking off"
+    thinking = "on" if model_cfg.get("enable_thinking") else "off"
     if text.startswith("_Could not reach"):
         return False, f"{text} ({elapsed:.1f}s)"
     if text.startswith("_The model"):
         return False, f"{text} ({elapsed:.1f}s)"
     _remember_rate(model_cfg, elapsed)
-    return True, f"answered in {elapsed:.1f}s, {thinking}"
+    return True, f"answered in {elapsed:.1f}s, thinking requested {thinking} (unverified)"
 
 
 def infer_leadership(model_cfg, product, facts, cfg=None):
