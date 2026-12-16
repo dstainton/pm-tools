@@ -1,0 +1,188 @@
+"""Read-only context for the daily screen and private meeting preparation."""
+
+import sqlite3
+import sys
+from pathlib import Path
+
+from commands import inbox, knowledge as knowledge_cli
+from core import answers, dependencies, knowledge, knowledge_sources, paths, products, progress, registers
+
+
+def scoped_registers(cfg, window, previous, *, current_only=False):
+    streams = cfg.get("_workstreams", cfg.get("workstreams", []))
+    cfg["_products"] = [p for p, group in products.group_workstreams(cfg, streams)]
+    progress.start("Checking current register status", hold=not cfg.get("registers"))
+    try:
+        found, _ = registers.gather(cfg, window, previous, current_only=current_only,
+                                    tolerate_errors=True)
+        return found
+    finally:
+        progress.finish()
+
+
+def notes(cfg, args):
+    """An untagged note belongs to the whole inbox, never to an inferred product."""
+    active = [n for n in inbox._load(cfg)["notes"] if not n.get("dropped")]
+    if not (getattr(args, "product", None) or getattr(args, "workstream", None)):
+        return active
+    groups = products.group_workstreams(cfg, cfg["_workstreams"])
+
+    def matches(value, item):
+        names = {item["abbrev"].casefold(), (item.get("name") or "").casefold()}
+        return any(part.strip().casefold() in names for part in value.split(",") if part.strip())
+
+    def visible(note):
+        product, stream = note.get("product"), note.get("workstream")
+        for p, group in groups:
+            if product and not matches(product, p):
+                continue
+            if stream and any(matches(stream, w) for w in group):
+                return True
+            if not stream and product and not getattr(args, "workstream", None):
+                return True
+        return False
+
+    return [n for n in active if visible(n)]
+
+
+def snapshot(cfg, args):
+    """Use the original authorized settings, without operational membership caches."""
+    topic = getattr(args, "topic", None)
+    progress.start("Checking local topic evidence" if topic else "Checking knowledge freshness")
+    try:
+        if not (Path(paths.local_dir(cfg)) / "knowledge.sqlite").is_file():
+            return "Knowledge unavailable. No snapshot found. See pm knowledge status."
+        with knowledge.connect(cfg) as db:
+            if not topic:
+                coverage = knowledge.status(db, cfg, knowledge_sources.configured(cfg))
+                labels = [f"{s} {v['status']} {v.get('started', '')}".strip()
+                          + (" (limits)" if v.get("limitations") else "")
+                          for s, v in coverage.items()]
+                return "Knowledge " + (", ".join(labels) or "unconfigured") + ". See pm knowledge status."
+            scope = {}
+            if getattr(args, "workstream", None):
+                scope["workstream"] = knowledge_cli._scope(cfg["workstreams"], args.workstream)
+            if getattr(args, "product", None):
+                scope["product"] = knowledge_cli._scope(cfg["products"], args.product)
+            return answers.ask(db, cfg, topic, retrieval=getattr(args, "retrieval", None) or "auto",
+                               note=progress.note, **scope)
+    except ValueError:
+        return "Knowledge unavailable. Check the topic, choose a single scope and run pm knowledge status."
+    except (sqlite3.Error, OSError, KeyError, TypeError):
+        return "Knowledge unavailable. Check local access and run pm knowledge status."
+    finally:
+        progress.finish()
+
+
+def freshness(cfg):
+    cache = cfg.get("_fetch_cache")
+    if cache and cache.mode == "cached":
+        return "Cached results may be stale. Use --refresh to check again."
+    if cache and cache.mode == "default":
+        return f"Operational cache up to {cache.ttl_seconds} seconds old. Use --refresh to check again."
+    return "Operational reads this run without cached results."
+
+
+def delivery(cfg, issues, already_shown=(), *, detail=False):
+    """Keep dated work and directed links distinct. Never infer a link from a label."""
+    by_key = {i["key"]: i for i in issues}
+    dates, links, gaps = [], [], []
+    pairs = set()
+    for key, issue in by_key.items():
+        if issue.get("status_category") == "done":
+            continue
+        due = issue.get("due_date")
+        if due and key not in already_shown:
+            status = issue.get("status") or "status unknown"
+            summary = issue.get("summary") or ""
+            dates.append(f"Due {due} | {key} ({status}) {summary[:70]}")
+        if "links" not in issue:
+            gaps.append(key)
+        for link in issue.get("links", []):
+            other = link.get("key")
+            if dependencies._blocked_by(link, cfg):
+                pair = other, key
+            elif dependencies._blocks(link, cfg):
+                pair = key, other
+            else:
+                continue
+            if not other:
+                gaps.append(key)
+                continue
+            category = by_key.get(other, {}).get("status_category") or link.get("status_category")
+            if category == "done" or pair in pairs:
+                continue
+            pairs.add(pair)
+            suffix = "" if other in by_key else f" ({other} outside this list)"
+            if not category:
+                suffix += f" (verify {other} status)"
+            if detail:
+                summary = by_key.get(other, {}).get("summary") or link.get("summary")
+                if summary:
+                    suffix += f" | {other} {summary}"
+            links.append(f"Jira link | {pair[0]} blocks {pair[1]}{suffix}")
+    warnings = []
+    if gaps:
+        warnings.append(f"Blocker links incomplete for {len(set(gaps))} issues. Check Jira.")
+    return sorted(dates), links, warnings
+
+
+def daily(cfg, args, bundle, actions, knowledge_status):
+    full = getattr(args, "all", False)
+    lines = ["CURRENT MATTERS (read only)"]
+
+    def show(rows, count=2):
+        for row in rows if full else rows[:count]:
+            lines.append("  " + knowledge_cli._safe(row))
+        if not full and len(rows) > count:
+            lines.append(f"  {len(rows) - count} more. Use pm today --all.")
+
+    records = scoped_registers(cfg, {}, {}, current_only=True)
+    if not cfg.get("registers"):
+        lines.append("  No registers configured.")
+    elif cfg.get("_register_incomplete"):
+        lines.append("  Register coverage incomplete. Check missing or capped registers in Confluence.")
+    elif records:
+        lines.append(f"  Checked {len(records)} register sections across all dates.")
+    else:
+        lines.append("  No registers in this scope.")
+    for kind in ("risk", "decision"):
+        current = []
+        for record in records:
+            if record["type"] != kind:
+                continue
+            scope = record["scope"]
+            where = scope.get("workstream") or scope.get("product") or "Team"
+            for row in record["catalog"]:
+                status = row.get("status") or ""
+                state = registers.disposition(kind, status)
+                if state == "closed":
+                    continue
+                label = "Outstanding" if state == "outstanding" else "Verify"
+                title = row.get("title") or "Untitled"
+                ref = f"page {row['page_id']}"
+                if full:
+                    ref += f" v{row.get('version') or '?'} {row.get('url') or ''}"
+                current.append((state == "unknown", not row.get("high"),
+                                f"{label} {kind} ({status or 'status missing'}) | {where} | "
+                                f"{title if full else title[:65]} | {ref}"))
+        show([line for _, _, line in sorted(current)])
+    dates, links, warnings = delivery(cfg, bundle["open_items"], {a["key"] for a in actions},
+                                      detail=full)
+    show(dates)
+    show(links)
+    show(warnings)
+    if bundle.get("jira_limited"):
+        lines.append("  Jira result limit reached. Check the full workstream in Jira.")
+    try:
+        active = notes(cfg, args)
+        follow = [n for n in active if n.get("follow_up")]
+        lines.append(f"  Private inbox | {len(active)} active, {len(follow)} follow-ups. See pm inbox.")
+        if full or sys.stdout.isatty():
+            show([f"Follow-up #{n['n']} | {n['text'] if full else n['text'][:70]}" for n in follow])
+        elif follow:
+            show([f"Follow-up #{n['n']} (text hidden in redirected output)" for n in follow])
+    except SystemExit:
+        lines.append("  Inbox unavailable. Run pm inbox for recovery instructions.")
+    lines.extend(["  " + freshness(cfg), "  " + knowledge_status])
+    return lines

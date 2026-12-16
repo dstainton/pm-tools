@@ -41,6 +41,8 @@ def _validate(store):
         seen.add(n)
         if not isinstance(note.get("at", ""), str):
             raise ValueError
+        if not isinstance(note.get("follow_up", False), bool):
+            raise ValueError
         if not isinstance(note.get("dropped", False), bool):
             raise ValueError
         for field in ("title", "criteria", "product", "workstream", "created"):
@@ -118,6 +120,8 @@ def _note(cfg, args):
         "workstream": getattr(args, "workstream", None),
         "product": getattr(args, "product", None),
     })
+    if getattr(args, "follow_up", False):
+        store["notes"][-1]["follow_up"] = True
     _save(cfg, store)
     print(f"Captured #{n}. Nothing else needed now.")
 
@@ -163,6 +167,8 @@ def _list(cfg, args):
     for note in notes:
         if suggest:
             model.tick(cfg["model"], f"note {note['n']}")
+        if note.get("follow_up"):
+            print("Private follow-up")
         print(f"#{note['n']}  {note['text']}")
         print(f"    {note.get('at', '')[:16].replace('T', ' ')}")
         suggestion = _suggest(cfg, note) if suggest else {}
@@ -310,13 +316,16 @@ def _edit(cfg, args):
     title = getattr(args, "title", None)
     stream = getattr(args, "workstream", None)
     criteria = getattr(args, "criteria", None)
-    if title is None and stream is None and criteria is None:
+    follow = getattr(args, "follow_up", None)
+    if title is None and stream is None and criteria is None and follow is None:
         sys.exit("What should change? Pass --title, --workstream, or --criteria.")
     store = _load(cfg)
     note = next((x for x in store.get("notes") or [] if x.get("n") == n
                  and not x.get("dropped")), None)
     if note is None:
         sys.exit(f"No inbox note #{n}.")
+    if follow is not None:
+        note["follow_up"] = follow
     if title is not None:
         note["title"] = title
     if stream is not None:
@@ -328,6 +337,8 @@ def _edit(cfg, args):
 
 
 def run_inbox(cfg, args):
+    if getattr(args, "follow_up", None) is not None and args.action != "edit":
+        sys.exit("Use pm inbox edit N to change a follow-up.")
     action = getattr(args, "action", "list") or "list"
     if action == "list":
         _list(cfg, args)

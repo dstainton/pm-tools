@@ -245,6 +245,8 @@ def need_tags(issue, kind, cfg=None):
             bits.append(f"due {days} day{'s' if days != 1 else ''} ago")
         else:
             bits.append("overdue")
+    if issue.get("due_date"):
+        bits.append(f"target {issue['due_date']}")
     if kind == "blocked" or _is_blocked(issue, cfg):
         bits.append("blocked")
     if kind == "untouched":
@@ -283,6 +285,7 @@ def gather(cfg):
     streams = cfg.get("_workstreams") or cfg.get("workstreams") or []
     groups = product_core.group_workstreams(cfg, streams)
 
+    jira_limited = False
     open_items = []
     moved = []
     ready_gaps = []
@@ -304,8 +307,10 @@ def gather(cfg):
                 projects.append(project)
 
             lint_jql = workstreams.scope_jql(cfg, ws, "lint")
-            issues = (sources.fetch_jira_detailed(cfg["jira"], lint_jql)
+            issues = (sources.fetch_jira_detailed(cfg["jira"], lint_jql, include_links=True)
                       if lint_jql else [])
+            if len(issues) >= int(cfg["jira"].get("max_results") or 100):
+                jira_limited = True
             inherited = workstreams.uses_component_scope(cfg, ws)
             not_ready = 0
             for issue in issues:
@@ -341,6 +346,7 @@ def gather(cfg):
         sprint_items[project] = sources.fetch_jira_detailed(cfg["jira"], jql)
 
     gathered = {
+        "jira_limited": jira_limited,
         "open_items": open_items,
         "moved": moved,
         "ready_gaps": ready_gaps,
@@ -576,7 +582,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     extra = f" of {total}" if total > shown else ""
     lines.append(f"NEEDS YOU ({shown}{extra})")
     if not actions:
-        lines.append("  Nothing waiting on you. Clear the refinement gaps or take a walk.")
+        lines.append("  No numbered actions.")
     for action in actions:
         loc = ""
         if action.get("product") or action.get("workstream"):
@@ -588,6 +594,10 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         lines.append(
             f"     Run: pm do {action['n']}     {action['description']}")
     lines.append("")
+
+    if bundle.get("current"):
+        lines.extend(bundle["current"])
+        lines.append("")
 
     moved = bundle["moved"][: bundle["opts"]["max_moved"]]
     lines.append(f"MOVED SINCE YESTERDAY ({len(moved)}"
@@ -663,20 +673,13 @@ def run_today(cfg, args):
             actions = _gather_and_save(cfg, args)[1]
         print(json.dumps({"actions": actions}, indent=2, default=str))
         return
+    from commands import awareness
+    status = awareness.snapshot(cfg, args)
     bundle, actions, aging = _gather_and_save(cfg, args)
-    dependencies = None
-    if getattr(args, "all", False):
-        from core import dependencies as dependency_core
-        try:
-            rows = dependency_core.collect(cfg, bundle.get("open_items") or [], limit=15)
-            known = {item.get("key") for item in bundle.get("open_items") or [] if item.get("key")}
-            dependencies = dependency_core.lines_for(rows, known)
-        except Exception:                              # noqa: BLE001
-            dependencies = []
+    bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
     print(render_screen(bundle, actions, aging, cfg=cfg,
                         links=terminal_links() and not getattr(args, "plain", False),
-                        width=terminal_width(),
-                        dependencies=dependencies))
+                        width=terminal_width()))
     print(f"\nActions saved to {bundle['opts']['state_file']}.")
 
 

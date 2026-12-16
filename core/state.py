@@ -95,25 +95,30 @@ def compute_changes(prev_snapshot, items):
     return new, changed, dropped
 
 
-def build_change_block(new, changed, dropped, first_run):
+def build_change_block(new, changed, dropped, first_run, *, meeting=False):
     """Turn the diff into a short, taggable block for the model to summarise."""
     if first_run:
+        if meeting:
+            return "First meeting. No previous comparison."
         return "(First run for this workstream — no previous week to compare.)"
 
     lines = []
     if new:
-        lines.append("New this week:")
+        lines.append("New since last meeting" if meeting else "New this week:")
         for it in new:
             lines.append(f"  - [{it['ref']}] {it['title']}")
     if changed:
-        lines.append("Status changed this week:")
+        lines.append("Status changed since last meeting" if meeting else "Status changed this week:")
         for it, old in changed:
             lines.append(f"  - [{it['ref']}] {it['title']} "
                          f"(was: {old or 'n/a'}; now: {it['watch'] or 'n/a'})")
     if dropped:
-        lines.append("Dropped out of scope this week (likely done or moved on):")
+        lines.append("Previously listed work absent from this view. Verify status in Jira."
+                     if meeting else "Dropped out of scope this week (likely done or moved on):")
         for uid, snap in dropped:
             tag = f"[{uid}] " if _KEY.match(str(uid)) else ""
             lines.append(f"  - {tag}{snap.get('title', '(unknown item)')}")
 
-    return "\n".join(lines) if lines else "No changes detected since last week."
+    if lines:
+        return "\n".join(lines)
+    return "No changes detected since last meeting." if meeting else "No changes detected since last week."

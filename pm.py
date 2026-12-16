@@ -347,8 +347,8 @@ def build_parser():
     p_today = sub.add_parser("today", parents=[help_opts, common],
                              help="Bounded daily screen across the portfolio")
     p_today.add_argument("--all", action="store_true",
-                         help="Include triage kinds (mentions, new bugs) "
-                              "in this same numbered list")
+                         help="Show all current findings, private follow-up text, "
+                              "mentions and new bugs")
     p_today.add_argument("--json", action="store_true",
                          help="Print the numbered actions as JSON")
     p_today.set_defaults(func=today.run_today, needs_config=True)
@@ -536,6 +536,8 @@ def build_parser():
                             help="Capture a thought offline")
     p_note.add_argument("text", nargs="*",
                         help="The note (quote it if it has spaces)")
+    p_note.add_argument("--follow-up", action="store_true",
+                        help="Keep this note visible as a private follow-up")
     p_note.set_defaults(func=inbox.run_note, needs_config=True)
 
     p_inbox = sub.add_parser(
@@ -554,6 +556,11 @@ def build_parser():
     p_inbox.add_argument("--criteria",
                          help="Acceptance criteria to store or to file")
     p_inbox.add_argument("--issuetype", help="Override the suggested type")
+    follow = p_inbox.add_mutually_exclusive_group()
+    follow.add_argument("--follow-up", action="store_true", default=None,
+                        help="With edit, mark a private follow-up")
+    follow.add_argument("--clear-follow-up", dest="follow_up", action="store_false",
+                        default=None, help="With edit, clear the flag and keep the note")
     p_inbox.set_defaults(func=inbox.run_inbox, needs_config=True)
 
     p_metrics = sub.add_parser(
@@ -581,6 +588,14 @@ def build_parser():
                                   "Prep includes comments since you last met them")
     p_brief.add_argument("--for", dest="for_audience", metavar="AUDIENCE",
                          help="Who the page is for (memory is per audience)")
+    p_brief.add_argument("--topic", help="Look up evidence for private preparation only")
+    p_brief.add_argument("--note", type=int, action="append", metavar="N",
+                         help="Show private inbox note N during prep only. Repeat to select more.")
+    ranking = p_brief.add_mutually_exclusive_group()
+    ranking.add_argument("--lexical", dest="retrieval", action="store_const", const="lexical",
+                         help="Use only literal knowledge retrieval for the topic")
+    ranking.add_argument("--hybrid", dest="retrieval", action="store_const", const="hybrid",
+                         help="Authorize local embeddings for this topic and scoped evidence")
     p_brief.add_argument("--debrief", metavar="FILE",
                          help="Turn meeting notes into decisions and actions")
     p_brief.add_argument("--apply", action="store_true",
