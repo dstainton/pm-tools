@@ -6,7 +6,7 @@
 
 ## Context
 
-In the [M4 evaluation](https://github.com/dstainton/pm-tools/pull/123), hybrid retrieval found 92 of 94 required records across 63 varied synthetic questions. Lexical retrieval found 76. Both produced 39 correct outcomes. Finding a relevant record does not establish that it answers the question. The tested small model made unsupported claims. Larger-model synthesis remains unqualified.
+In the [M4 evaluation](https://github.com/dstainton/pm-tools/pull/123), hybrid retrieval found 92 of 94 required records across 63 varied synthetic questions. Lexical retrieval found 76. Both produced 39 correct outcomes. Finding a relevant record does not establish that it answers the question. In the desktop qualification, all 306 replies met the structural contract, yet both retrieval paths produced unsupported decisions in eight of nine archive conflicts. A follow-up pilot still chose between authorities without evidence of precedence. These configurations failed grounding. The results do not establish a general limit on local models.
 
 ## Decision
 
