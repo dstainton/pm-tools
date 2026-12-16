@@ -16,12 +16,13 @@ Both runs used two commands. The lookup comparison describes what was missing fr
 
 ## Independent review corrections
 
-All four findings at `896bc42` were confirmed. The corrections await independent verification.
+Independent re-review at `7b9a376` accepted F01, F03 and F04. The remaining F02.1 correction awaits verification.
 
 | Finding | Correction and remaining review |
 |---|---|
 | F01 | Check Confluence read restrictions separately for each page and ancestor. Withhold the whole comparison on any restriction or missing information. Resolve Jira project inheritance through the existing workstream helper. The approved label and human authorization remain necessary. |
 | F02 | Apply audience exclusions to Jira issues and links, supporting Epic and delivery reads, SharePoint titles and alternate document paths before summaries. Keep register entries out of general page results. With configured leadership exclusions, unlabelled SharePoint responses and links outside the visible results may reduce coverage. |
+| F02.1 | Preserve explicit source restrictions as a boolean through operational normalization, register catalogues and supporting Epic reads. Report cache writes omit restriction principal lists. Ordinary reporting uses supplied indicators without additional permission queries. Reviewed knowledge still requires separate affirmative checks. |
 | F03 | Use Jira continuation and completeness checks before filtering. Reject missing final confirmation, repeated tokens and premature termination. Cache complete report searches separately so an older partial result cannot advance a checkpoint. The first run can need fresh reads. |
 | F04 | Keep older outstanding risks with explicit leadership requests even below the highlight threshold. Ordinary risks keep the priority and period rules. |
 

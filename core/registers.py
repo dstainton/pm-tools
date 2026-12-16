@@ -4,7 +4,7 @@ import re
 
 import requests
 
-from core import pages, queries, sources
+from core import audience, pages, queries, sources
 
 
 CATALOG_LIMIT = 200
@@ -196,7 +196,7 @@ def list_entries(cfg, reg, root_id):
         page = pages.normalise(raw, base)
         page["fields"] = properties(page.get("storage"), wanted)
         row = {key: page[key] for key in ("page_id", "title", "version", "updated", "labels", "url")}
-        row.update(status=status_of(page, reg), high=_high(page, reg),
+        row.update(audience.restriction_flag(page), status=status_of(page, reg), high=_high(page, reg),
                    fields=page["fields"])
         rows.append(row)
     return rows
@@ -311,6 +311,7 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
                     "page_id": page_id,
                     "title": stored.get("title") or page_id,
                     "labels": list(stored.get("labels") or []),
+                    **audience.restriction_flag(stored),
                 })
     changed.sort(key=lambda page: (not page.get("high"), page.get("change") != "new", page.get("updated") or ""))
     catalog = []
@@ -318,7 +319,8 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
     for row in listed:
         live = changed_by_id.get(row["page_id"])
         # A missing live status is unknown. Never substitute a previous status.
-        catalog.append({**row, "status": (live or row).get("status") or ""})
+        catalog.append({**row, **audience.restriction_flag(live),
+                        "status": (live or row).get("status") or ""})
     root["edited_in_window"] = bool(since and root.get("updated") and root["updated"] >= since)
     scope = {}
     if reg.get("product"):
@@ -544,6 +546,7 @@ def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
 
 def _snap_row(row):
     return {
+        **audience.restriction_flag(row),
         "title": row.get("title") or "",
         "version": row.get("version") or 1,
         "status": row.get("status") or "",

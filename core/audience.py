@@ -155,8 +155,31 @@ def leadership_visible(page, opts):
     return not labels.intersection(LEADERSHIP_EXCLUSIONS) and not excluded(page, opts)
 
 
+def restriction_flag(*records):
+    """Carry only explicit restrictions. Missing information makes no access claim."""
+    if any(row and (row.get("restricted") or row.get("restrictions")) for row in records):
+        return {"restricted": True}
+    return {}
+
+
+def report_cache_record(value):
+    """Minimize restriction data in operational responses before caching."""
+    if isinstance(value, list):
+        return [report_cache_record(row) for row in value]
+    if not isinstance(value, dict):
+        return value
+    result = dict(value)
+    for key in ("restricted", "restrictions"):
+        result.pop(key, None)
+    result.update(restriction_flag(value))
+    for key in ("fields", "parent", "issuelinks", "inwardIssue", "outwardIssue", "metadata", "ancestors"):
+        if key in result:
+            result[key] = report_cache_record(result[key])
+    return result
+
+
 def excluded(item, opts):
-    if item.get("restricted") or item.get("restrictions"):
+    if restriction_flag(item):
         return True
     labels = {str(label).casefold() for label in item.get("labels") or []}
     return bool(labels.intersection(str(label).casefold() for label in opts.get("exclude_labels") or []))

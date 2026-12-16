@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from commands import report
-from core import audience, knowledge, report_evidence, report_render
+from core import audience, epics, knowledge, pages, registers, report_evidence, report_render, sources
 from core.cache import FetchCache
 from tests.test_sources import CFG, FakeResponse
 from tests.knowledge_cases import corpus
@@ -292,6 +292,28 @@ class CorrectionTests(unittest.TestCase):
             self.assertEqual(read.call_count, 1)
             self.assertNotEqual(checkpoint.read_bytes(), original)
 
+    def test_restricted_raw_records_stay_out_of_report_material_and_cache(self):
+        restrictions = {"read": {"user": ["private-principal"]}}
+        hidden = dict(summary="Hidden milestone", issuetype={"name": "Milestone"},
+                      restrictions=restrictions, duedate="2042-01-01")
+        public = dict(summary="Visible commitment", issuetype={"name": "Commitment"}, labels=[],
+                      issuelinks=[dict(type={"outward": "blocks"}, outwardIssue={
+                          "key": "APP-2", "fields": hidden})])
+        issues = [dict(key="APP-1", fields=public), dict(key="APP-2", fields=hidden)]
+        raw = dict(id="42", title="Hidden page", restrictions=restrictions)
+        self.gather.side_effect = lambda cfg, *a, **kw: [
+            pages.normalise(item, "") for item in pages.cache_fetch(cfg, "confluence", ("test",), lambda: [raw])]
+        with patch.object(sources, "send", return_value=FakeResponse(dict(issues=issues, isLast=True))) as read:
+            report.run(self.cfg, self.args)
+            self.assertEqual(read.call_count, 1)
+        self.assertEqual(self.fill.call_args.args[1], [])
+        for value in [str(self.infer_report_section.call_args), str(self.infer_leadership.call_args),
+                      *(p.read_text(encoding="utf8") for p in self.path.glob("weekly_report*"))]:
+            for denied in ("Hidden", "APP-2", "2042-01-01", "blocking link", "private-principal"):
+                self.assertNotIn(denied, value)
+        for path in self.path.glob("*.json"):
+            self.assertNotIn("private-principal", path.read_text(encoding="utf8"))
+
     def test_exclusions_before_material_and_shared_outputs(self):
         hidden = dict(labels=["EmBargo"], summary="Hidden milestone", issuetype={"name": "Milestone"},
                       duedate="2042-01-01", issuelinks=[])
@@ -314,3 +336,56 @@ class CorrectionTests(unittest.TestCase):
             for denied in ("Hidden", "APP-2", "2042-01-01", "blocking link"):
                 self.assertNotIn(denied, value)
         self.assertIn("Visible commitment", next(self.path.glob("*.md")).read_text(encoding="utf8"))
+
+
+class OperationalRestrictionTests(unittest.TestCase):
+    restrictions = {"read": {"user": ["private-principal"]}}
+
+    def test_confluence_pages_and_register_catalogue(self):
+        raw = dict(id="42", title="Restricted decision", labels=["partner-visible"],
+                   restrictions=self.restrictions, version={"number": 1, "when": "2020-01-01"})
+        page = pages.normalise(raw, "")
+        reg = dict(type="decision", name="Choices", page_id="40", partner_visible=True)
+        root = dict(id="40", title="Choices")
+        with patch.object(sources, "fetch_confluence_page", return_value=root), \
+                patch.object(sources, "fetch_confluence_results", side_effect=[[raw], []]):
+            record = registers.gather_one({}, reg, {"start": dt.date(2025, 1, 1)}, {})
+        for item in (page, record["catalog"][0]):
+            self.assertIs(item.get("restricted"), True)
+            self.assertNotIn("private-principal", str(item))
+        for privacy in ("partner", "leadership"):
+            cfg = {"_report_privacy": privacy}
+            self.assertFalse(report._report_pages(cfg, [page]))
+            self.assertFalse(report._report_registers(cfg, [record])[0]["catalog"])
+            restricted_root = pages.normalise(dict(root, restricted=True), "")
+            self.assertFalse(report._report_registers(cfg, [dict(record, root=restricted_root)]))
+
+    def test_jira_restrictions_survive_report_normalization(self):
+        fields = dict(labels=["partner-visible"], issuetype={"name": "Epic"}, summary="Hidden Epic")
+        linked = dict(key="APP-9", fields=dict(restrictions=self.restrictions))
+        public = dict(key="APP-3", fields=dict(summary="Public", issuelinks=[
+            dict(type={"outward": "blocks"}, outwardIssue=linked)]))
+        raw = [dict(key="APP-1", fields=fields, restricted=True),
+               dict(key="APP-2", fields=dict(fields, restrictions=self.restrictions)), public]
+        with patch.object(sources, "search_issues", return_value=raw):
+            items, _ = sources.fetch_jira(dict(CFG, _report_links=True), "project = APP", "W", 1)
+        self.assertNotIn("private-principal", str(items))
+        for item in items[:2]:
+            self.assertIs(item.get("restricted"), True)
+        self.assertIs(items[2]["links"][0].get("restricted"), True)
+        for privacy in ("partner", "leadership"):
+            visible = report._visible_issues({"_report_privacy": privacy}, items)
+            self.assertEqual([item["key"] for item in visible], ["APP-3"])
+            self.assertFalse(visible[0]["links"])
+
+    def test_supporting_epic_reads_honour_top_level_and_field_restrictions(self):
+        parent = dict(key="APP-1", restrictions=self.restrictions,
+                      fields=dict(issuetype={"name": "Epic"}, summary="Hidden parent"))
+        child = dict(key="APP-2", fields=dict(parent={"key": "APP-1"}, restricted=True))
+        cfg = report._report_config({"jira": dict(CFG)}, "leadership")
+        with patch.object(sources, "fetch_issues_by_key", return_value=[parent]):
+            _, facts = epics.parent_map(cfg, [{"key": "APP-2", "parent": "APP-1"}], ["Epic"])
+        self.assertNotIn("APP-1", facts)
+        with patch.object(sources, "search_issues", return_value=[child]):
+            counts = epics.child_counts(cfg, ["APP-1"], cfg)
+        self.assertEqual(counts["APP-1"]["total"], 0)

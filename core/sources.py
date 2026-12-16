@@ -230,7 +230,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
     if report_limits is not None and not complete:
         report_limits.add("Jira")
     elif cache is not None and key is not None:
-        cache.put(key, result)
+        cache.put(key, audience.report_cache_record(result) if report_limits is not None else result)
     return result
 
 
@@ -411,6 +411,7 @@ def issue_links(raw):
         links.append({
             "type": rel.get("name") or "",
             "relation": (name or "").lower(),
+            **audience.restriction_flag(link, other, other.get("fields")),
             "direction": direction,
             "key": other.get("key"),
             "status_category": (status.get("statusCategory") or {}).get("key"),
@@ -817,6 +818,7 @@ def fetch_jira(cfg, jql, tag_prefix, start_index):
         item["story_points"] = f.get(sp_field) if sp_field else None
         item["assignee"] = assignee
         item["issuetype"] = (f.get("issuetype") or {}).get("name") or ""
+        item.update(audience.restriction_flag(iss, f))
         item["labels"] = list(f.get("labels") or [])
         item["due"] = f.get("duedate") or ""
         if cfg.get("_report_links") and isinstance(f.get("issuelinks"), list):
@@ -830,7 +832,8 @@ def fetch_jira(cfg, jql, tag_prefix, start_index):
         if not parent and cfg.get("epic_link_field") and cfg.get("epic_link_field") != "parent":
             parent = f.get(cfg["epic_link_field"]) or {}
         if isinstance(parent, dict):
-            item["parent"] = parent.get("key")
+            item["parent"] = (None if audience.restriction_flag(parent, parent.get("fields"))
+                              else parent.get("key"))
         else:
             item["parent"] = str(parent) if parent else None
         items.append(item)
@@ -917,6 +920,7 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             "components": [c.get("name") for c in (f.get("components") or [])],
             "assignee": (f.get("assignee") or {}).get("displayName",
                                                       "Unassigned"),
+            **audience.restriction_flag(iss, f),
             "labels": f.get("labels") or [],
             "epic": epic_key,
             "story_points": f.get(sp) if sp else None,
@@ -1082,7 +1086,7 @@ def fetch_jira_history(cfg, jql, max_results=None):
     out = []
     for iss in issues:
         f = iss.get("fields", {})
-        if opts and audience.excluded(f, opts):
+        if opts and (audience.restriction_flag(iss) or audience.excluded(f, opts)):
             continue
         histories = (iss.get("changelog") or {}).get("histories")
         if histories is None:
@@ -1467,6 +1471,7 @@ def fetch_confluence(cfg, cql, tag_prefix, start_index, since=None, full_cfg=Non
             uid=f"confluence:{page.get('id', link)}",  # stable page id
             watch=when,            # a new "updated" date means it changed
         ))
+        items[-1].update(audience.restriction_flag(page, page.get("metadata")))
         idx += 1
     return items, idx
 
@@ -1531,8 +1536,7 @@ def fetch_sharepoint(cfg, query, tag_prefix, start_index):
             watch=modified[:10],   # a newer modified date means it changed
         )
         item["type"] = "file"
-        if f.get("restricted") or f.get("restrictions"):
-            item["restricted"] = True
+        item.update(audience.restriction_flag(f))
         if "labels" in f:
             item["labels"] = f["labels"]
         item["title_only"] = True

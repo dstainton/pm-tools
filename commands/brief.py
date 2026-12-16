@@ -20,6 +20,7 @@ from core import (
     checklist, citations, comments, conventions, filters, model, output, paths, progress, prompts, queries, registers,
     render, sources, state, terminal, workstreams, writes,
 )
+from core import audience as audience_core
 from core import products as product_core
 
 
@@ -169,6 +170,7 @@ def gather(cfg, audience_name, window=None, author=True):
                     "status": issue.get("status") or "",
                     "status_category": issue.get("status_category") or "",
                     "parent": issue.get("epic"),
+                    **audience_core.restriction_flag(issue),
                     "labels": list(issue.get("labels") or []),
                     "due": issue.get("due_date") or "",
                     "updated": str(issue.get("updated") or "")[:10],
@@ -321,11 +323,9 @@ def _leadership_prep(section, cfg=None):
 
 def _partner_prep(cfg, section):
     """Visible Epics and the overdue or blocked items inside them."""
-    from core import audience as audience_core
     opts = audience_core.settings(cfg)["partner"]
     lines = []
     visible_keys = set()
-    excluded = {str(label).lower() for label in opts.get("exclude_labels") or []}
     for epic in section.get("epics") or []:
         if not epic.get("key"):
             continue
@@ -336,8 +336,7 @@ def _partner_prep(cfg, section):
         lines.append("")
         visible_keys.add(epic["key"])
         for item in epic.get("items") or []:
-            labels = {str(label).lower() for label in item.get("labels") or []}
-            if labels & excluded:
+            if audience_core.excluded(item, opts):
                 continue
             lines.append(f"- {render.markdown_link(item.get('summary') or item.get('key'), item.get('url'))}")
             if item.get("key"):
@@ -346,7 +345,7 @@ def _partner_prep(cfg, section):
     lines.append("### What you owe the room")
     lines.append("")
     owed = [(kind, issue) for kind, issue in section.get("needs") or []
-            if kind in ("overdue", "blocked")
+            if kind in ("overdue", "blocked") and not audience_core.excluded(issue, opts)
             and (issue.get("key") in visible_keys or issue.get("epic") in visible_keys)]
     if not owed:
         lines.append("_Nothing you owe this room._")
@@ -532,7 +531,6 @@ def run_prep(cfg, args):
     audience = getattr(args, "for_audience", None) or getattr(args, "for", None)
     if not audience:
         sys.exit("Which audience? e.g.  pm brief --for \"Monthly portfolio review\"")
-    from core import audience as audience_core
     previous = state.load_checkpoint(_state_path(cfg, audience))
     level = prep_level(cfg, args, previous)
     from core import report_profiles

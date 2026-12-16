@@ -9,7 +9,7 @@ import re
 
 from core import cache as cache_core
 from core import model as model_core
-from core import sources
+from core import audience, sources
 
 
 _KEY = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
@@ -115,7 +115,8 @@ def cache_fetch(cfg, kind, key_parts, fetch):
         return hit
     payload = fetch()
     try:
-        store.put(key, payload)
+        stored = audience.report_cache_record(payload) if cfg.get("_report_privacy") else payload
+        store.put(key, stored)
     except OSError:
         pass
     return payload
@@ -193,6 +194,7 @@ def normalise(raw, base_url, ws=None, product=None, projects=None,
     ancestors = [a for a in (raw.get("ancestors") or []) if isinstance(a, dict)]
     return {
         "source": "Confluence",
+        **audience.restriction_flag(raw, raw.get("metadata"), *ancestors),
         "uid": f"confluence:{page_id or title}",
         "page_id": page_id,
         "ref": "",

@@ -33,7 +33,8 @@ def parent_map(cfg, items, epic_types, max_depth=3):
         for raw in raws:
             key = raw.get("key")
             f = raw.get("fields") or {}
-            if audience.excluded(f, (cfg.get("jira") or {}).get("_report_opts") or {}):
+            if (audience.restriction_flag(raw)
+                    or audience.excluded(f, (cfg.get("jira") or {}).get("_report_opts") or {})):
                 continue
             parent = (f.get("parent") or {}).get("key")
             parents[key] = parent
@@ -83,6 +84,7 @@ def _child_row(raw):
         "issuetype": (f.get("issuetype") or {}).get("name") or "",
         "status": status.get("name") or "",
         "status_category": (status.get("statusCategory") or {}).get("key") or "",
+        **audience.restriction_flag(raw, f),
         "labels": list(f.get("labels") or []),
     }
 
@@ -185,7 +187,8 @@ def build(cfg, ws, items, window, prev_changes):
             if jira.get("_report_opts"):
                 fields.append("labels")
             for raw in sources.search_issues(jira, jql, fields=fields, max_items=0):
-                if audience.excluded(raw.get("fields") or {}, jira.get("_report_opts") or {}):
+                if (audience.restriction_flag(raw)
+                        or audience.excluded(raw.get("fields") or {}, jira.get("_report_opts") or {})):
                     continue
                 keys.add(raw.get("key"))
                 if raw.get("key") not in fields_by_key:
@@ -233,6 +236,7 @@ def build(cfg, ws, items, window, prev_changes):
             "children_in_progress": bucket["in_progress"],
             "blocked": bucket["blocked"],
             "in_scope": key in owned,
+            **audience.restriction_flag(own),
             "labels": list(own.get("labels") or []),
             "items": [it for it in jira_items if it.get("epic") == key],
             "moved": [it for it in jira_items if it.get("epic") == key and it.get("key") in changed_keys],
