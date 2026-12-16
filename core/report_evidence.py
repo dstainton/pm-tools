@@ -7,7 +7,7 @@ from pathlib import Path
 
 import requests
 
-from core import answers, audience, knowledge, knowledge_sources, pages, paths, progress, sources
+from core import answers, audience, knowledge, knowledge_sources, pages, paths, progress, sources, workstreams
 
 
 def _scope(cfg, row):
@@ -17,7 +17,7 @@ def _scope(cfg, row):
                 continue
             if stream and stream != ws["abbrev"]:
                 continue
-            if project and project != (ws.get("project") or cfg["jira"].get("project")):
+            if project and project != workstreams.project_of(cfg, ws):
                 continue
             if stream or (product and not cfg.get("_report_stream_filter")):
                 return stream or product
@@ -45,6 +45,13 @@ def _eligible(cfg, row):
                 or page.get("restricted") or labels.get("_links", {}).get("next")
                 or [item["name"] for item in labels["results"]] != meta["labels"]
                 or pages.excluded(pages.normalise(page, ""), cfg)):
+            return False
+    # Direct read restrictions do not establish inherited page access.
+    ancestors = live.get("ancestors")
+    if not isinstance(ancestors, list) or ancestors != raw.get("ancestors"):
+        return False
+    for page_id in [key] + [a["id"] for a in ancestors]:
+        if not sources.confluence_read_unrestricted(cfg, page_id):
             return False
     # Compare the original storage, including changes without a version bump.
     _, blocks, _ = knowledge_sources._blocks(live)

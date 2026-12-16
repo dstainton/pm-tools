@@ -531,6 +531,10 @@ def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
         cfg["_register_memory"] = snapshot(memory_rows)
     found = dedupe_entries(found)
     skip = set()
+    if cfg.get("_report_privacy") in ("leadership", "partner"):
+        for record in memory_rows:
+            skip.add(str(record["root"]["page_id"]))
+            skip.update(str(page["page_id"]) for page in record.get("snapshot_catalog", []))
     for record in found:
         skip.add(str(record["root"]["page_id"]))
         for row in record["entries"]:

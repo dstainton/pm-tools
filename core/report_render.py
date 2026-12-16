@@ -421,6 +421,12 @@ def docs_block(pages, names=True):
     return "\n".join(lines)
 
 
+def leadership_risk(entry):
+    """A current request survives ordinary priority filtering."""
+    return entry.get("high") or (registers.disposition("risk", entry.get("status")) == "outstanding"
+                                 and _marked_for(entry, "leadership"))
+
+
 def current_register_lines(record, level, period=None):
     """Fold matching leadership changes into current rows, leaving other changes for later."""
     kind = record.get("type")
@@ -428,7 +434,7 @@ def current_register_lines(record, level, period=None):
         return []
     lines = []
     for row in record.get("catalog") or []:
-        if level == "leadership" and kind == "risk" and not row.get("high"):
+        if level == "leadership" and kind == "risk" and not leadership_risk(row):
             continue
         status = (row.get("status") or "").strip()
         state = registers.disposition(kind, status)
@@ -486,7 +492,7 @@ def register_block(record, level="pm", opts=None):
     entries = record.get("entries") or []
     if level == "leadership" or opts.get("fold_current"):
         if level == "leadership" and record.get("type") == "risk":
-            entries = [e for e in entries if e.get("high") or e.get("change") == "new"]
+            entries = [e for e in entries if leadership_risk(e) or e.get("change") == "new"]
         period = {e["page_id"]: e for e in entries if e.get("page_id")}
         current = current_register_lines(record, level, period)
         entries = [e for e in entries if not e.get("page_id") or e["page_id"] in period]

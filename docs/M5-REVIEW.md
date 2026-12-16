@@ -14,6 +14,19 @@ The director needs the routing target, the pending request, the pilot milestone 
 
 Both runs used two commands. The lookup comparison describes what was missing from the output, without timing or counting human actions as executed tests. Both require checking the two decision sources, distribution authority and the other endpoint before claiming an active blocker. Neither demonstrates a product outcome. The link to work outside the view stays anonymous. No private reminder or meeting notes are needed.
 
+## Independent review corrections
+
+All four findings at `896bc42` were confirmed. The corrections await independent verification.
+
+| Finding | Correction and remaining review |
+|---|---|
+| F01 | Check Confluence read restrictions separately for each page and ancestor. Withhold the whole comparison on any restriction or missing information. Resolve Jira project inheritance through the existing workstream helper. The approved label and human authorization remain necessary. |
+| F02 | Apply audience exclusions to Jira issues and links, supporting Epic and delivery reads, SharePoint titles and alternate document paths before summaries. Keep register entries out of general page results. With configured leadership exclusions, unlabelled SharePoint responses and links outside the visible results may reduce coverage. |
+| F03 | Use Jira continuation and completeness checks before filtering. Reject missing final confirmation, repeated tokens and premature termination. Cache complete report searches separately so an older partial result cannot advance a checkpoint. The first run can need fresh reads. |
+| F04 | Keep older outstanding risks with explicit leadership requests even below the highlight threshold. Ordinary risks keep the priority and period rules. |
+
+The non-PM JSON interface change remains a decision for explicit owner acceptance. Reintroducing raw records would reopen the disclosure path. No legacy export mode was added.
+
 ## Stewardship and limits
 
 - M5A already brings together daily obligations, private follow-ups and private meeting evidence. Use those views for individual tickets and broader investigation. The existing register catalogue keeps older open decisions and highlighted risks visible across periods. Its 200-entry bound, inaccessible records and unfamiliar statuses still require direct checks.

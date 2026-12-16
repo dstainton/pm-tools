@@ -43,13 +43,13 @@ def _prepare_report(cfg, author, privacy):
     from core import products as product_core
     from core import registers
     from core import window as window_core
-    cfg = dict(cfg, _report_privacy=privacy)
+    cfg = report_cmd._report_config(cfg, privacy)
     state_path = output.place(
         cfg, cfg["output"].get("state_file", "report_state.json"), None)
     previous = state.load_state(state_path)
     window = window_core.resolve(cfg, None, default_start=None, projects=[])
     found_registers, skip_ids = registers.gather(cfg, window, previous)
-    found_registers = report_cmd._report_registers(cfg, found_registers)
+    found_registers = report_cmd._report_registers(cfg, found_registers, skip_ids)
     prepared = []
     streams = cfg["_workstreams"]
     for index, ws in enumerate(streams, 1):

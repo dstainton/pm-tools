@@ -105,27 +105,78 @@ def _increment_lines(cfg, product):
     return lines
 
 
-def _report_pages(cfg, pages):
+def _report_config(cfg, privacy):
+    # Keep report-only coverage tracking out of knowledge settings and other commands.
+    limits = set()
+    opts = audience.settings(cfg)[privacy]
+    if privacy == "leadership":
+        opts["exclude_labels"] = sorted(audience.LEADERSHIP_EXCLUSIONS.union(opts.get("exclude_labels") or []))
+    jira = dict(cfg["jira"], _report_limits=limits, _report_opts=opts if opts.get("exclude_labels") else None)
+    return dict(cfg, jira=jira, _report_privacy=privacy, _report_limits=limits)
+
+
+def _visible_issues(cfg, issues):
+    privacy = cfg.get("_report_privacy", "leadership")
+    opts = audience.settings(cfg)[privacy]
+    if privacy == "leadership":
+        visible = [item for item in issues if audience.leadership_visible(item, opts)]
+    else:
+        visible = [item for item in issues if not audience.excluded(item, opts)]
+    keys = {item.get("key") for item in visible}
+    hidden = {item.get("key") for item in issues} - keys
+    for item in visible:
+        if "links" in item:
+            item["links"] = [link for link in item["links"]
+                             if link.get("key") not in hidden and audience.leadership_visible(link, opts)
+                             and (not opts.get("exclude_labels") or link.get("key") in keys)]
+        if item.get("parent") in hidden:
+            item["parent"] = None
+    return visible
+
+
+def _report_pages(cfg, pages, reserved=None):
     privacy = cfg.get("_report_privacy")
+    if reserved and privacy in ("leadership", "partner"):
+        pages = [page for page in pages if page.get("source") == "SharePoint"
+                 or (str(page.get("page_id")) not in reserved
+                     and not any(str(pid) in reserved for pid in page.get("ancestor_ids") or []))]
     if privacy == "partner":
         opts = audience.settings(cfg)["partner"]
         return [page for page in pages if audience.partner_visible_page(page, opts)]
     if privacy == "leadership":
         opts = audience.settings(cfg)["leadership"]
-        return [page for page in pages if audience.leadership_visible(page, opts)]
+        return [page for page in pages if audience.leadership_visible(page, opts)
+                and not (page.get("source") == "SharePoint" and opts.get("exclude_labels")
+                         and page.get("labels") is None)]
     return pages
 
 
-def _report_registers(cfg, records):
+def _report_registers(cfg, records, skip_ids=None):
     privacy = cfg.get("_report_privacy")
     if privacy not in ("leadership", "partner"):
         return records
     opts = audience.settings(cfg)[privacy]
+    # Reserve the whole register path before audience filtering. An older page
+    # can reappear through a space search, a product folder or a Jira link.
+    reserved = {str(reg["page_id"]) for reg in cfg.get("registers") or [] if reg.get("page_id")}
+    for record in records:
+        for field in ("catalog", "entries", "removed", "snapshot_catalog"):
+            reserved.update(str(page["page_id"]) for page in record.get(field, []) if page.get("page_id"))
+        root = record.get("root") or {}
+        if root.get("page_id"):
+            reserved.add(str(root["page_id"]))
+    if skip_ids is not None:
+        skip_ids.update(reserved)
+
     def visible(page):
         if privacy == "partner":
             return not audience.excluded(page, opts)
         return audience.leadership_visible(page, opts)
 
+    # A sparse change row must not override an exclusion on the catalogue (or vice versa).
+    denied = {str(page["page_id"]) for record in records
+              for field in ("catalog", "entries", "snapshot_catalog")
+              for page in record.get(field, []) if page.get("page_id") and not visible(page)}
     selected = []
     for record in records:
         if privacy == "partner":
@@ -139,10 +190,12 @@ def _report_registers(cfg, records):
         safe = dict(record)
         safe.pop("snapshot_catalog", None)
         for field in ("catalog", "entries", "removed"):
-            safe[field] = [page for page in record.get(field, []) if visible(page)]
+            safe[field] = [page for page in record.get(field, [])
+                           if visible(page) and str(page.get("page_id")) not in denied]
         safe["total"] = len(safe["catalog"])
         if privacy == "leadership" and record["type"] == "risk":
-            safe["entries"] = [e for e in safe["entries"] if e.get("high") or e.get("change") == "new"]
+            safe["entries"] = [e for e in safe["entries"]
+                               if report_render.leadership_risk(e) or e.get("change") == "new"]
         selected.append(safe)
     return selected
 
@@ -151,7 +204,7 @@ def _leadership_facts(cfg, row, epic_keys):
     """Only name Epic endpoints. Never turn a child link into an Epic dependency."""
     from commands import awareness
 
-    issues = [item for item in row["items"] if item.get("source") == "Jira"]
+    issues = _visible_issues(cfg, [item for item in row["items"] if item.get("source") == "Jira"])
     by_key = {item["key"]: item for item in issues}
 
     def label(key):
@@ -237,9 +290,9 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     jira = dict(cfg["jira"], _report_links=cfg.get("_report_privacy") == "leadership")
     for jql in (sprint_jql, roadmap_jql):
         got, idx = sources.fetch_jira(jira, jql, prefix, idx)
-        if len(got) >= int(jira.get("max_results") or 100):
-            cfg.setdefault("_report_limits", set()).add(prefix)
         items += got
+    if cfg.get("_report_privacy"):
+        items = _visible_issues(cfg, items)
     idx = 1
     from core import pages as page_core
     page_opts = page_core.settings(cfg)
@@ -262,7 +315,7 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     got = page_core.gather(cfg, ws, window=page_window, skip_ids=skip_ids,
                            limited=cfg.get("_report_limits"))
     from core import page_summaries
-    got = _report_pages(cfg, got)
+    got = _report_pages(cfg, got, skip_ids)
     page_summaries.fill(cfg, got)
     items += got
     idx = 1
@@ -271,7 +324,7 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
         phase("reading SharePoint")
     got, idx = sources.fetch_sharepoint(cfg["sharepoint"],
                                         ws.get("sharepoint_query"), prefix, idx)
-    items += got
+    items += _report_pages(cfg, got)
     first_run = prefix not in previous
     for item in items:
         item["workstream"] = prefix
@@ -373,7 +426,7 @@ def _attach_product_pages(cfg, groups, prepared, window, skip_ids):
             limited=cfg.get("_report_limits"))
         found = [page for page in found if not _inside(page, stream_folders)
                  and str(page.get("page_id") or "") not in seen]
-        found = _report_pages(cfg, found)
+        found = _report_pages(cfg, found, skip_ids)
         page_summaries.fill(cfg, found)
         page_core.map_to_epics(found, epics, cfg=cfg)
         for page in found:
@@ -460,7 +513,7 @@ def team_pages(cfg, prepared, window, skip_ids):
     found = [page for page in found if not _inside(page, folders)
              and str(page.get("page_id") or "") not in seen
              and str(page.get("page_id") or "") != root]
-    found = _report_pages(cfg, found)
+    found = _report_pages(cfg, found, skip_ids)
     page_summaries.fill(cfg, found)
     page_core.map_to_epics(found, epics, cfg=cfg)
     team = []
@@ -818,8 +871,7 @@ def run(cfg, args):
         evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg["workstreams"]],
                             _report_cached=bool(getattr(args, "cached", False)),
                             _report_stream_filter=bool(getattr(args, "workstream", None)))
-    cfg["_report_privacy"] = privacy
-    cfg["_report_limits"] = set()
+    cfg = _report_config(cfg, privacy)
     cfg["_products"] = [p for p, _ in product_core.group_workstreams(cfg, selected)]
     state_path = audience.state_path(cfg, who, args)
     previous = state.load_checkpoint(state_path)
@@ -828,7 +880,7 @@ def run(cfg, args):
     from core import window as window_core
     projects = []
     for ws in selected:
-        project = (ws.get("project") or (cfg.get("jira") or {}).get("project"))
+        project = workstreams.project_of(cfg, ws)
         if project and project not in projects:
             projects.append(project)
     try:
@@ -840,7 +892,9 @@ def run(cfg, args):
     if cfg.get("registers"):
         progress.start("Reading registers")
     found_registers, skip_ids = registers.gather(cfg, window, previous)
-    found_registers = _report_registers(cfg, found_registers)
+    register_memory = registers.saved_memory(cfg, found_registers)
+    cfg.pop("_register_memory", None)
+    found_registers = _report_registers(cfg, found_registers, skip_ids)
     prepared = []
     total = len(selected)
     for index, ws in enumerate(selected, 1):
@@ -908,7 +962,7 @@ def run(cfg, args):
     else:
         # `_registers` is not a workstream abbrev; state walks abbrevs only.
         new_state["_registers"] = {**(previous.get("_registers") or {}),
-                                   **registers.saved_memory(cfg, found_registers)}
+                                   **register_memory}
 
     scope_note = ""
     if len(selected) < len(cfg["workstreams"]):
@@ -927,8 +981,8 @@ def run(cfg, args):
             row["leadership_facts"] = _leadership_facts(cfg, row, epic_keys)
         report = report_render.render_leadership(cfg, groups, prepared, summaries, window)
         report += ("\nCoverage includes accessible sprint and roadmap work, displayed Epic targets "
-                   "and explicit links. Check Jira for other commitments. Current risks are limited "
-                   "to highlighted entries. Check register status and missing sources directly.\n")
+                   "and explicit links. Check Jira for other commitments. Current risks include highlighted entries and outstanding "
+                   "leadership requests. Check register status and missing sources directly.\n")
         if not found_registers:
             report += "No in-scope registers available. Confirm outstanding decisions and risks.\n"
     elif privacy == "partner":
@@ -965,10 +1019,10 @@ def run(cfg, args):
         report += "\nCoverage incomplete. Confirm outstanding requests before sharing.\n"
     if cfg.get("_register_incomplete") and privacy != "partner":
         report += "\n\nRegister coverage incomplete. Check access and search limits.\n"
+    report = _append_delivery(cfg, report, profile)
     limited = cfg["_report_limits"] or cfg.get("_dropped_content_types")
     if limited:
         report += "\nSource coverage incomplete. Check Jira and Confluence for missing changes.\n"
-    report = _append_delivery(cfg, report, profile)
     if privacy != "partner":
         known = _known_issues(prepared)
         if privacy == "leadership":

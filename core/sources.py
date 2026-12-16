@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 import requests
 
-from core import queries
+from core import audience, queries
 from core.cache import cache_key
 from core.http import retry_after_seconds
 
@@ -148,10 +148,13 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
     if max_items:
         page_size = min(page_size, max_items)
 
+    report_limits = cfg.get("_report_limits")
     cache = cfg.get("_fetch_cache")
     key = None
     if cache is not None and not with_metadata:
-        key = cache_key("search", jql, _field_list(fields), expand, max_items)
+        # Older list-only cache entries carry no proof of complete pagination.
+        kind = "report-complete" if report_limits is not None else "search"
+        key = cache_key(kind, jql, _field_list(fields), expand, max_items)
         hit = cache.get(key)
         if hit is not None:
             return hit
@@ -192,17 +195,19 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
                         or key.upper() in membership_keys):
                     raise IncompleteMembership("Invalid or repeated Jira membership records. Retry sync.")
                 membership_keys.add(key.upper())
+        if membership_keys is not None or report_limits is not None:
             last = data.get("isLast")
             if ((next_token is not None and (not isinstance(next_token, str) or not next_token.strip()))
                     or (next_token and last is not False and "isLast" in data)
                     or (not next_token and last is not True)):
-                reason = "Invalid Jira membership continuation"
+                reason = ("Invalid Jira membership continuation" if membership_keys is not None
+                          else "Invalid Jira report continuation")
                 break
         if len(issues) > len(page):
             from core import progress
             progress.note(f"{len(issues)} issues")
         if max_items and len(issues) >= max_items:
-            complete = not bool(next_token)
+            complete = not bool(next_token) and len(issues) == max_items
             if not complete:
                 reason = "configured item limit reached"
             break
@@ -222,7 +227,9 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
     if with_metadata:
         return {"issues": result, "complete": complete, "reason": reason,
                 "pages": pages, "count": len(result)}
-    if cache is not None and key is not None:
+    if report_limits is not None and not complete:
+        report_limits.add("Jira")
+    elif cache is not None and key is not None:
         cache.put(key, result)
     return result
 
@@ -748,7 +755,7 @@ def _report_fields(cfg):
     raw = cfg.get("fields") or DEFAULT_REPORT_FIELDS
     names = _field_list(raw)
     story_points_field = cfg.get("story_points_field") or ""
-    for extra in ("parent", story_points_field):
+    for extra in ("parent", story_points_field, "labels" if cfg.get("_report_opts") else ""):
         if not extra:
             continue
         if extra not in names:
@@ -814,6 +821,10 @@ def fetch_jira(cfg, jql, tag_prefix, start_index):
         item["due"] = f.get("duedate") or ""
         if cfg.get("_report_links") and isinstance(f.get("issuelinks"), list):
             item["links"] = issue_links(f["issuelinks"])
+            for link, raw in zip(item["links"], f["issuelinks"]):
+                other = raw.get("outwardIssue") or raw.get("inwardIssue") or {}
+                link["labels"] = (other.get("fields") or {}).get("labels") or []
+                link.pop("summary", None)
         item["updated"] = f.get("updated")
         parent = f.get("parent") or {}
         if not parent and cfg.get("epic_link_field") and cfg.get("epic_link_field") != "parent":
@@ -1063,11 +1074,16 @@ def fetch_jira_history(cfg, jql, max_results=None):
     if sp:
         fields.append(sp)
 
+    opts = cfg.get("_report_opts")
+    if opts:
+        fields.append("labels")
     issues = search_issues(cfg, jql, fields=fields, expand="changelog",
                            max_items=max_results)
     out = []
     for iss in issues:
         f = iss.get("fields", {})
+        if opts and audience.excluded(f, opts):
+            continue
         histories = (iss.get("changelog") or {}).get("histories")
         if histories is None:
             histories = fetch_issue_changelog(cfg, iss["key"])
@@ -1278,6 +1294,29 @@ def fetch_confluence_results(cfg, cql, since=None, limit=None):
 
     from core import pages as page_core
     return page_core.cache_fetch(cfg, "confluence", (full_cql, cap), fetch)
+
+
+def confluence_read_unrestricted(cfg, page_id):
+    """Require explicit empty read restrictions. Never cache or retain principals."""
+    block = _confluence_block(cfg)
+    if not str(page_id).isdecimal():
+        return False
+    url = f"{block['base_url'].rstrip('/')}/rest/api/content/{page_id}/restriction/byOperation/read"
+    response = send("GET", url, params={"expand": "restrictions.user,restrictions.group",
+                                        "start": 0, "limit": 1},
+                    auth=(block["email"], block["api_token"]),
+                    headers={"Accept": "application/json"}, timeout=60)
+    response.raise_for_status()
+    data = response.json()
+    if data.get("operation") != "read" or data.get("_links", {}).get("next"):
+        return False
+    for kind in ("user", "group"):
+        batch = data.get("restrictions", {}).get(kind, {})
+        if (batch.get("results") != [] or batch.get("size") != 0
+                or batch.get("start") != 0 or batch.get("totalSize", 0) != 0
+                or batch.get("_links", {}).get("next")):
+            return False
+    return True
 
 
 def fetch_confluence_page(cfg, page_id):
@@ -1492,6 +1531,10 @@ def fetch_sharepoint(cfg, query, tag_prefix, start_index):
             watch=modified[:10],   # a newer modified date means it changed
         )
         item["type"] = "file"
+        if f.get("restricted") or f.get("restrictions"):
+            item["restricted"] = True
+        if "labels" in f:
+            item["labels"] = f["labels"]
         item["title_only"] = True
         item["summary"] = ""
         item["updated"] = modified[:10]

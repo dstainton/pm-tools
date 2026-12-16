@@ -146,12 +146,17 @@ def redact(text, names, allowed_keys, drop_all_keys=False):
     return "\n".join(kept), removed
 
 
+LEADERSHIP_EXCLUSIONS = {"leadership-visible", "private", "restricted", "confidential"}
+
+
 def leadership_visible(page, opts):
     labels = {str(label).casefold() for label in page.get("labels") or []}
     # A reviewed excerpt must never be included automatically as an operational summary.
-    return not labels.intersection({"leadership-visible", "private", "restricted", "confidential"}) and not excluded(page, opts)
+    return not labels.intersection(LEADERSHIP_EXCLUSIONS) and not excluded(page, opts)
 
 
 def excluded(item, opts):
+    if item.get("restricted") or item.get("restrictions"):
+        return True
     labels = {str(label).casefold() for label in item.get("labels") or []}
     return bool(labels.intersection(str(label).casefold() for label in opts.get("exclude_labels") or []))

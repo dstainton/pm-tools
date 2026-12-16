@@ -2,11 +2,14 @@
 import datetime as dt
 import json
 import unittest
+from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
 from commands import report
 from core import audience, knowledge, report_evidence, report_render
+from core.cache import FetchCache
+from tests.test_sources import CFG, FakeResponse
 from tests.knowledge_cases import corpus
 from tests.test_cli_end_to_end import CliTestCase
 
@@ -25,8 +28,43 @@ class SelectionTests(unittest.TestCase):
         self.refs = {r["source_key"]: r["reference"] for q in ("Quartz", "Juniper", "Dune", "Orchid")
                      for r in f.hits(q) if r["kind"] == "page"}
 
+        empty = dict(results=[], start=0, size=0)
+        access = patch("core.sources.send", return_value=FakeResponse(
+            dict(operation="read", restrictions=dict(user=empty, group=empty))))
+        self.access = access.start()
+        self.addCleanup(access.stop)
+
     def read(self, *keys):
         return "\n".join(report_evidence.selected(self.cfg, [self.refs[k] for k in keys]))
+
+    def test_explicit_read_restrictions_including_ancestors(self):
+        clear = self.access.return_value.json()
+        for denied in ({}, {"operation": "read"}, {"operation": "update"},
+                       {"operation": "read", "restrictions": {"user": {}}},
+                       {"operation": "read", "restrictions": {
+                           "user": dict(results=[], start=0, size=0),
+                           "group": dict(results=[{"name": "restricted"}], start=0, size=1)}}):
+            with self.subTest(denied=denied):
+                self.access.side_effect = [FakeResponse(clear), FakeResponse(clear), FakeResponse(clear),
+                                           FakeResponse(denied)]
+                text = self.read("22", "23")
+                self.assertIn("withheld", text)
+                self.assertNotIn("Juniper", text)
+                _, url = self.access.call_args.args
+                self.assertTrue(url.endswith("/10/restriction/byOperation/read"))
+                self.assertEqual(self.access.call_args.kwargs["params"]["expand"],
+                                 "restrictions.user,restrictions.group")
+        self.access.side_effect = OSError("permission unknown")
+        self.assertIn("withheld", self.read("22"))
+
+    def test_project_inherited_from_product(self):
+        self.f.cfg["products"][0]["project"] = "OTHER"
+        self.f.sync("confluence")
+        row = next(r for r in self.f.hits("Juniper", project="OTHER", workstream="W")
+                   if r["source_key"] == "22")
+        self.refs["22"] = row["reference"]
+        with patch.dict(self.cfg, _report_stream_filter=True):
+            self.assertIn("manual routing", self.read("22"))
 
     def test_recorded_status_and_replacement(self):
         text = self.read("22", "23")
@@ -89,7 +127,6 @@ class SelectionTests(unittest.TestCase):
             self.assertIn("withheld", self.read("22"))
 
     def test_reviewed_report_uses_no_new_model_input_or_private_preparation(self):
-        from argparse import Namespace
         cfg = dict(self.cfg, output={"directory": str(self.f.path), "audience": "Director"},
                    model={}, sharepoint={})
         args = Namespace(audience="leadership", json=True, publish=True,
@@ -192,3 +229,88 @@ class ReportTests(CliTestCase):
         self.run_pm("report", "--audience", "leadership", "-w", "SDX")
         self.assertIn("coverage incomplete", self.read_output(r"weekly_report_leadership_.*\.md"))
         self.assertEqual(checkpoint.read_bytes(), b'{"previous": {}}')
+
+
+class CorrectionTests(unittest.TestCase):
+    def test_old_low_risk_requires_explicit_request(self):
+        risk = dict(title="Supplier", status="Open", high=False, updated="2020-01-01",
+                    fields={"Needed from": "Leadership"}, page_id="42")
+        other = dict(risk, page_id="43", title="Leadership may be interested", fields={})
+        cfg = {"_report_privacy": "leadership"}
+        record = dict(type="risk", catalog=[risk, other], entries=[])
+        current, = report._report_registers(cfg, [record])
+        text = report_render.register_block(current, "leadership")
+        self.assertIn("Leadership attention requested", text)
+        self.assertIn("Supplier", text)
+        self.assertNotIn("interested", text)
+        record["entries"] = [dict(risk, change="changed"), dict(other, change="changed")]
+        current, = report._report_registers(cfg, [record])
+        self.assertEqual(len(current["entries"]), 1)
+        self.assertEqual(report_render.register_block(current, "leadership").count("Supplier"), 1)
+
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name)
+        ws = dict(abbrev="W", name="Routing", product="P")
+        self.cfg = dict(jira=dict(CFG), model={}, sharepoint={}, workstreams=[ws], _workstreams=[ws],
+                        products=[dict(abbrev="P", name="Product")], comments={"enabled": False},
+                        audiences={"leadership": {"exclude_labels": ["embargo"]}},
+                        output={"directory": folder.name, "audience": "Director"})
+        self.cfg["jira"]["_fetch_cache"] = FetchCache(folder.name, 300)
+        self.args = Namespace(audience="leadership", json=True)
+        for name, result in (("core.workstreams.scope_jql", "project = APP"),
+                             ("core.workstreams.get_epic_keys", []),
+                             ("commands.report._append_delivery", None),
+                             ("core.model.infer_leadership", "Summary"),
+                             ("core.model.infer_report_section", ""),
+                             ("core.pages.gather", []),
+                             ("core.page_summaries.fill", None)):
+            mock = patch(name, return_value=result)
+            self.addCleanup(mock.stop)
+            setattr(self, name.split(".")[-1], mock.start())
+        self._append_delivery.side_effect = lambda cfg, text, profile: text
+
+    def test_incomplete_pagination_below_cap_retries_and_preserves_memory(self):
+        checkpoint = self.path / "report_state_leadership.json"
+        original = b'{"previous": {}}'
+        checkpoint.write_bytes(original)
+        first = dict(issues=[dict(key="APP-1", fields={"labels": []})], isLast=False, nextPageToken="t")
+        for end in (dict(issues=[dict(key="APP-2")], nextPageToken="t"),
+                    dict(issues=[], nextPageToken="u"), dict(issues=[], isLast=False),
+                    dict(issues=[])):
+            with self.subTest(end=end), patch("core.sources.send", side_effect=[
+                    FakeResponse(page) for page in [first, end, first, end]]) as read:
+                report.run(self.cfg, self.args)
+                self.assertEqual(read.call_count, 4)
+                self.assertEqual(checkpoint.read_bytes(), original)
+                self.assertIn("coverage incomplete", next(self.path.glob("*.md")).read_text(encoding="utf8"))
+        self.cfg["jira"]["max_results"] = 1
+        with patch("core.sources.send", return_value=FakeResponse(dict(issues=first["issues"], isLast=True))) as read:
+            report.run(self.cfg, self.args)
+            self.assertEqual(read.call_count, 1)
+            self.assertNotEqual(checkpoint.read_bytes(), original)
+
+    def test_exclusions_before_material_and_shared_outputs(self):
+        hidden = dict(labels=["EmBargo"], summary="Hidden milestone", issuetype={"name": "Milestone"},
+                      duedate="2042-01-01", issuelinks=[])
+        public = dict(summary="Visible commitment", issuetype={"name": "Commitment"}, labels=[],
+                      issuelinks=[dict(type={"outward": "blocks"}, outwardIssue={
+                          "key": "APP-2", "fields": hidden})])
+        issues = [dict(key="APP-1", fields=public), dict(key="APP-2", fields=hidden)]
+        self.gather.return_value = [dict(page_id="42", title="Hidden entry"),
+                                    dict(page_id="43", ancestor_ids=["40"], title="Hidden descendant")]
+        record = dict(type="risk", root=dict(page_id="40", labels=["embargo"]), entries=[],
+                      catalog=[dict(page_id="42", title="Hidden entry", high=True)])
+        files = [dict(source="SharePoint", title="Hidden file", labels=["embargo"])]
+        with patch("core.sources.send", return_value=FakeResponse(dict(issues=issues, isLast=True))), \
+                patch("core.sources.fetch_sharepoint", return_value=(files, 2)), \
+                patch("core.registers.gather", return_value=([record], set())):
+            report.run(self.cfg, self.args)
+        self.assertEqual(self.fill.call_args.args[1], [])
+        for value in [str(self.infer_report_section.call_args), str(self.infer_leadership.call_args),
+                      *(p.read_text(encoding="utf8") for p in self.path.glob("weekly_report*"))]:
+            for denied in ("Hidden", "APP-2", "2042-01-01", "blocking link"):
+                self.assertNotIn(denied, value)
+        self.assertIn("Visible commitment", next(self.path.glob("*.md")).read_text(encoding="utf8"))
