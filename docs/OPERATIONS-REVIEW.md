@@ -2,6 +2,23 @@
 
 This follow-up starts at main [8ba6b42](https://github.com/dstainton/pm-tools/commit/8ba6b42b83504c96234c1416d853971649d9bae4) after the accepted [M5B review](M5-REVIEW.md) at `868c02c`. The [merge](https://github.com/dstainton/pm-tools/actions/runs/49858077805) and [closure](https://github.com/dstainton/pm-tools/actions/runs/49858155901) checks passed. Milestone acceptance is unchanged. **M1.3 still requires observed human use.**
 
+## Acceptance and closure
+
+On 2026-12-16 the product owner accepted and closed the operational maturity, cognitive accessibility and unified organizational knowledge follow-up in [PR #126](https://github.com/dstainton/pm-tools/pull/126). All four independent review findings were resolved. The [merge commit](https://github.com/dstainton/pm-tools/commit/0f4deb6060d3fc1ca2b370bc50337ddb35b1569e) has the same Git tree as the [reviewed head](https://github.com/dstainton/pm-tools/commit/b010d56539665f51116426f36efd175fe3450d91) at `b010d56539665f51116426f36efd175fe3450d91`.
+
+At that head, 163 focused regressions, 985 local tests, all six hosted jobs ([push](https://github.com/dstainton/pm-tools/actions/runs/49875091741) and [pull request](https://github.com/dstainton/pm-tools/actions/runs/49875104098)), whitespace checks and repository integrity checks passed. Each Windows job skipped one link creation test that can require privileges. Installed upgrade and data preservation trials passed within the isolated environments described below and in the PR. Normal work-laptop installation and updating remain unverified.
+
+The owner accepted separate filtered catch-up histories, one bounded inventory restart, conservative Windows availability checks, deterministic passage selection and the documented extraction, retrieval and installation limits. [ADR 0003](decisions/0003-hybrid-knowledge.md) remains authoritative. Existing [information governance and distribution restrictions](KNOWLEDGE-INTEGRITY.md) still apply. No further implementation assignment is authorized.
+
+## Pending operational validation
+
+Implementation acceptance and hosted tests establish neither synchronized-provider compatibility nor organizational readiness. Practical validation and evidence-driven improvement come next. The following checks remain open.
+
+- Follow the [installation and update instructions](../INSTALL.md) on the actual work laptop. Check performance and resource use during [scheduled knowledge refresh](AUTOMATION.md#knowledge-refresh).
+- Validate authorized synchronized SharePoint and UNC folders with the [Windows folder procedure](FILES.md#windows-folder-validation). Verify that online-only content is withheld without unintended hydration.
+- Confirm organizational authorization and live tenant behaviour using the [operational checklist](ADOPTION.md#windows-operational-check-before-routine-use). Check representative cross-source questions from ordinary product-management work against the originals.
+- Validate assistive technology and observe [M1.3 independent human adoption](ADOPTION.md) before wider use.
+
 ## Independent review corrections
 
 All four findings reproduced on [7eef441](https://github.com/dstainton/pm-tools/commit/7eef4410cb1d1f6eb59a640e4064c2c087acc942). The following results supersede the original comparisons below. All inputs were synthetic. [PR #126](https://github.com/dstainton/pm-tools/pull/126) records the corrected commit and hosted results.
@@ -37,11 +54,11 @@ The first set is now a regression set. The second used the same varied generator
 
 A skipped PDF previously suppressed the Juniper decision comparison. The answer now remains partial and explains, with citations, why the proposal cannot replace the recorded decision. A separate test retains the Jira observation of 91% against a 95% target even with a conflicting file claiming 99%. Only the verified operational records support the four percentage point difference. Files cannot supply a missing observation or settle authority, applicability or supersession.
 
-### Verification and remaining acceptance
+### Verification and Windows limitations
 
 Python 3.13 passed 163 focused tests and 985 tests in full discovery. Synthetic Windows flags covered ordinary, pinned, unpinned, offline, recall, junction, symbolic link and other reparse cases. The scanner now checks enumeration metadata before a path lookup. A simulated recall-on-open entry never reached the file reader. I chose to withhold explicitly unpinned items and retain the blanket reparse exclusion even for pinned documents.
 
-Actual synchronized SharePoint and UNC behaviour, including unintended hydration, remains unverified. Follow the [provider procedure and Microsoft references](FILES.md#windows-folder-validation) with approved synthetic content before relying on either. No live organizational access, production schedules, model qualification, release or merge. Owner acceptance and M1.3 remain pending.
+Actual synchronized SharePoint and UNC behaviour, including unintended hydration, remains unverified. Follow the [provider procedure and Microsoft references](FILES.md#windows-folder-validation) with approved synthetic content before relying on either. The review used no live organizational access and registered no production schedules. It included no new model qualification or release.
 
 ## Original disposition and everyday tasks
 
@@ -95,4 +112,4 @@ I installed an archive of main and then the local candidate into an isolated Pyt
 
 I exercised guided cancellation and approval through a pseudo-terminal, plain redirected output, the next note number, filtered daily recall, leadership facts, eight-file sync, a saved question and revision inspection. A second settings update retained the folder. The daily sample grew from 1,995 to 2,114 characters. It provides extra scope and readiness information. Concision and readability still need observation.
 
-The initial hosted Windows run exposed inconsistent file checks. Separating handle identity from path timestamps retained before-and-after checks and passed the [three-platform rerun](https://github.com/dstainton/pm-tools/actions/runs/49865622351). The focused suite passed 89 tests across operations, continuity, file collection, leadership, knowledge, daily actions, scheduling and page summaries. Final integrated test and CI results accompany the pull request. No owner decision blocks independent review. Live tenant restrictions, the actual laptop, synchronized and UNC providers, operational scheduling, pipx and published upgrades, assistive technology and independent human adoption remain unverified. Follow the [Windows checklist](ADOPTION.md#windows-operational-check-before-routine-use) before relying on them. No release or merge is part of this review.
+The initial hosted Windows run exposed inconsistent file checks. Separating handle identity from path timestamps retained before-and-after checks and passed the [three-platform rerun](https://github.com/dstainton/pm-tools/actions/runs/49865622351). The focused suite passed 89 tests across operations, continuity, file collection, leadership, knowledge, daily actions, scheduling and page summaries. Final integrated test and CI results accompany the pull request. Live tenant restrictions, the actual laptop, synchronized and UNC providers, operational scheduling, pipx and published upgrades, assistive technology and independent human adoption remain unverified. Follow the [Windows checklist](ADOPTION.md#windows-operational-check-before-routine-use) before relying on them. The implementation was merged without a release.

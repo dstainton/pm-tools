@@ -11,7 +11,7 @@ Implementation of M0 through M5 is complete and accepted. **M1.3 human adoption 
 - M5A (M5.1, M5.2 and personal M5.4 workflows) merged in [#124](https://github.com/dstainton/pm-tools/pull/124). The product owner accepted and closed M5A on 2026-12-16 with the documented limitations. [Everyday workflows](docs/EVERYDAY.md#current-matters) integrate current obligations, private follow-ups and cited topic retrieval for meeting preparation.
 - M5B (M5.3 and reporting for M5.4) merged in [#125](https://github.com/dstainton/pm-tools/pull/125). The product owner accepted M5B and closed M5 on 2026-12-16. The [M5 assessment](docs/M5-REVIEW.md) records the verification results and accepted limitations.
 
-The [operational maturity and cognitive accessibility follow-up](docs/OPERATIONS-REVIEW.md) is submitted for independent review. It preserves milestone decisions and leaves M1.3 pending.
+The product owner accepted and closed the [operational maturity, cognitive accessibility and unified organizational knowledge follow-up](docs/OPERATIONS-REVIEW.md) on 2026-12-16. [PR #126](https://github.com/dstainton/pm-tools/pull/126) merged all four independent review corrections. [Workplace validation](docs/OPERATIONS-REVIEW.md#pending-operational-validation) and M1.3 remain pending. No further implementation assignment is authorized.
 
 The next phase emphasizes operational use, installation and update validation, human adoption and evidence-driven improvement. [ADR 0003](docs/decisions/0003-hybrid-knowledge.md) remains authoritative. Further model-assisted interpretation, iterative gathering and generated synthesis are deferred pending demonstrated user need.
 
