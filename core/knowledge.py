@@ -309,9 +309,12 @@ def _put(db, state, item):
             db.execute("UPDATE evidence SET generation=?,retrieved=?,metadata=? WHERE doc_id=?",
                        (state["generation"], item["retrieved"], encode(stored), identity))
             return
-    db.execute("INSERT OR REPLACE INTO evidence VALUES(?,?,?,?,?,?,?,?,?)",
+    from core.live_checks import family
+    db.execute("""INSERT OR REPLACE INTO evidence
+               (doc_id,source,generation,reference,retrieved,raw,metadata,scopes,visibility,family)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
                (identity, source, state["generation"], ref, item["retrieved"], encode(raw),
-                encode(stored), encode(sorted(scopes)), "organizational"))
+                encode(stored), encode(sorted(scopes)), "organizational", family(kind, key, meta)))
     db.execute("DELETE FROM memberships WHERE doc_id=?", (identity,))
     db.executemany("INSERT INTO memberships VALUES(?,?,?,?)", [(identity, *s) for s in scopes])
 

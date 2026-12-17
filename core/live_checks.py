@@ -9,6 +9,28 @@ def create(db):
     db.execute("""CREATE TABLE IF NOT EXISTS live_checks (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, unit TEXT, stamp REAL, parent TEXT,
         UNIQUE(source,unit))""")
+    # Old databases have no family column. Serialize the first open only,
+    # including the schema check after waiting for another upgrader.
+    def missing():
+        return "family" not in {r[1] for r in db.execute("PRAGMA table_info(evidence)")}
+
+    if missing():
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if missing():
+                db.execute("ALTER TABLE evidence ADD COLUMN family TEXT")
+                cursor = db.execute("SELECT doc_id,metadata FROM evidence")
+                for row in cursor:
+                    meta = json.loads(row["metadata"])
+                    loc = meta["locator"]
+                    token = family(loc["kind"], loc["source_key"], meta)
+                    db.execute("UPDATE evidence SET family=? WHERE doc_id=?", (token, row["doc_id"]))
+                db.execute("CREATE INDEX by_family ON evidence(source,family)")
+
+
+def family(kind, key, meta):
+    unit = meta["parent"] if kind in ("comment", "event") else meta.get("issue_key", key)
+    return k.digest(str(unit))
 
 
 def sequence(db):
@@ -39,24 +61,21 @@ def _parent(source, raw, meta):
 
 def _units(db, source, tokens):
     groups = {}
-    for row in db.execute("SELECT doc_id,reference,metadata FROM evidence WHERE source=?", (source,)):
-        meta = json.loads(row["metadata"])
-        loc = meta["locator"]
-        child = loc["kind"] in ("comment", "event")
-        unit = meta["parent"] if child else meta.get("issue_key", loc["source_key"])
-        token = k.digest(str(unit))
-        if token not in tokens:
-            continue
-        group = groups.setdefault(token, {"ids": [], "refs": set(), "stamp": None})
-        if not child:
-            group["stamp"] = _stamp(source, meta)
-            raw = None
-            if source == "jira":
-                data, = db.execute("SELECT raw FROM evidence WHERE doc_id=?", (row["doc_id"],)).fetchone()
-                raw = json.loads(data)
-            group["parent"] = _parent(source, raw, meta)
-        group["ids"].append((row["doc_id"],))
-        group["refs"].add(row["reference"])
+    for token in tokens:
+        for row in db.execute("SELECT doc_id,reference,metadata FROM evidence WHERE source=? AND family=?",
+                              (source, token)):
+            meta = json.loads(row["metadata"])
+            child = meta["locator"]["kind"] in ("comment", "event")
+            group = groups.setdefault(token, {"ids": [], "refs": set(), "stamp": None})
+            if not child:
+                group["stamp"] = _stamp(source, meta)
+                raw = None
+                if source == "jira":
+                    data, = db.execute("SELECT raw FROM evidence WHERE doc_id=?", (row["doc_id"],)).fetchone()
+                    raw = json.loads(data)
+                group["parent"] = _parent(source, raw, meta)
+            group["ids"].append((row["doc_id"],))
+            group["refs"].add(row["reference"])
     return groups
 
 
