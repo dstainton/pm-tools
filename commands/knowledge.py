@@ -89,6 +89,9 @@ def _run(db, cfg, args):
     if action in ("sync", "refresh"):
         if not selected or any(s not in configured for s in selected):
             raise ValueError("Configure a project or documentation source with pm setup --guided")
+        if action == "refresh" and getattr(args, "scheduled", False):
+            from core import health
+            health.remember(cfg, timer=knowledge.now())
         progress.start("Refreshing authorized evidence")
         coverage = knowledge.refresh(db, cfg, selected, args.pages, args.restart,
                                      action == "refresh", progress.note, progress.start)
@@ -246,6 +249,10 @@ def _print(data):
             print("  " + limitation)
         if state.get("restarted"):
             print("  Inventory changed. Restarted once with a fresh scan.")
+        if state.get("decline"):
+            print("  " + state["decline"])
+        if state.get("recovered"):
+            print("  Collection verified again.")
         if state.get("retry_at"):
             print("  Earliest retry " + state["retry_at"])
         if state.get("automatic"):

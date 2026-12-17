@@ -645,6 +645,10 @@ def run(cfg, args):
     problems = 0
     problems += _check_version(cfg)
     problems += _check_config(cfg)
+    from core import health
+    summary = health.summary(cfg)
+    if summary:
+        print(summary)
     from core import prompts as prompt_core
     overridden = sum(1 for pid in prompt_core.PROMPTS
                      if prompt_core.source(cfg, pid) != "built-in")

@@ -17,3 +17,7 @@ One transport retry layer for GET and the Jira search read. At most one retry pe
 ### M6.4 | F13 F14 F15 F16
 
 Per-path commit ownership, original-content checks, atomic replacement, private selection reservation, guarded schedule and comparison memory. The publish path compares rendered bytes before constructing an action. Gate passed 99 tests including four competing processes. These locks coordinate cooperating local processes. A synchronized replica on another machine is outside that guarantee.
+
+### M6.5 | F08 F10 F11 F17 F18 F19 F23
+
+Keep one comparable prior measurement on the scan, report observed declines without projecting missing populations, distinguish timer starts from manual refresh, and qualify empty answers. Deferral suppresses the repeated suggestion only. Linux gate passed 49 tests including controlled timer, repeated failure, recovery and coverage change. Actual scheduler starts remain unobserved.

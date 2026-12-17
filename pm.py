@@ -777,6 +777,7 @@ def build_parser():
     p_knowledge.add_argument("--product", "-p", help="Filter results by product")
     p_knowledge.add_argument("--workstream", "-w", help="Filter results by workstream")
     p_knowledge.add_argument("--pages", type=int, default=20, help="Inventory page budget per source for sync")
+    p_knowledge.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--restart", action="store_true", help="Restart an unfinished sync")
     p_knowledge.add_argument("--limit", type=int, default=5, help="Show 1 to 50 results")
     p_knowledge.add_argument("--offset", type=int, default=0, help="Number of matches to skip")

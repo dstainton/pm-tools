@@ -141,3 +141,36 @@ for i in range(10):
                     file.write("partial")
                     raise OSError
             self.assertEqual(path.read_text(), "external")
+
+
+class Stewardship(unittest.TestCase):
+    def test_decline_and_recovery(self):
+        from core import health
+        f = fixtures.EvidenceTests()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        self.assertNotIn("decline", f.sync())
+        f.comments = []
+        self.assertIn("decline", f.sync())
+        with patch("core.sources.send", side_effect=TimeoutError):
+            failed = f.sync()
+            self.assertEqual(f.sync()["stalls"], 2)
+        states = {"jira": failed}
+        health.defer(f.cfg, health.concerns(f.cfg, states))
+        self.assertIn("withheld", health.summary(f.cfg, states))
+        self.assertTrue(f.sync()["recovered"])
+        self.assertFalse(f.sync()["recovered"])
+
+    def test_timer_status(self):
+        from commands import schedule
+        from core import health
+        from datetime import datetime, timezone
+        with tempfile.TemporaryDirectory() as root:
+            cfg = dict(state=dict(local_path=root), _config_path="cfg")
+            self.assertFalse(health.automation(cfg))
+            job = dict(name="knowledge", args=["--scheduled", "--config", "cfg"],
+                       created="2025-01-01T00:00:00+00:00")
+            schedule._save(cfg, dict(jobs=[job]))
+            self.assertIn("unconfirmed", health.automation(cfg, datetime(2025,1,2,tzinfo=timezone.utc)))
+            schedule._save(cfg, dict(jobs=[dict(job, registration="failed")]))
+            self.assertIn("failed", health.automation(cfg))

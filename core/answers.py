@@ -438,6 +438,12 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         result.update(coverage=latest, gaps=["Evidence or access changed. Run the question again."])
         return result
     gaps = result["gaps"]
+    from core import health
+    if any(s.startswith("files:") and (v.get("limitations") or health.limitation(v))
+           for s, v in coverage.items()):
+        gaps.append("Some files were skipped or unavailable. Check pm knowledge status.")
+    if any(v.get("decline") for v in coverage.values()):
+        gaps.append("Coverage fell. Check removals and access before relying on absence.")
     if not coverage or any(state["status"] != "complete" for state in coverage.values()):
         gaps.append("Coverage incomplete. Unverified sources withheld.")
         result["next_action"] = "Check pm knowledge status and run pm knowledge sync."
@@ -456,8 +462,6 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         file_warning = True
         gaps.append("File extracts are leads. Confirm authority, effective dates and competing copies at source.")
         result["next_action"] = "Inspect the location with pm knowledge show REFERENCE. Check the original."
-    if any(s.startswith("files:") and v.get("limitations") for s, v in coverage.items()):
-        gaps.append("Some files were skipped. Check pm knowledge status.")
     if hints:
         gaps.append("Semantic leads only. Verify relevance against the cited passages.")
         if capped:

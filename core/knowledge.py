@@ -261,7 +261,11 @@ def _elapsed(state):
 
 
 def _new_scan(state, started, prior=None):
+    previous = state.get("comparison")
+    if state.get("finished"):
+        previous = [state["indexed"], (state.get("files") or {}).get("unreadable", 0)]
     return dict(generation=uuid.uuid4().hex, started=started, cursor=None, visited=[],
+                comparison=previous, recovering=state["status"] in ("unavailable", "restricted", "stale"),
                 prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
                 scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
                 duplicates=0, unchanged=0, excluded=0, pages=0, removed=0,
@@ -290,6 +294,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
             state = _new_scan(state, now(), prior)
         else:
+            if state["status"] in ("interrupted", "unavailable"):
+                state["recovering"] = True
             state.pop("retry_at", None)
             state.update(status="interrupted", automatic="", failed=0, uncommitted=0, reason="")
         _save(db, source, signature, state)
@@ -383,6 +389,14 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     state["removed"] = _remove(db, source, state["generation"])
                     state.update(status="complete", finished=now(), visited=[], prior=None)
                     state["last_complete"] = state["finished"]
+                    state["recovered"] = state.pop("recovering", False)
+                    if state.get("comparison"):
+                        old, unreadable = state["comparison"]
+                        new = state["indexed"]
+                        missed = state.get("files", {}).get("unreadable", 0)
+                        if new < old or missed > unreadable:
+                            state["decline"] = (f"Indexed {old} to {new}. Unreadable {unreadable} to {missed}. "
+                                                "Check removals, permissions and originals.")
                 _save(db, source, signature, state)
             pending = 0
             note(f"{source}: {state['scanned']} scanned, {state['retrieved']} retrieved, "

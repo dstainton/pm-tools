@@ -191,7 +191,7 @@ def _add(cfg, args):
         if not os.path.isabs(paths.local_dir(cfg)):
             sys.exit("Use an absolute state.local_path so scheduled refresh reaches the same snapshot.")
         when.update(kind="daily", days=["daily"])
-        extra = ["refresh", "--pages", "200", "--config", os.path.abspath(cfg["_config_path"])]
+        extra = ["refresh", "--scheduled", "--pages", "200", "--config", os.path.abspath(cfg["_config_path"])]
     if any("\n" in value or "\r" in value for value in extra):
         sys.exit("Use single-line scheduler arguments.")
     job = {
@@ -200,6 +200,9 @@ def _add(cfg, args):
         "args": extra,
         **when,
     }
+    if name == "knowledge":
+        from core.knowledge import now
+        job["created"] = now()
     if name != "knowledge" and cfg.get("_config_path"):
         job["config"] = os.path.abspath(cfg["_config_path"])
         if any(c in job["config"] for c in "\r\n"):

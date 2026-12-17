@@ -66,7 +66,7 @@ def snapshot(cfg, args):
                     issues.append("last refresh " + refresh["result"])
                 if not coverage:
                     return "Knowledge unconfigured. See pm knowledge status."
-                verified = min((v.get("finished", "") for v in coverage.values()
+                verified = min((v.get("started", "") for v in coverage.values()
                                 if v["status"] == "complete"), default="")
                 if issues:
                     last = ", ".join(f"{s} {v['last_complete'][:16]}" for s, v in coverage.items()
@@ -75,7 +75,7 @@ def snapshot(cfg, args):
                             + (" | last verified UTC " + last if last else "")
                             + ". Run pm knowledge status for recovery.")
                 skipped = [s for s, v in coverage.items() if s.startswith("files:") and v.get("limitations")]
-                return ("Knowledge ready | verified since " + verified[:16] + " UTC"
+                return ("Knowledge " + ("limited" if skipped else "ready") + " | earliest scan start " + verified[:16] + " UTC"
                         + (" | skips in " + ", ".join(skipped) + ". See pm knowledge status." if skipped else ""))
             products_in = [knowledge_cli._scope(cfg["products"], v.strip())
                            for v in (getattr(args, "product", None) or "").split(",") if v.strip()]

@@ -547,6 +547,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
 
     if bundle.get("scope"):
         lines.insert(1, "Scope | " + bundle["scope"])
+    if bundle.get("guide"):
+        lines.insert(2, bundle["guide"])
     limited = bundle.get("jira_limited")
     if limited:
         lines.insert(0, "Jira incomplete. Check access and limits, then retry with --refresh.")
@@ -721,10 +723,15 @@ def run_today(cfg, args):
         text = json.dumps({"actions": actions}, indent=2, default=str)
     else:
         from commands import awareness
+        from core import health
+        warning = health.summary(cfg)
+        if warning:
+            print(warning, file=sys.stderr, flush=True)
         status = awareness.snapshot(cfg, args)
         bundle, actions, aging = _prepare_today(cfg, args)
         bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
                                                      getattr(args, "workstream", None)))) or "All configured workstreams"
+        bundle["guide"] = "Choose a task or resume work with pm today --guided."
         bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
         text = render_screen(bundle, actions, aging, cfg=cfg,
                              links=terminal_links() and not getattr(args, "plain", False),
