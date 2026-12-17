@@ -57,6 +57,16 @@ class SelectionTests(unittest.TestCase):
         self.access.side_effect = OSError("permission unknown")
         self.assertIn("withheld", self.read("22"))
 
+    def test_live_child_conflict_withholds_whole_selection(self):
+        from core import live
+        self.assertIn("manual routing", self.read("22", "23"))
+        with patch("core.sources.list_confluence_comments", return_value=([dict(
+                id="900", body={"storage": {"value": "Reconsidered"}})], False)):
+            live.read(self.f.db, self.cfg, "page", "22")
+        self.assertIn("withheld", self.read("22", "23"))
+        self.assertNotIn("manual routing", self.read("22"))
+        self.assertIn("automatic", self.read("23"))
+
     def test_project_inherited_from_product(self):
         self.f.cfg["products"][0]["project"] = "OTHER"
         self.f.sync("confluence")

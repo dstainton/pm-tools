@@ -248,6 +248,8 @@ class Families(Case):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE live_checks(seq INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT,
+                    unit TEXT, stamp REAL, parent TEXT, proof TEXT, UNIQUE(source,unit))""")
         db.execute("CREATE TABLE evidence AS SELECT '' AS doc_id,'' AS source,'' AS metadata WHERE 0")
         with db:
             db.executemany("INSERT INTO evidence VALUES(?,?,?)", self.db.execute(
@@ -257,6 +259,7 @@ class Families(Case):
         self.assertNotIn("family", [r[1] for r in db.execute("PRAGMA table_info(evidence)")])
         live_checks.create(db)
         live_checks.create(db)
+        self.assertIn("condition", [r[1] for r in db.execute("PRAGMA table_info(live_checks)")])
         self.assertEqual(db.execute("SELECT count(*) FROM evidence WHERE family=?", (k.digest("APP-1"),)).fetchone()[0], 3)
         plan = db.execute("EXPLAIN QUERY PLAN SELECT doc_id,metadata FROM evidence WHERE source=? AND family=?",
                           ("jira", k.digest("APP-1"))).fetchone()

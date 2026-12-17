@@ -96,7 +96,8 @@ CATALOGUE = {
     },
     "knowledge": {
         "summary": "Ask questions, search approved evidence and check local coverage.",
-        "examples": ("pm knowledge add-folder", "pm knowledge sync", "pm knowledge status", 'pm knowledge ask "What changed for APP-17?"',
+        "examples": ("pm knowledge add-folder", "pm knowledge sync", "pm knowledge sync --continue",
+                     "pm knowledge sync --issue APP-17", "pm knowledge status", 'pm knowledge ask "What changed for APP-17?"',
                      'pm knowledge search "capacity"',
                      "pm knowledge show REFERENCE", "pm knowledge resume routing --inspect 1", "pm knowledge purge --yes"),
         "related": ("setup", "doctor", "assess"),

@@ -10,8 +10,11 @@ def create(db):
         seq INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, unit TEXT, stamp REAL, parent TEXT,
         UNIQUE(source,unit))""")
 
+    additions = {"proof": "TEXT", "boundary": "TEXT", "episode": "INTEGER",
+                 "direct": "INTEGER DEFAULT 1", "condition": "TEXT DEFAULT 'held'"}
+
     def pending():
-        return ("proof" not in {r[1] for r in db.execute("PRAGMA table_info(live_checks)")},
+        return (additions.keys() - {r[1] for r in db.execute("PRAGMA table_info(live_checks)")},
                 "family" not in {r[1] for r in db.execute("PRAGMA table_info(evidence)")})
 
     if not any(pending()):
@@ -21,12 +24,8 @@ def create(db):
     with db:
         db.execute("BEGIN IMMEDIATE")
         checks, families = pending()
-        if checks:
-            db.execute("ALTER TABLE live_checks ADD COLUMN proof TEXT")
-            db.execute("ALTER TABLE live_checks ADD COLUMN boundary TEXT")
-            db.execute("ALTER TABLE live_checks ADD COLUMN episode INTEGER")
-            db.execute("ALTER TABLE live_checks ADD COLUMN direct INTEGER DEFAULT 1")
-            db.execute("ALTER TABLE live_checks ADD COLUMN condition TEXT DEFAULT 'held'")
+        for column in sorted(checks):
+            db.execute(f"ALTER TABLE live_checks ADD COLUMN {column} {additions[column]}")
         if families:
             db.execute("ALTER TABLE evidence ADD COLUMN family TEXT")
             for row in db.execute("SELECT doc_id,metadata FROM evidence ORDER BY rowid"):
