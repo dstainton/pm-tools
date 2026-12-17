@@ -66,6 +66,18 @@ def check(path, expected):
         sys.exit("File changed during this operation. Reopen it before trying again.")
 
 
+def commit_temp(temp, path):
+    """Retry only the closed local rename on bounded Windows sharing errors."""
+    for delay in (.025, .05, .1, .2, None):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError as exc:
+            if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                raise
+            time.sleep(delay)
+
+
 @contextlib.contextmanager
 def replacement(path):
     temp = None
@@ -76,15 +88,8 @@ def replacement(path):
             yield fh
             fh.flush()
             os.fsync(fh.fileno())
-        for delay in (.025, .05, .1, .2, None):
-            try:
-                os.replace(temp, path)
-                temp = None
-                break
-            except PermissionError as exc:
-                if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
-                    raise
-                time.sleep(delay)
+        commit_temp(temp, path)
+        temp = None
     finally:
         if temp:
             with contextlib.suppress(OSError):

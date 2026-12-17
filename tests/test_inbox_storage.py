@@ -107,6 +107,32 @@ class InboxStorageTests(unittest.TestCase):
             self.assertEqual(list(self.root.iterdir()), [self.path])
         self.assertNotIn("Dropped", self.output.getvalue())
 
+    def test_windows_sharing_retries_only_the_prepared_rename(self):
+        from core import state
+        original = os.replace
+        busy = PermissionError()
+        busy.winerror = 32
+        attempts = []
+
+        def transient(src, dest):
+            attempts.append((src, dest))
+            if len(attempts) % 2:
+                raise busy
+            original(src, dest)
+
+        with patch("os.replace", side_effect=transient), patch("core.resources.time.sleep"):
+            self.capture()
+            state.save_state(str(self.root / "memory.json"), {"saved": True})
+        self.assertEqual(len(attempts), 4)
+        self.assertEqual(attempts[0], attempts[1])
+        self.assertEqual(attempts[2], attempts[3])
+        self.assertEqual(inbox._load(self.cfg)["next"], 2)
+        before = self.path.read_bytes()
+        with patch("os.replace", side_effect=busy) as replace, patch("core.resources.time.sleep"):
+            self.failure(lambda: inbox._drop(self.cfg, self.args), "Could not save")
+        self.assertEqual(replace.call_count, 5)
+        self.assertEqual(before, self.path.read_bytes())
+
     def test_temporary_handle_closed_before_same_directory_replace(self):
         replace = os.replace
         handles = []

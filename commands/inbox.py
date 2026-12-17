@@ -10,7 +10,7 @@ import os
 import sys
 import tempfile
 
-from core import conventions, model, paths, products as product_core, prompts, writes
+from core import conventions, model, paths, products as product_core, prompts, resources, writes
 
 
 def _invalid_number(value):
@@ -134,7 +134,7 @@ def _save(cfg, store):
             fh.flush()
             os.fsync(fh.fileno())
         # Windows requires the temporary handle to be closed before replacement.
-        os.replace(temp, path)
+        resources.commit_temp(temp, path)
         temp = None
     except (OSError, TypeError, ValueError, RecursionError):
         sys.exit("Could not save inbox.json. The previous inbox is unchanged. "
@@ -152,9 +152,6 @@ def _remove_file(path):
     except OSError:
         print(f"Could not remove {os.path.basename(path)}. Check folder permissions.",
               file=sys.stderr)
-
-
-from core import resources
 
 
 @resources.serialized(paths.inbox_path, "inbox")
