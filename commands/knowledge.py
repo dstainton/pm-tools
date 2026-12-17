@@ -42,6 +42,8 @@ def _run(db, cfg, args):
     action = args.action
     saved = None
     targets = _targets(args)
+    if getattr(args, "adaptive", False) and not (action == "refresh" and args.scheduled):
+        raise InputError("Adaptive mode is reserved for approved scheduled refreshes.")
     folder = getattr(args, "folder", None)
     question = getattr(args, "question", None)
     if action not in ("sync", "refresh") and (targets or folder or question or

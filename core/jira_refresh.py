@@ -42,11 +42,13 @@ def _expanded(page, field):
     return rows
 
 
-def bulk(jira, inventory):
+def bulk(jira, inventory, *, by_key=False):
     """Reconcile by stable identity, irrespective of response order."""
     if not inventory:
         return []
     expected = {str(r["id"]): r["key"] for r in inventory if r.get("id")}
+    if by_key:
+        expected = {r["key"]: r["key"] for r in inventory}
     if len(expected) != len(inventory) or len(inventory) > BATCH:
         raise Fault("pagination", "Jira batch")
     response = sources.send("POST", sources._api(jira, "issue/bulkfetch"),
@@ -64,7 +66,7 @@ def bulk(jira, inventory):
             raise Fault("pagination")
         rows = []
         for row in fallback["issues"]:
-            if row["key"] != expected.pop(str(row["id"]), None):
+            if row["key"] != expected.pop(row["key"] if by_key else str(row["id"]), None):
                 raise Fault("scope")
             rows.append((row, {}))
         if expected:
@@ -76,7 +78,7 @@ def bulk(jira, inventory):
         raise Fault("record", "Jira batch errors")
     result = []
     for item in payload["issues"]:
-        key = expected.pop(str(item["id"]), None)
+        key = expected.pop(item["key"] if by_key else str(item["id"]), None)
         if not key:
             raise Fault("pagination", "Jira batch identity")
         check(item, key)

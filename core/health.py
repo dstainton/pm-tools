@@ -71,7 +71,7 @@ def _timer(cfg, now=None):
         if job.get("created") and start < datetime.fromisoformat(job["created"]):
             last = None
             start = datetime.fromisoformat(job["created"])
-        if now - start > timedelta(hours=13):
+        if now - start > timedelta(hours=job.get("interval", 12) + 1):
             return alert("Expected refresh overdue. Scheduled start unconfirmed.", "unconfirmed")
         if not last and job.get("registration") != "registered":
             return alert("Crontab snippet saved. Installation unconfirmed.", "unconfirmed")

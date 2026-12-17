@@ -10,7 +10,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Command,
     [Parameter(Mandatory = $true)][string]$Kind,
     [Parameter(Mandatory = $true)][string]$Time,
-    [string]$Days = "mon,tue,wed,thu,fri"
+    [string]$Days = "mon,tue,wed,thu,fri",
+    [ValidateSet(1,2,3,4,6,12)][int]$Hours = 12
 )
 
 $taskPath = "\pm\"
@@ -28,7 +29,7 @@ $minute = [int]$parts[1]
 $at = Get-Date -Hour $hour -Minute $minute -Second 0
 
 if ($Kind -eq "daily") {
-    $trigger = New-ScheduledTaskTrigger -Once -At $at -RepetitionInterval (New-TimeSpan -Hours 12)
+    $trigger = New-ScheduledTaskTrigger -Once -At $at -RepetitionInterval (New-TimeSpan -Hours $Hours)
 } elseif ($Kind -eq "weekdays") {
     $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At $at
 } else {

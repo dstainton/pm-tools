@@ -645,6 +645,8 @@ def build_parser():
                          help="What to do (default: list)")
     p_sched.add_argument("target", nargs="?",
                          help="The command to add or the job to remove")
+    p_sched.add_argument("--every-hours", type=int, choices=(1, 2, 3, 4, 6, 12),
+                         help="With add knowledge, opt into daytime batches and periodic full verification")
     p_sched.add_argument("--at", metavar="HH:MM",
                          help="Weekday time, e.g. 08:30 (knowledge repeats every 12 hours)")
     p_sched.add_argument("--weekly", metavar="DAY@HH:MM",
@@ -791,6 +793,7 @@ def build_parser():
     p_knowledge.add_argument("--document", help="Read just this relative path within --folder")
     p_knowledge.add_argument("--question", help="Find relevant live extracts for this question")
     p_knowledge.add_argument("--pages", type=int, default=20, help="Inventory page budget per source for sync")
+    p_knowledge.add_argument("--adaptive", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--restart", action="store_true", help="Restart an unfinished sync")
     p_knowledge.add_argument("--limit", type=int, default=5, help="Show 1 to 50 results")
@@ -1019,7 +1022,9 @@ def _main(argv=None):
         with progress.running():
             knowledge.run(cfg, args)
         return
-    if command == "today" and args.guided:
+    home = (command == "today" and not any((args.json, args.plain, args.product, args.workstream,
+            args.cached, args.refresh, args.all, args.out)) and setup._tty() and sys.stdout.isatty())
+    if command == "today" and (args.guided or home and not cfg["workstreams"]):
         from commands import intentions
         return intentions.run(cfg, args)
     if not cfg["workstreams"] and command not in (
@@ -1074,6 +1079,14 @@ def _main(argv=None):
 
     with progress.running():
         args.func(cfg, args)
+    if home:
+        from commands import intentions
+        progress.finish()
+        try:
+            if setup._ask("Open tasks, refresh or resume saved work? [y/N] ").casefold() in ("y", "yes"):
+                intentions.run(cfg, args)
+        except EOFError:
+            pass
 
 
 if __name__ == "__main__":

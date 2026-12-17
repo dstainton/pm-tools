@@ -145,10 +145,15 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
                     if age < MAX_AGE / 2:
                         note(f"{source} already verified. Continuing other sources.")
                         continue
+            if scheduled and mode == "auto" and source != "jira" and prior["status"] == "complete":
+                age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
+                if 0 <= age < MAX_AGE / 2:
+                    note(f"{source} still verified. Scheduled daytime pass checks Jira only.")
+                    continue
             (start or note)(f"Collecting {source} evidence and indexing locally")
             choice = mode
             if choice == "auto":
-                full = prior.get("last_full") or prior.get("started")
+                full = prior.get("last_full") if "last_full" in prior else prior.get("started")
                 elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(full)).total_seconds() if full else MAX_AGE
                 choice = "incremental" if prior["status"] == "complete" and 0 <= elapsed < MAX_AGE / 2 else "full"
             states[source] = sync(db, cfg, source, pages, restart, note, scheduled=scheduled, mode=choice)
@@ -393,7 +398,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
             retry_inventory = restart and state.get("inventory_changed")
-            full = state.get("last_full") or (state.get("started") if state.get("finished") else None)
+            full = state.get("last_full", state.get("started") if state.get("finished") else None)
             state = _new_scan(state, now(), prior)
             state.update(before_live=live_checks.sequence(db), mode="full" if restart else mode, last_full=full)
             if retry_inventory:

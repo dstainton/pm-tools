@@ -203,3 +203,34 @@ class Immediate(Case):
             with self.assertRaises(PermissionError):
                 self.run_cli("sync", "--folder", "Plans", "--document", "../Plan.txt")
         self.assertEqual(self.run_cli("sync", "--folder", "Plans")["coverage"]["files:Plans"]["indexed"], 1)
+
+
+class Everyday(Case):
+    def test_approved_timer_and_default_selection(self):
+        from commands import schedule
+        from argparse import Namespace
+        self.cfg["_config_path"] = str(self.f.path / "config.yaml")
+        with patch("commands.schedule._register_windows", return_value=None):
+            schedule._add(self.cfg, Namespace(target="knowledge", at="06:15", every_hours=4))
+        job = schedule._store(self.cfg)["jobs"][0]
+        self.assertIn("15 6,10,14,18,22,2 * * *", schedule.cron_line(job))
+        self.assertIn("--adaptive", job["args"])
+        self.assertEqual(self.run_cli("sync", "--source", "jira")["coverage"]["jira"]["mode"], "full")
+        with patch("core.sources.send", side_effect=Batched.read.__get__(self)):
+            self.assertEqual(self.run_cli("sync", "--source", "jira")["coverage"]["jira"]["mode"], "incremental")
+
+    def test_product_and_workstream(self):
+        with patch("core.sources.send", side_effect=Immediate.get.__get__(self)):
+            for flag, value in [("--product", "P"), ("--workstream", "W")]:
+                self.assertEqual(self.run_cli("sync", flag, value)["checked"], 1)
+            with self.assertRaises(ValueError):
+                self.run_cli("sync", "--full", "--issue", "APP-1")
+            with self.assertRaises(ValueError):
+                self.run_cli("sync", "--issue", "OTHER-1")
+
+    def test_home_live_navigation(self):
+        from commands import intentions
+        with patch("commands.setup._ask", side_effect=["1", "APP-1", "meeting"]), \
+                patch("commands.maintenance.invoke") as invoke:
+            intentions.refresh(self.cfg)
+        invoke.assert_called_once_with(self.cfg, "knowledge", "sync", "--issue=APP-1", "--question=meeting")

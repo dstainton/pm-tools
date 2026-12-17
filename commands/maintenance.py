@@ -141,6 +141,9 @@ def action(cfg, name, items, states):
                 print("Expected counts saved. Access, omissions and verification deadline unchanged.")
                 return
         return verify(cfg, source)
+    if name == "refresh":
+        from commands import intentions
+        return intentions.refresh(cfg)
     if name == "review":
         health.remember(cfg, review=True)
         invoke(cfg, "setup", "--review")
@@ -158,10 +161,12 @@ def action(cfg, name, items, states):
     elif name == "timer":
         invoke(cfg, "schedule")
         print("Saving a schedule can register a Windows task. On Unix install the snippet separately.")
-        if consent("Set or replace the knowledge refresh every 12 hours for all configured sources?"):
-            at = setup._ask("First local start [06:30] ") or "06:30"
-            if consent(f"Approve recurring reads and index updates starting at {at}?"):
-                invoke(cfg, "schedule", "add", "knowledge", "--at", at)
+        hours = choose("Refresh interval. Full check after 12 hours, batch checks in between.",
+                       [(f"Every {n} hours", n) for n in (4, 2, 6, 12)] + [("Every hour", 1)])
+        at = setup._ask("First local start [06:30] ") or "06:30"
+        if consent(f"Replace the knowledge schedule? Check Jira every {hours} "
+                   f"hours starting at {at}. Recheck all sources at least every 12 hours when available."):
+            invoke(cfg, "schedule", "add", "knowledge", "--at", at, "--every-hours", str(hours))
     elif name == "setup":
         invoke(cfg, "setup", "--guided")
     elif name == "verify":
@@ -192,7 +197,7 @@ def run(cfg, args):
                         print(cli._safe(reason))
                     options.append(("Recommended • " + item.message, item.action))
                 options.append(("Manage individual checks and reminders", "incidents"))
-            options += [("Verify a source", "verify"), ("Add or change a folder", "folder"),
+            options += [("Refresh or read current information", "refresh"), ("Verify a source", "verify"), ("Add or change a folder", "folder"),
                         ("Manage Confluence links and registers", "wiki"), ("Show active settings", "settings"),
                         ("Review upgrade and optional settings", "review"), ("Check live access", "check"),
                         ("Add product or workstream", "setup"), ("Review automation", "timer"),

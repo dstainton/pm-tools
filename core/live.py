@@ -68,13 +68,20 @@ def _jira(cfg, kind, value, seen, note):
     if kind in ("issue", "epic"):
         feed.members = {p: {} for p in feed.plan}
     ids = set()
-    for key in keys:
-        seen[key] = []
-        row = jira_refresh.issue(feed.block, key)
-        if str(row["id"]) in ids:
-            raise Fault("pagination")
-        ids.add(str(row["id"]))
-        seen[key] = [r for r in feed._issue(row, project_for(key)) if r]
+    for start in range(0, len(keys), jira_refresh.BATCH):
+        portion = keys[start:start + jira_refresh.BATCH]
+        seen.update({key: [] for key in portion})
+        if len(portion) == 1:
+            rows = [(jira_refresh.issue(feed.block, portion[0]), {})]
+        else:
+            rows = jira_refresh.bulk(feed.block, [{"key": key} for key in portion], by_key=True)
+        for row, children in rows:
+            key = row["key"]
+            jira_refresh.check(row, key)
+            if str(row["id"]) in ids:
+                raise Fault("pagination")
+            ids.add(str(row["id"]))
+            seen[key] = [r for r in feed._issue(row, project_for(key), children) if r]
 
 
 def _wiki(cfg, kind, value, seen, note, space):
@@ -135,6 +142,10 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
     cfg = knowledge._uncached(cfg)
     if kind == "url":
         kind, value, space = link(cfg, value)
+    if kind == "tree" and value.startswith("https://"):
+        target, value, space = link(cfg, value)
+        if target != "page":
+            raise InputError("Choose a Confluence page.")
     source = root if kind == "document" else "confluence" if kind in ("page", "tree", "register") else "jira"
     if source not in knowledge_sources.configured(cfg) or not knowledge._unchanged(cfg):
         raise InputError("Check the active settings and approved source before reading.")

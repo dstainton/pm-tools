@@ -82,7 +82,8 @@ def cron_line(job, pm="pm"):
     prefix = shlex.join(["--config", job["config"]]).replace("%", r"\%") + " " if job.get("config") else ""
     cmd = f"{pm} {prefix}{job['command']}" + (f" {args}" if args else "")
     if job["kind"] == "daily":
-        return f"{int(minute)} {int(hour)},{(int(hour)+12)%24} * * * {cmd}"
+        hours = ",".join(str((int(hour)+step) % 24) for step in range(0, 24, job.get("interval", 12)))
+        return f"{int(minute)} {hours} * * * {cmd}"
     elif job["kind"] == "weekdays":
         dow = "1-5"
     else:
@@ -123,7 +124,7 @@ def _register_windows(job):
              "-Command", subprocess.list2cmdline(args),
              "-Kind", job["kind"],
              "-Time", job["time"],
-             "-Days", ",".join(job["days"])],
+             "-Days", ",".join(job["days"]), "-Hours", str(job.get("interval", 12))],
             check=False, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
         return f"PowerShell could not run: {explain(exc)}"
@@ -155,6 +156,9 @@ def _add(cfg, args):
     if not command:
         sys.exit("Which command? e.g.  pm schedule add today --at 08:30")
     name = command.lower()
+    interval = getattr(args, "every_hours", None)
+    if interval and name != "knowledge":
+        sys.exit("Choose knowledge for a recurring refresh.")
     if name != "knowledge" and (name in UNSAFE or name not in SAFE):
         sys.exit(f"`pm {command}` is not safe unattended. "
                  f"Schedule one of: {', '.join(sorted(SAFE))}.")
@@ -203,6 +207,9 @@ def _add(cfg, args):
         **when,
     }
     if name == "knowledge":
+        if interval:
+            job["interval"] = interval
+            extra.append("--adaptive")
         from core.knowledge import now
         job["created"] = now()
     if name != "knowledge" and cfg.get("_config_path"):
@@ -215,7 +222,7 @@ def _add(cfg, args):
     _save(cfg, store)
     cron = _write_cron(cfg, store)
     label = "Saved" if name == "knowledge" else "Scheduled"
-    frequency = "every 12 hours starting" if name == "knowledge" else when["kind"]
+    frequency = f"every {interval or 12} hours starting" if name == "knowledge" else when["kind"]
     print(f"{label} {name} ({frequency} at {when['time']}).")
     if os.name == "nt":
         problem = _register_windows(job)
@@ -244,7 +251,7 @@ def _list(cfg, args):
     print("SCHEDULE")
     print("")
     for job in jobs:
-        days = "every 12 hours" if job["name"] == "knowledge" else ",".join(job.get("days") or [])
+        days = f"every {job.get('interval', 12)} hours" if job["name"] == "knowledge" else ",".join(job.get("days") or [])
         extra = " ".join(job.get("args") or [])
         print("  " + job.get("registration", "Check scheduler registration"))
         print(f"  {job['name']:<12} {job['kind']:<8} {job['time']}  "
