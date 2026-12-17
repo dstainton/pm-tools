@@ -8,6 +8,8 @@ The first run uses `comments.report_days` and does not treat the open
 sprint, or the whole backlog, as new.
 """
 
+from core import resources
+from core.diagnostics import explain
 import datetime as dt
 import hashlib
 import json
@@ -363,7 +365,7 @@ def gather(cfg, window, previous):
     try:
         found, skip_ids = registers.gather(cfg, {"start": start}, previous, tolerate_errors=True)
     except Exception as exc:
-        errors.append(f"Reading registers failed: {exc}")
+        errors.append(f"Reading registers failed: {explain(exc)}")
         found, skip_ids = [], set()
     if cfg.get("_register_incomplete"):
         errors.append("Register coverage incomplete. Check access and search limits.")
@@ -394,7 +396,7 @@ def gather(cfg, window, previous):
             got = pages.gather(cfg, ws, window={"start": start}, skip_ids=skip_ids, limited=limits)
         except Exception as exc:
             errors.append(
-                f"Reading Confluence for {ws.get('abbrev') or ws.get('name')} failed: {exc}")
+                f"Reading Confluence for {ws.get('abbrev') or ws.get('name')} failed: {explain(exc)}")
             got = []
         progress.note(f"{len(got)} pages")
         for page in got:
@@ -663,6 +665,8 @@ def _checkpoint(cfg):
 
 
 def run(cfg, args):
+    path, _ = _checkpoint(cfg)
+    expected = resources.revision(path)
     path, previous = _checkpoint(cfg)
     if not isinstance(previous, dict):
         previous = {}
@@ -682,16 +686,17 @@ def run(cfg, args):
         payload = gather(cfg, resolved, previous)
     except Exception as exc:
         progress.finish()
-        sys.exit(f"pm changes failed while reading: {exc}")
+        sys.exit(f"pm changes failed while reading: {explain(exc)}")
     progress.finish()
     text = render(payload)
     out_path = output.place(
         cfg, f"changes_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with output.required_file(out_path, path) as fh:
-        fh.write(text)
-    terminal.show(text, args)
-    sys.stdout.flush()
-    if not resolved.get("explicit") and not payload.get("errors"):
-        state.save_state(path, _memory(payload, previous))
+    with resources.publishing(path, expected, out_path):
+        with output.required_file(out_path, path) as fh:
+            fh.write(text)
+        terminal.show(text, args)
+        sys.stdout.flush()
+        if not resolved.get("explicit") and not payload.get("errors"):
+            state.save_state(path, _memory(payload, previous))
     print(f"\nDone. Changes written to: {out_path}")

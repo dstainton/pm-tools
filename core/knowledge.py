@@ -1,14 +1,16 @@
 """Private local evidence snapshot. Only complete, recent, matching scans are readable."""
+from core.diagnostics import InputError
 import hashlib
 import json
 import re
 import sqlite3
 import uuid
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from core.diagnostics import Fault, classify, explain
 from pathlib import Path
 
-from core import discovery_fts as fts, paths, sources
+from core import discovery_fts as fts, paths, sources, http, resources
 
 SOURCES = ("jira", "confluence")
 MAX_AGE = 86400
@@ -36,8 +38,19 @@ def _uncached(cfg):
     return clean
 
 
+# Only these entry fields have been proved irrelevant to issue membership and
+# file extraction. Keep new and custom fields in the deny-by-default signature.
+_WIKI_FIELDS = frozenset(("confluence_space", "confluence_page", "confluence_page_id",
+                          "confluence_cql", "confluence_labels"))
+
+
 def boundary(cfg, source):
     cfg = _uncached(cfg)
+    if source == "jira" or source.startswith("files:"):
+        for group in ("products", "workstreams"):
+            if cfg.get(group):
+                cfg[group] = [{k: v for k, v in entry.items() if k not in _WIKI_FIELDS}
+                              for entry in cfg[group]]
     if source.startswith("files:"):
         from core.file_sources import roots
         return digest([1, roots(cfg).get(source), cfg.get("products"), cfg.get("workstreams")])
@@ -45,8 +58,8 @@ def boundary(cfg, source):
     keys = [source, "products", "workstreams", "membership", "queries", "_queries"]
     if source == "confluence":
         keys += ["registers", "jira"]
-    # Pre-review scans lack complete membership and payload verification.
-    return digest([2, {key: cfg.get(key) for key in keys}])
+    # Pre-M6 scans lack inventory identity and hierarchy verification.
+    return digest([3, {key: cfg.get(key) for key in keys}])
 
 
 @contextmanager
@@ -55,7 +68,7 @@ def connect(cfg):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / "knowledge.sqlite"
     if path.is_symlink():
-        raise ValueError("Use a private local knowledge database")
+        raise InputError("Use a private local knowledge database")
     if not path.exists():
         path.touch(mode=0o600, exist_ok=False)
     db = sqlite3.connect(str(path))
@@ -82,6 +95,8 @@ def connect(cfg):
                 doc_id TEXT, project TEXT, product TEXT, stream TEXT,
                 PRIMARY KEY(doc_id,project,product,stream));
         """)
+        from core import live_checks
+        live_checks.create(db)
         yield db
     finally:
         db.close()
@@ -95,7 +110,7 @@ def writer(cfg):
         try:
             guard.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
-            raise ValueError("Knowledge busy or locked. Check pm knowledge status and retry later.") from exc
+            raise InputError("Knowledge busy or locked. Check pm knowledge status and retry later.") from exc
         try:
             yield
         finally:
@@ -107,39 +122,70 @@ def last_refresh(db):
     return dict(row) if row else {}
 
 
-def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None):
-    """Resume pending work without refreshing completed peers on every continuation."""
+def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full"):
+    """Plan each selected source independently. Continuation never starts new work."""
     if not 1 <= pages <= 10000:
-        raise ValueError("Use --pages from 1 to 10000 per source.")
+        raise InputError("Use --pages from 1 to 10000 per source.")
     states = status(db, cfg, selected)
-    pending = any(v["status"] in ("partial", "interrupted", "unavailable") for v in states.values())
+    activities = {}
     if scheduled:
         with db:
             db.execute("INSERT OR REPLACE INTO maintenance VALUES(1,?,NULL,'running or interrupted')", (now(),))
     try:
         for source, prior in states.items():
-            if not restart:
-                if scheduled and prior.get("restart_required"):
-                    note(f"{source}: {prior['reason']}")
-                    continue
-                if scheduled and prior["status"] == "stale" and not prior.get("finished"):
-                    note(f"{source} expired before verification. Check pm knowledge status.")
-                    continue
-                if prior["status"] == "complete" and pending:
-                    age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
-                    if age < MAX_AGE / 2:
-                        note(f"{source} already verified. Continuing other sources.")
-                        continue
-            (start or note)(f"Collecting {source} evidence and indexing locally")
-            states[source] = sync(db, cfg, source, pages, restart, note, scheduled=scheduled)
+            unfinished = prior["status"] in ("partial", "interrupted", "unavailable") and not prior.get("finished")
+            decision = recovery(prior)
+            skip = ""
+            if mode == "continue" and not unfinished:
+                skip = "No unfinished scan."
+            elif decision == "wait":
+                skip = "Waiting for the service."
+            elif not restart and (prior.get("restart_required") or prior.get("inventory_changed") and not scheduled
+                                  or scheduled and (decision in ("intervene", "access")
+                                                    or decision == "expired" and not prior.get("finished"))):
+                skip = "Review this source before retrying."
+            elif scheduled and mode == "auto" and source != "jira" and prior["status"] == "complete":
+                age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
+                if 0 <= age < MAX_AGE / 2 and not prior.get("held"):
+                    skip = "Recent check. Daytime refresh focuses on Jira."
+            if skip:
+                detail = skip + " No new check. Use guided Doctor, then Verify a source."
+                activities[source] = ("skipped", detail)
+                note(f"{source} skipped. {detail}")
+                continue
+            resumed = unfinished and not restart
+            choice = prior.get("mode", "full") if resumed else mode
+            if choice == "auto":
+                full = prior.get("last_full", prior.get("started"))
+                elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(full)).total_seconds() if full else MAX_AGE
+                choice = "incremental" if prior["status"] == "complete" and 0 <= elapsed < MAX_AGE / 2 else "full"
+            verb = "Resuming" if resumed else "Collecting"
+            (start or note)(f"{verb} {source} evidence and indexing locally")
+            result = sync(db, cfg, source, pages, restart, note, scheduled=scheduled, mode=choice)
+            activity = "resumed" if resumed else "refreshed" if result["status"] == "complete" else "attempted"
+            detail = ""
+            if resumed and mode == "full" and choice == "incremental":
+                remaining = pages - (result.get("pages", 0) - prior.get("pages", 0))
+                if result["status"] == "complete" and remaining > 0:
+                    note(f"{source} batch finished. Starting full verification.")
+                    sync(db, cfg, source, remaining, False, note, scheduled=scheduled, mode="full")
+                    detail = "Finished the batch and started full verification."
+                else:
+                    detail = "Full check still due. Choose Verify all sources in full again."
+            activities[source] = (activity, detail)
     except KeyboardInterrupt:
         if scheduled:
             with db:
                 db.execute("UPDATE maintenance SET finished=?,result='interrupted' WHERE id=1", (now(),))
         raise
     states = status(db, cfg, selected)
+    for source, (activity, detail) in activities.items():
+        states[source].update(activity=activity, detail=detail)
+        if mode == "full" and states[source].get("mode") == "incremental":
+            states[source]["full_due"] = True
     if scheduled:
-        outcome = "complete" if all(s["status"] == "complete" for s in states.values()) else "incomplete"
+        outcome = "complete" if all(s["status"] == "complete" and not s.get("held") and not s.get("full_due")
+                                    for s in states.values()) else "incomplete"
         with db:
             db.execute("UPDATE maintenance SET finished=?,result=? WHERE id=1", (now(), outcome))
     return states
@@ -171,18 +217,33 @@ def purge(db, sources=None):
         sources = available(db, {})
     with db:
         db.execute("BEGIN IMMEDIATE")
+        db.executemany('DELETE FROM live_waits WHERE source=?', [(s,) for s in sources])
+        db.executemany('DELETE FROM live_checks WHERE source=?', [(s,) for s in sources])
         removed = sum(_remove(db, s) for s in sources)
         db.executemany("DELETE FROM scans WHERE source=?", [(s,) for s in sources])
     return removed
 
 
+def _unchanged(cfg):
+    if not cfg.get("_revision"):
+        return True
+    try:
+        return resources.revision(cfg["_config_path"]) == cfg["_revision"]
+    except OSError:
+        return False
+
+
 def _scan(db, cfg, source):
+    if not _unchanged(cfg):
+        return {"status": "settings changed", "cause": "changed",
+                "reason": "Active settings changed. Reopen this command."}
     row = db.execute("SELECT * FROM scans WHERE source=?", (source,)).fetchone()
     if not row:
         return {"status": "not collected"}
     if row["boundary"] != boundary(cfg, source):
         return {"status": "settings changed"}
     state = json.loads(row["state"])
+    state["expires"] = (datetime.fromisoformat(state["started"]) + timedelta(seconds=MAX_AGE)).isoformat()
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(state["started"])).total_seconds()
     if not 0 <= age <= MAX_AGE:
         if not state.get("finished"):
@@ -195,9 +256,28 @@ def _scan(db, cfg, source):
 def status(db, cfg, sources=None):
     if sources is None:
         sources = available(db, cfg)
-    return {s: {k: v for k, v in _scan(db, cfg, s).items()
-                if k not in ("generation", "cursor", "visited", "plan", "prior")}
+    result = {s: {k: v for k, v in _scan(db, cfg, s).items()
+                if k not in ("before_live", "bound_plan", "generation", "cursor", "visited", "plan", "prior")}
             for s in sources}
+    for source, state in result.items():
+        from core import live_checks
+        wait = live_checks.wait_until(db, cfg, source)
+        if wait:
+            state["live_wait"] = wait
+        checks = db.execute("""SELECT coalesce(episode,seq),direct,cause FROM live_checks
+                             WHERE source=? AND (boundary IS NULL OR boundary=?)
+                             AND condition IN ('held','missing') ORDER BY unit""",
+                            (source, boundary(cfg, source))).fetchall()
+        if checks:
+            from core import live_recovery
+            from collections import Counter
+            state["live_causes"] = dict(Counter(row["cause"] for row in checks))
+            state.update(held=len(checks), direct_required=sum(row[1] for row in checks),
+                         live_episode=digest([row[0] for row in checks]))
+            state.setdefault("limitations", []).append(live_recovery.summary(source, state))
+        if state.get("started"):
+            state["recovery"] = recovery(state)
+    return result
 
 
 def _save(db, source, signature, state):
@@ -218,11 +298,15 @@ def _put(db, state, item):
         state["by_type"][kind] = state["by_type"].get(kind, 0) + 1
     meta = item["metadata"]
     raw = item["raw"]
-    ref = digest([identity, raw, meta, item["url"]])
+    from core import jira_time
+    revision = jira_time.semantic(raw) if kind == "event" else raw
+    ref = digest([identity, revision, meta, item["url"]])
     # How we acquired this revision can change without changing its identity.
     state["empty"] += int(meta["body_empty"])
     stored = dict(meta, reused_content=item["reused"], locator=dict(
         kind=kind, source_key=key, title=item["title"], url=item["url"]))
+    if item.get("history_route"):
+        stored["history_route"] = item["history_route"]
     text = item["text"]
     if not prior or prior["reference"] != ref:
         if text or item["title"].strip():
@@ -232,16 +316,19 @@ def _put(db, state, item):
             for table in ("discovery_fts", "discovery_labels_fts", "discovery_fts_documents",
                           "discovery_source_structure"):
                 db.execute(f"DELETE FROM {table} WHERE doc_id=?", (identity,))
-        fts._structure(db, identity, meta, item["structure"])
+        fts._structure(db, identity, meta, item["structure"], new_document=prior is None)
     elif prior["generation"] != state["generation"]:
         state["unchanged"] += 1
         if prior["scopes"] == encode(sorted(scopes)):
             db.execute("UPDATE evidence SET generation=?,retrieved=?,metadata=? WHERE doc_id=?",
                        (state["generation"], item["retrieved"], encode(stored), identity))
             return
-    db.execute("INSERT OR REPLACE INTO evidence VALUES(?,?,?,?,?,?,?,?,?)",
+    from core.live_checks import family
+    db.execute("""INSERT OR REPLACE INTO evidence
+               (doc_id,source,generation,reference,retrieved,raw,metadata,scopes,visibility,family)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
                (identity, source, state["generation"], ref, item["retrieved"], encode(raw),
-                encode(stored), encode(sorted(scopes)), "organizational"))
+                encode(stored), encode(sorted(scopes)), "organizational", family(kind, key, meta)))
     db.execute("DELETE FROM memberships WHERE doc_id=?", (identity,))
     db.executemany("INSERT INTO memberships VALUES(?,?,?,?)", [(identity, *s) for s in scopes])
 
@@ -254,46 +341,165 @@ def _counts(db, state):
                  metadata_only=state["empty"] - (total-indexed))
 
 
+def _elapsed(state):
+    return max(0, int((datetime.now(timezone.utc) - datetime.fromisoformat(state["started"])).total_seconds()))
+
+
 def _new_scan(state, started, prior=None):
+    previous = state.get("comparison")
+    if state.get("finished") and not state.get("decline"):
+        previous = [state["indexed"], (state.get("files") or {}).get("unreadable", 0)]
     return dict(generation=uuid.uuid4().hex, started=started, cursor=None, visited=[],
-                prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
+                bound_plan=state.get("bound_plan") or state.get("plan"),
+                comparison=previous, baseline=state.get("baseline") or previous,
+                **{k: state[k] for k in ("decline", "incident", "last_counts", "omissions") if k in state},
+                recovering=state["status"] in ("unavailable", "restricted", "stale"),
+                watermark=state.get("watermark"), prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
                 scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
                 duplicates=0, unchanged=0, excluded=0, pages=0, removed=0,
                 status="interrupted", failed=0, uncommitted=0, reason="")
 
 
-def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *, scheduled=False):
+def _compare(state):
+    """Keep one unresolved episode and one trusted measurement per boundary."""
+    counts = [state["indexed"], state.get("files", {}).get("unreadable", 0)]
+    # Persist the episode at verification time. Recovery and recurrence
+    # can both happen between visits to Today.
+    files = state.get("files", {})
+    gaps = [state.get("unindexed", 0), files.get("skipped_files", 0),
+            files.get("skipped_directories", 0), files.get("unreadable", 0),
+            int(bool(files) and not state["indexed"]), int(bool(files.get("descendants_unknown"))),
+            files.get("uncertain", 0)]
+    if any(gaps):
+        prior = state.get("omissions")
+        if not prior or any(a > b for a, b in zip(gaps, prior["counts"])):
+            prior = dict(episode=state["generation"])
+        state["omissions"] = dict(prior, counts=gaps)
+    else:
+        state.pop("omissions", None)
+    previous = state.get("last_counts")
+    if previous and state.get("incident") and (counts[0] < previous[0] or counts[1] > previous[1]):
+        state["incident"] = state["started"]
+    state["last_counts"] = counts
+    old, unreadable = state.get("baseline") or state.get("comparison") or counts
+    new, missed = counts
+    # Small changes in large populations are routine. Keep comparing to
+    # the trusted count so several small losses cannot mask a large one.
+    if (new < old and (state.get("decline") or old - new >= max(1, old * .05))) or missed > unreadable:
+        state["baseline"] = [old, unreadable]
+        state.setdefault("incident", state["started"])
+        state["decline"] = (f"Indexed {old} to {new}. Unreadable {unreadable} to {missed}. "
+                            "Check removals, permissions and originals.")
+    else:
+        state["baseline"] = [max(old, new), missed]
+        if state.pop("decline", None):
+            state["recovered"] = True
+        state.pop("incident", None)
+
+
+def accept_counts(db, cfg, source, observed):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        state = _scan(db, cfg, source)
+        if (state["status"] != "complete" or not state.get("decline")
+                or state["started"] != observed):
+            raise InputError("Coverage changed. Review the latest verified result first.")
+        state["baseline"] = [state["indexed"], state.get("files", {}).get("unreadable", 0)]
+        state.pop("decline")
+        state.pop("incident", None)
+        _save(db, source, boundary(cfg, source), state)
+
+
+def recovery(state):
+    """An instruction, independent of wording. Never grants read access."""
+    if state.get("live_wait") or state.get("retry_at") and now() < state["retry_at"]:
+        return "wait"
+    if state.get("stalls", 0) >= 3 or (state.get("restart_required") and state.get("restarted")):
+        return "intervene"
+    if state.get("inventory_changed") or state.get("restart_required"):
+        return "restart"
+    if state["status"] == "restricted":
+        return "access"
+    if state.get("cause") in ("scope", "changed") or state["status"] == "settings changed":
+        return "settings"
+    if state["status"] == "stale":
+        return "expired"
+    if state["status"] in ("partial", "interrupted", "unavailable"):
+        return "continue"
+    return "verify"
+
+
+@http.bounded_reads
+def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *, scheduled=False, mode="full"):
     """Commit each inventory page, its children and its continuation as a unit."""
-    from core import knowledge_sources, file_sources
+    from core import knowledge_sources, file_sources, live_checks
     files = file_sources.roots(cfg)
     if source not in (*SOURCES, *files) or pages < 1:
-        raise ValueError("Choose a supported source and a positive page budget")
+        raise InputError("Choose a supported source and a positive page budget")
     cfg = _uncached(cfg)
     signature = boundary(cfg, source)
     with db:
         db.execute("BEGIN IMMEDIATE")
         state = _scan(db, cfg, source)
-        if not restart and state.get("restart_required"):
+        if state.get("cause") == "changed" and not state.get("started"):
+            return state
+        decision = recovery(state)
+        if decision == "wait" or live_checks.wait_until(db, cfg, source):
+            return status(db, cfg, [source])[source]
+        if scheduled and not restart and decision in ("intervene", "access"):
+            return status(db, cfg, [source])[source]
+        if (not restart and decision in ("intervene", "restart")
+                and (state.get("restart_required") or (state.get("inventory_changed") and not scheduled))):
             return status(db, cfg, [source])[source]
         if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
+            retry_inventory = restart and state.get("inventory_changed")
+            full = state.get("last_full", state.get("started") if state.get("finished") else None)
             state = _new_scan(state, now(), prior)
+            state.update(before_live=live_checks.sequence(db), mode="full" if restart else mode, last_full=full)
+            if retry_inventory:
+                state["restarted"] = True
         else:
-            state.update(status="interrupted", failed=0, uncommitted=0, reason="")
+            if state["status"] in ("interrupted", "unavailable"):
+                state["recovering"] = True
+            state.pop("retry_at", None)
+            state.update(status="interrupted", automatic="", failed=0, uncommitted=0, reason="")
         _save(db, source, signature, state)
     pending = 0
-    recovery = {}
+    failure = {}
+    stage = "inventory"
+
+    def progress(message):
+        nonlocal stage
+        for word in ("comment", "event", "indexing", "project", "documents", "membership"):
+            if word in message:
+                stage = word
+                break
+        note(message)
+
     try:
         def previous(kind, key):
             instance = str(Path(files[source]["path"])) if source in files else cfg[source]["base_url"].rstrip("/")
             identity = digest([source, instance, kind, key])
-            row = db.execute("SELECT raw FROM evidence WHERE doc_id=? AND generation=?",
+            row = db.execute("SELECT raw FROM evidence WHERE doc_id=? AND generation=? AND visibility='organizational'",
                              (identity, state["prior"])).fetchone()
             return json.loads(row[0]) if row else None
 
         factory = file_sources.Feed if source in files else knowledge_sources.Feed
         inventory_start = now()
-        feed = factory(cfg, source, note, previous if state["prior"] else None)
+        feed = factory(cfg, source, progress, previous if state["prior"] else None)
+        feed.incremental = state.get("mode") == "incremental"
+        if source == "jira" and state["cursor"]:
+            for row in db.execute("""SELECT e.metadata FROM evidence e
+                    JOIN discovery_fts_documents d USING(doc_id)
+                    WHERE e.source=? AND e.generation=? AND d.kind='issue'""", (source, state["generation"])):
+                meta = json.loads(row[0])
+                feed.issue_ids.add(str(meta["locator"]["source_key"]))
+                feed.issue_keys.add(meta["issue_key"].casefold())
+            if len(feed.issue_keys) != state["by_type"].get("issue", 0):
+                raise Fault("storage", "Jira continuation")
+        if source == "confluence" and state.get("bound_plan") not in (None, feed.signature):
+            raise Fault("scope", "Confluence identity changed. Confirm a stable link")
         changed = state.get("inventory_changed") or state.get("plan", feed.signature) != feed.signature
         if changed and source in files:
             if not scheduled or state.get("restarted"):
@@ -304,14 +510,14 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 db.execute("BEGIN IMMEDIATE")
                 current = _scan(db, cfg, source)
                 if current.get("generation") != state["generation"] or current["status"] != "interrupted":
-                    raise ValueError("Collection changed or expired")
+                    raise Fault("changed")
                 state = _new_scan(state, inventory_start)
-                state.update(restarted=True, plan=feed.signature)
+                state.update(restarted=True, plan=feed.signature, before_live=live_checks.sequence(db))
                 _save(db, source, signature, state)
             feed.previous = None
             note(f"{source}: inventory changed. Rechecking this folder from the beginning once.")
         elif changed:
-            raise ValueError("Scope changed")
+            raise Fault("changed")
         if source in files:
             feed.notes["unreadable, encrypted or parser limit"] = state.get("excluded", 0)
             feed.notes = {k: v for k, v in feed.notes.items() if v}
@@ -320,29 +526,49 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         state["limitations"] = feed.limitations
         for _ in range(pages):
             cursor = state["cursor"]
+            stage = "inventory"
+            if not _unchanged(cfg):
+                raise Fault("changed")
             batch, following, excluded = feed.page(cursor)
             pending = len(batch)
-            note(f"{source}: indexing {len(batch)} retrieved observations, {excluded} excluded")
+            progress(f"{source}: indexing {len(batch)} retrieved observations, {excluded} excluded")
             if following and digest(following) in state["visited"]:
-                raise ValueError("Repeated source cursor")
+                raise Fault("pagination", "continuation")
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 current = _scan(db, cfg, source)
                 if (current.get("generation") != state["generation"] or current["cursor"] != cursor
                         or current["status"] != "interrupted"):
-                    raise ValueError("Concurrent collection")
+                    raise Fault("busy")
                 for item in batch:
                     _put(db, state, item)
                 state["scanned"] += len(batch) + excluded
                 state["excluded"] += excluded
+                if source in files:
+                    state["files"] = dict(feed.coverage, unreadable=state["excluded"],
+                                          skipped_files=feed.coverage["skipped_files"] + state["excluded"])
                 state["pages"] += 1
+                state["duration_seconds"] = _elapsed(state)
+                state.update(stage="saved", cause=None, stalls=0)
                 state["cursor"] = following
                 state["visited"].append(digest(following))
-                _counts(db, state)
+                if following is None or source != "jira":
+                    _counts(db, state)
+                else:
+                    # Each issue and child has a unique verified identity and a title.
+                    # Reconcile with FTS before making anything readable.
+                    state.update(committed=state["retrieved"], indexed=state["retrieved"],
+                                 metadata_only=state["empty"])
                 if following is None:
                     state["removed"] = _remove(db, source, state["generation"])
                     state.update(status="complete", finished=now(), visited=[], prior=None)
                     state["last_complete"] = state["finished"]
+                    state["watermark"] = state["started"]
+                    if state.get("mode", "full") == "full":
+                        state["last_full"] = state["started"]
+                    state["recovered"] = state.pop("recovering", False)
+                    live_checks.reconcile(db, source, state, signature)
+                    _compare(state)
                 _save(db, source, signature, state)
             pending = 0
             note(f"{source}: {state['scanned']} scanned, {state['retrieved']} retrieved, "
@@ -351,24 +577,38 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 return status(db, cfg, [source])[source]
         outcome, reason = "partial", "Page budget reached. Run sync again to continue."
     except KeyboardInterrupt:
+        with db:
+            saved = _scan(db, cfg, source)
+            if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
+                saved.update(cause="cancelled", stage=stage, duration_seconds=_elapsed(saved),
+                             reason="Interrupted. Run sync to continue from the last saved page.")
+                _save(db, source, signature, saved)
         raise
     except Exception as exc:
+        failure.update(cause=classify(exc), stage=getattr(exc, "stage", None) or stage)
         code = getattr(getattr(exc, "response", None), "status_code", None)
+        if code in (429, 500, 502, 503, 504):
+            seconds = http.retry_after_seconds(exc.response)
+            try:
+                deadline = datetime.now(timezone.utc) + timedelta(seconds=seconds)
+            except OverflowError:
+                deadline = datetime.max.replace(tzinfo=timezone.utc)
+            failure["retry_at"] = deadline.isoformat()
         if isinstance(exc, file_sources.InventoryChanged):
             outcome = "unavailable"
             if state.get("restarted"):
-                recovery["restart_required"] = True
+                failure["restart_required"] = True
                 reason = ("Folder keeps changing. Wait for a stable copy or narrow the folder, "
                           "then run pm knowledge sync --source files --restart.")
             else:
-                recovery["inventory_changed"] = True
+                failure["inventory_changed"] = True
                 reason = ("Folder changed. Scheduled refresh can restart once. "
                           "To retry now run pm knowledge sync --source files --restart.")
         elif isinstance(exc, file_sources.FileProblem):
-            recovery["restart_required"] = True
+            failure["restart_required"] = True
             outcome, reason = "unavailable", str(exc) + " Then run pm knowledge sync --source files --restart."
         elif code in (401, 403, 404) or isinstance(exc, PermissionError):
-            outcome, reason = "restricted", "Missing or denied access. Check permissions and sync again."
+            outcome, reason = "restricted", explain(exc) + " After restoring access, run sync again."
         elif source in files and isinstance(exc, OSError):
             outcome, reason = "unavailable", "Check the folder connection and access, then retry sync."
         elif isinstance(exc, sources.IncompleteMembership):
@@ -376,13 +616,24 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         elif isinstance(exc, sqlite3.Error):
             outcome, reason = "unavailable", "Storage or indexing failed. Check local storage and retry sync."
         else:
-            outcome, reason = "unavailable", "Check source access and scope. Retry sync or use --restart."
+            detail = "Jira membership. " if stage == "membership" else ""
+            outcome, reason = "unavailable", detail + explain(exc) + " Run sync to continue."
+            if classify(exc) in ("pagination", "changed"):
+                failure["restart_required"] = True
+                reason = explain(exc) + " Review the source before running sync --restart."
     with db:
         db.execute("BEGIN IMMEDIATE")
         saved = _scan(db, cfg, source)
         if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
-            saved.update(status=outcome, reason=reason, uncommitted=pending, failed=int(outcome != "partial"),
-                         **recovery)
+            if outcome != "partial":
+                stalls = saved.get("stalls", 0) + 1
+                failure["stalls"] = stalls
+                if stalls >= 3 or outcome == "restricted" or failure.get("restart_required"):
+                    failure["automatic"] = "Automatic continuation paused. Review access and retry manually."
+                else:
+                    failure["automatic"] = "A configured refresh can retry at its next eligible run."
+            saved.update(status=outcome, duration_seconds=_elapsed(saved), reason=reason, uncommitted=pending, failed=int(outcome != "partial"),
+                         **failure)
             _save(db, source, signature, saved)
     return status(db, cfg, [source])[source]
 
@@ -393,21 +644,23 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     from core import file_sources
     files = file_sources.roots(cfg)
     if source and source not in (*SOURCES, "files", *files):
-        raise ValueError("Choose jira, confluence or files")
+        raise InputError("Choose jira, confluence or files")
     if not 1 <= limit <= 50 or offset < 0:
-        raise ValueError("Use a limit of 1 to 50 and a non-negative offset")
+        raise InputError("Use a limit of 1 to 50 and a non-negative offset")
     sources = list(files) if source == "files" else [source] if source else [*SOURCES, *files]
+    from core.knowledge_sources import relevant
+    sources = relevant(cfg, sources, dict(product=product, workstream=workstream, project=project))
     where = ["e.visibility='organizational'"]
     params = []
     if inventory:
         if query is not None or reference is not None or page_id is not None:
-            raise ValueError("Use inventory alone")
+            raise InputError("Use inventory alone")
         fields = "d.body AS passage"
         join = "JOIN discovery_fts_documents d USING(doc_id)"
         order = "e.doc_id"
     elif page_id is not None:
         if source != "confluence" or reference is not None or query is not None:
-            raise ValueError("Specify one Confluence page")
+            raise InputError("Specify one Confluence page")
         where.append("d.kind='page' AND d.source_key=?")
         params.append(str(page_id))
         fields = "d.body AS passage"
@@ -415,7 +668,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
         order = "e.doc_id"
     elif reference is not None:
         if not re.fullmatch("[0-9a-f]{64}", reference):
-            raise ValueError("Copy the complete reference from knowledge search")
+            raise InputError("Copy the complete reference from knowledge search")
         where.append("e.reference=?")
         params.append(reference)
         fields = "d.body AS passage, st.structure_json AS structure, e.raw"
@@ -425,7 +678,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     else:
         terms = re.findall(r"[^\W_]+", query or "", re.UNICODE)
         if not terms or len(terms) > 24 or len(query) > 512:
-            raise ValueError("Search for 1 to 24 words (up to 512 characters)")
+            raise InputError("Search for 1 to 24 words (up to 512 characters)")
         where.append("discovery_fts MATCH ?")
         params.append(" AND ".join('"' + t + '"' for t in terms))
         fields = "snippet(discovery_fts,-1,'[',']',' ... ',24) AS passage"
@@ -435,7 +688,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     for column, name in (("project", project), ("product", product), ("stream", workstream)):
         if name is not None:
             if not name.strip():
-                raise ValueError("Provide a non-empty scope")
+                raise InputError("Provide a non-empty scope")
             filters.append(f"m.{column}=? COLLATE NOCASE")
             params.append(name.strip())
     if filters:
@@ -455,6 +708,12 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
             if key in row and row[key] is not None:
                 row[key] = json.loads(row[key])
         row.update(row["metadata"].pop("locator"))
+        if row["kind"] == "event":
+            from core import jira_time
+            stamp = jira_time.normalized(row["metadata"].get("event_at"))
+            row["metadata"].update(event_at=stamp, created_at=stamp)
+            for key in ("updated_at", "revision"):
+                row["metadata"][key] = jira_time.normalized(row["metadata"].get(key))
         if row["metadata"]["body_empty"]:
             if reference is None:
                 row["metadata_match"] = row["passage"]

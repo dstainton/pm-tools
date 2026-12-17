@@ -1,5 +1,7 @@
 # Knowledge integrity and information governance
 
+[Live material](REFRESH.md) may withhold conflicting indexed copies. It never establishes wider eligibility. Never treat a parent timestamp as evidence of child visibility. Match the complete observed family or keep conflicting material withheld. Test same-time changes, visibility loss, child pagination, older writers and absence warnings whenever changing [verification](m6/corrective/DESIGN.md).
+
 These permanent requirements apply from collection through answers, reports and external actions. They guide assessment of existing workflows and future changes.
 
 ## What an answer must establish
@@ -29,3 +31,7 @@ For example, when a new meeting note contradicts an accepted decision, cite both
 ## Evaluation
 
 Use representative synthetic product-management tasks with expected evidence, applicable dates, allowed audiences and known gaps. Check both missed evidence and unsupported conclusions. Include an older valid decision, a dated replacement, conflicting sources, outdated guidance, renamed products, missing evidence, unavailable and revoked sources, and private notes excluded from shared reports. Verify the cited passage supports each conclusion and that uncertainty survives summarization. Retain regressions and compare results before adding complexity.
+
+## M6 acceptance boundary
+
+Check the [source dependency map](m6/BOUNDARIES.md) before changing any fingerprint. Prove equivalence under relevant and irrelevant mutations, migration, rollback, permission loss, overlapping membership, resumed collection and exact revision access. Recheck saved investigations, approved report selections and embedding eligibility. Never use a timer start, a deferred alert or a complete traversal as proof of sufficient coverage. A failed required tree still withholds the entire Confluence scan. Keep disputed identities and unsupported provider states excluded.

@@ -27,6 +27,8 @@ comment (a shared Confluence space, registers, role) are not inserted
 either; `pm setup --section confluence` can write the space.
 """
 
+from core import resources
+from core.diagnostics import explain
 import difflib
 import os
 import re
@@ -64,7 +66,7 @@ def user_config_path(explicit=None):
                  "Create one with:  pm init")
     template = os.path.abspath(bundled_template_path())
     package_root = os.path.dirname(template)
-    if os.path.abspath(path) == template or _is_inside(path, package_root):
+    if os.path.islink(path) or _is_inside(os.path.realpath(path), os.path.realpath(package_root)):
         sys.exit(f"Refusing to edit {path}.\n"
                  "That file is part of the pm-tools install. "
                  f"Your config lives at {config_file()}.")
@@ -195,7 +197,7 @@ def upgrade_code(dry_run=False):
     try:
         completed = subprocess.run(command, check=False)
     except OSError as err:
-        print(f"Code upgrade failed: {err}")
+        print(f"Code upgrade failed: {explain(err)}")
         print("The config was not changed.")
         return "stop"
     if completed.returncode != 0:
@@ -226,7 +228,7 @@ def continue_with_new_code(args):
         completed = subprocess.run(command, check=False)
     except OSError as err:
         sys.exit("The program was upgraded, but the config step could not "
-                 f"start: {err}\nRun:  pm update --config-only")
+                 f"start: {explain(err)}\nRun:  pm update --config-only")
     sys.exit(completed.returncode)
 
 
@@ -272,45 +274,47 @@ def upgrade_config(path, dry_run=False, migrations=None, target=None,
         target = template_version(template_path)
     with open(template_path, "r", encoding="utf-8") as fh:
         template_text = fh.read()
-    with open(path, "r", encoding="utf-8") as fh:
-        original = fh.read()
-    version = read_version(original)
-    record = config_template.read_record(path)
-    first_record = record is None
-    if first_record:
-        record = config_template.assumed_record(original, template_text)
-    try:
-        updated, fill = bring_up_to_date(original, template_text, migrations, target)
-    except MigrationError as err:
-        sys.exit(f"Could not upgrade {path}: {err}\n"
-                 "The file was not changed.")
-    changed = updated != original
-    report = review_report(updated, template_text, record, fill)
+    with resources.guard(path):
+        resources.editable(path)
+        with open(path, "r", encoding="utf-8") as fh:
+            original = fh.read()
+        version = read_version(original)
+        record = config_template.read_record(path)
+        first_record = record is None
+        if first_record:
+            record = config_template.assumed_record(original, template_text)
+        try:
+            updated, fill = bring_up_to_date(original, template_text, migrations, target)
+        except MigrationError as err:
+            sys.exit(f"Could not upgrade {path}: {explain(err)}\n"
+                     "The file was not changed.")
+        changed = updated != original
+        report = review_report(updated, template_text, record, fill)
 
-    if dry_run:
-        if changed:
-            print(f"Would update {path}:")
-            diff = difflib.unified_diff(
-                redact(original).splitlines(), redact(updated).splitlines(),
-                fromfile=path, tofile=path, lineterm="")
-            print("\n".join(diff))
-        else:
-            print(f"Would not change {path}.")
-        _tell(report, template_text, updated, args, would=True)
-        return False
-
-    if changed:
-        if not _valid(updated):
+        if dry_run:
+            if changed:
+                print(f"Would update {path}:")
+                diff = difflib.unified_diff(
+                    redact(original).splitlines(), redact(updated).splitlines(),
+                    fromfile=path, tofile=path, lineterm="")
+                print("\n".join(diff))
+            else:
+                print(f"Would not change {path}.")
+            _tell(report, template_text, updated, args, would=True)
             return False
-        _atomic_write(path, updated)
-    if version < target:
-        print(f"Upgraded {path} to config_version {target}.")
-    elif changed:
-        print(f"Updated {path} (config_version {version}).")
-    else:
-        print(f"Config is current (config_version {version}).")
-    if first_record:
-        config_template.write_record(path, record)
+
+        if changed:
+            if not _valid(updated):
+                return False
+            _atomic_write(path, updated)
+        if version < target:
+            print(f"Upgraded {path} to config_version {target}.")
+        elif changed:
+            print(f"Updated {path} (config_version {version}).")
+        else:
+            print(f"Config is current (config_version {version}).")
+        if first_record:
+            config_template.write_record(path, record)
     _tell(report, template_text, updated, args)
     return changed
 
@@ -332,7 +336,7 @@ def _valid(text):
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as err:
-        sys.exit(f"Refusing to write: the upgrade is not valid YAML ({err}).\n"
+        sys.exit(f"Refusing to write: the upgrade is not valid YAML ({explain(err)}).\n"
                  "The file was not changed.")
     if not isinstance(data, dict):
         sys.exit("Refusing to write: the upgrade is not a config mapping.\n"
@@ -347,10 +351,18 @@ def _valid(text):
 
 def _atomic_write(path, text):
     folder = os.path.dirname(path) or "."
-    tmp = os.path.join(folder, f".{os.path.basename(path)}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with resources.replacement(path) as fh:
         fh.write(text)
-    os.replace(tmp, path)
+
+
+def preflight(path):
+    """Older settings may only validate after their documented migrations."""
+    from core.migrations import MIGRATIONS
+    with open(path, encoding="utf-8") as fh:
+        original = fh.read()
+    with open(bundled_template_path(), encoding="utf-8") as fh:
+        updated, _ = bring_up_to_date(original, fh.read(), MIGRATIONS, template_version(bundled_template_path()))
+    _valid(updated)
 
 
 def run(args):
@@ -361,7 +373,8 @@ def run(args):
         sys.exit("Choose one of --code-only or --config-only.")
 
     if not config_only:
-        outcome = upgrade_code(dry_run=dry_run)
+        with resources.guard(sys.executable, "installation"):
+            outcome = upgrade_code(dry_run=dry_run)
         if outcome == "stop":
             sys.exit(1)
         if code_only or outcome == "preview":
@@ -372,4 +385,15 @@ def run(args):
         return
 
     path = user_config_path(getattr(args, "config", None))
-    upgrade_config(path, dry_run=dry_run, args=args)
+    changed = upgrade_config(path, dry_run=dry_run, args=args)
+    if not dry_run:
+        from core import health
+        if not os.path.isfile(path):
+            return
+        current = config_core.load_config(path)
+        print("Configuration migrated." if changed else "Configuration unchanged.")
+        print("Existing settings retained. Optional local inference and embeddings require your choice.")
+        print("Review optional settings and verification with pm doctor --guided.")
+        warning = health.summary(current)
+        if warning:
+            print(warning)

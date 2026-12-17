@@ -1,8 +1,9 @@
 """Bounded evidence selection and attributed, extractive answers over M3."""
+from core.diagnostics import InputError
 import re
 from datetime import date
 
-from core import knowledge, knowledge_sources, reasoning
+from core import jira_time, knowledge, knowledge_sources, reasoning
 
 
 # These words describe the question. They remain available when assessing gaps.
@@ -59,7 +60,7 @@ def _lexical(db, cfg, terms, names, scope, alternatives):
     return [(weight[k], row) for k, row in rows.items()], capped
 
 
-def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=(), semantic=False):
+def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=(), semantic=False, through=None, gaps=None):
     """Share seed, metadata, traversal and final selection budgets across rankers."""
     literal, capped = _lexical(db, cfg, terms, names, scope, alternatives)
     # Literal verification applies to all modes. Only semantic candidates seed
@@ -156,6 +157,17 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
             for other in read(pid, source="confluence"):
                 if _props(other).get("Supersedes") == pid:
                     include(other)
+    if through:
+        for ref, row in list(rows.items()):
+            if row["kind"] == "event":
+                stamp = row["metadata"].get("event_at")
+                if not stamp or stamp[:10] > through:
+                    del rows[ref]
+                    hints.pop(ref, None)
+                if not stamp and gaps is not None:
+                    warning = "Some Jira changes have unverified dates. They cannot establish timing."
+                    if warning not in gaps:
+                        gaps.append(warning)
     selected = sorted(rows.values(), key=rank, reverse=True)[:limit]
     return selected, capped or bool(queue) or len(rows) > limit, hints
 
@@ -242,11 +254,16 @@ def _citation(row, terms, number, window=None, expansions=()):
                 properties=props, status=props.get("Status") or meta.get("status"),
                 **{k: meta.get(k) for k in ("revision", "created_at", "updated_at", "event_at",
                                             "body_empty", "reused_content")})
+    if kind == "event":
+        item["created_at"] = item["event_at"] = jira_time.normalized(item["event_at"])
+        item["updated_at"] = jira_time.normalized(item["updated_at"])
     status = item["status"]
     if item["body_empty"]:
         label = "Metadata only"
     elif item["event_at"]:
         label = "Historical change on " + item["event_at"]
+    elif kind == "event":
+        label = "Historical change (date unverified)"
     elif kind == "comment":
         label = "Comment"
     elif kind == "issue":
@@ -352,31 +369,33 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         limit=5, note=lambda message: None, **scope):
     """Select an authorized retrieval path without refreshing the snapshot."""
     if retrieval == "lexical" and assist:
-        raise ValueError("Use --lexical without --assist to keep model requests off.")
+        raise InputError("Use --lexical without --assist to keep model requests off.")
     if retrieval not in ("auto", "lexical", "hybrid", "semantic"):
-        raise ValueError("Unknown retrieval mode.")
+        raise InputError("Unknown retrieval mode.")
     if retrieval == "auto":
         # The classifier defaults exist even on installations without a model.
         authorized = (cfg.get("knowledge") or {}).get("allow_embeddings") is True
         retrieval = "hybrid" if authorized else "lexical"
     if not question.strip() or len(question) > 512 or len(context or "") > 512 or not 1 <= limit <= 50:
-        raise ValueError("Use a question and optional context of up to 512 characters each and a limit of 1 to 50.")
+        raise InputError("Use a question and optional context of up to 512 characters each and a limit of 1 to 50.")
     dates = set(re.findall(r"\b\d{4}-\d{2}-\d{2}\b", question))
     if as_of:
         dates.add(as_of)
     if len(dates) > 1:
-        raise ValueError("Choose one decision date with --as-of YYYY-MM-DD.")
+        raise InputError("Choose one decision date with --as-of YYYY-MM-DD.")
     day = _day(next(iter(dates))) if dates else date.today()
     if not day:
-        raise ValueError("Use an effective date such as 2025-04-01.")
+        raise InputError("Use an effective date such as 2025-04-01.")
     sources = [scope["source"]] if scope.get("source") else knowledge_sources.configured(cfg)
 
     if scope.get("source") == "files":
         sources = [s for s in knowledge_sources.configured(cfg) if s.startswith("files:")]
 
+    sources = knowledge_sources.relevant(cfg, sources, scope)
+
     def coverage_state():
         return {source: {key: value for key, value in state.items()
-                         if key in ("status", "started", "finished", "limitations", "reason")}
+                         if key in ("status", "started", "finished", "limitations", "reason", "decline", "held", "files", "unindexed", "indexed")}
                 for source, state in knowledge.status(db, cfg, sources).items()}
 
     coverage = coverage_state()
@@ -384,6 +403,11 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
                   outcome="insufficient", retrieval="none", fallback=False,
                   coverage=coverage, citations=[], conclusions=[], gaps=[],
                   next_action="Give a specific subject or issue key, or narrow the scope.")
+    if any(v.get("decline") for v in coverage.values()):
+        result["warnings"] = ["Coverage fell. Check removals and access before relying on absence."]
+    if any(v.get("held") for v in coverage.values()):
+        result.setdefault("warnings", []).append(
+            "Live checks unresolved. Open guided Doctor for collective recovery.")
     subject = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "", question)
     if not _terms(subject):
         subject = context or ""
@@ -392,7 +416,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         result["gaps"] = ["Which subject or issue do you mean?"]
         return result
     if len(terms) > 12:
-        raise ValueError("Narrow the question to at most 12 search terms.")
+        raise InputError("Narrow the question to at most 12 search terms.")
     note("Selecting scoped evidence and checking related records")
     names = [w.casefold() for w in _WORD.findall(subject) if w[0].isupper() and w.casefold() in terms]
     result["retrieval"] = retrieval
@@ -410,9 +434,10 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
                 result["gaps"].append(warning)
                 return result
             result.update(retrieval="lexical", fallback=True,
-                          warnings=[warning + " Using lexical retrieval."])
+                          warnings=result.get("warnings", []) + [warning + " Using lexical retrieval."])
     selected, capped, hints = _select(db, cfg, terms, names, scope, limit, dense=dense or (),
-                                      semantic=retrieval == "semantic")
+                                      semantic=retrieval == "semantic", through=str(day) if dates else None,
+                                      gaps=result["gaps"])
     suggested = False
     if (assist and not selected and not capped and not names and not context
             and not any(re.search(r"\d", term) for term in terms)
@@ -422,7 +447,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         alternatives = suggest(cfg, question)
         if alternatives:
             terms = alternatives
-            selected, capped, hints = _select(db, cfg, terms, [], scope, limit, alternatives=True)
+            selected, capped, hints = _select(db, cfg, terms, [], scope, limit, alternatives=True,
+                                               through=str(day) if dates else None, gaps=result["gaps"])
             suggested = bool(selected)
         if not suggested:
             result["gaps"].append("Local assistance unavailable or no usable alternative matches.")
@@ -438,9 +464,24 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         result.update(coverage=latest, gaps=["Evidence or access changed. Run the question again."])
         return result
     gaps = result["gaps"]
+    from core import health
+    if any(s.startswith("files:") and (v.get("limitations") or health.limitation(v))
+           for s, v in coverage.items()):
+        gaps.append("Some files were skipped or unavailable. Check pm knowledge status.")
+    if any(v.get("decline") for v in coverage.values()):
+        gaps.append("Fewer records are available than expected.")
+    if any(v.get("held") for v in coverage.values()):
+        gaps.append("Older indexed records withheld after live checks. Open guided Doctor.")
     if not coverage or any(state["status"] != "complete" for state in coverage.values()):
         gaps.append("Coverage incomplete. Unverified sources withheld.")
         result["next_action"] = "Check pm knowledge status and run pm knowledge sync."
+    events = [r for r in rows if r["kind"] == "event"]
+    if events:
+        if any(not r["metadata"].get("event_at") for r in events):
+            gaps.append("Some Jira changes have unverified dates. They cannot establish timing.")
+        ordered = iter(sorted((r for r in rows if r["kind"] == "event"),
+                              key=lambda r: (r["metadata"].get("event_at") or "~", r["reference"])))
+        rows = [next(ordered) if r["kind"] == "event" else r for r in rows]
     if not rows:
         gaps.append("Insufficient matching evidence in the available scope.")
         return result
@@ -448,7 +489,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     result["citations"] = cites
     # Folder cautions affect overall completeness, independently of facts
     # supported solely by verified Jira and Confluence records.
-    verified = bool(coverage) and all(v["status"] == "complete" for s, v in coverage.items()
+    verified = bool(coverage) and all(v["status"] == "complete" and not v.get("held")
+                                      for s, v in coverage.items()
                                       if not s.startswith("files:"))
     file_warning = any(s.startswith("files:") and (v.get("limitations") or v["status"] != "complete")
                        for s, v in coverage.items())
@@ -456,8 +498,6 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         file_warning = True
         gaps.append("File extracts are leads. Confirm authority, effective dates and competing copies at source.")
         result["next_action"] = "Inspect the location with pm knowledge show REFERENCE. Check the original."
-    if any(s.startswith("files:") and v.get("limitations") for s, v in coverage.items()):
-        gaps.append("Some files were skipped. Check pm knowledge status.")
     if hints:
         gaps.append("Semantic leads only. Verify relevance against the cited passages.")
         if capped:

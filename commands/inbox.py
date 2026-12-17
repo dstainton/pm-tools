@@ -10,7 +10,7 @@ import os
 import sys
 import tempfile
 
-from core import conventions, model, paths, products as product_core, prompts, writes
+from core import conventions, model, paths, products as product_core, prompts, resources, writes
 
 
 def _invalid_number(value):
@@ -134,7 +134,7 @@ def _save(cfg, store):
             fh.flush()
             os.fsync(fh.fileno())
         # Windows requires the temporary handle to be closed before replacement.
-        os.replace(temp, path)
+        resources.commit_temp(temp, path)
         temp = None
     except (OSError, TypeError, ValueError, RecursionError):
         sys.exit("Could not save inbox.json. The previous inbox is unchanged. "
@@ -154,6 +154,7 @@ def _remove_file(path):
               file=sys.stderr)
 
 
+@resources.serialized(paths.inbox_path, "inbox")
 def _note(cfg, args):
     text = " ".join(getattr(args, "text", None) or [])
     if not text:
@@ -250,6 +251,7 @@ def _list(cfg, args):
         print("")
 
 
+@resources.serialized(paths.inbox_path, "inbox")
 def _drop(cfg, args):
     n = getattr(args, "target", None)
     if n is None:
@@ -331,8 +333,11 @@ def _file_note(cfg, args, action, store, note):
     # marker. Keep it on uncertain outcomes, even if the audit disk is full.
     marker = _marker(cfg, n)
     try:
-        with open(marker, "x"):
-            pass
+        with resources.guard(paths.inbox_path(cfg), "inbox"):
+            if _load(cfg) != store:
+                sys.exit("Inbox changed. Review the note again before filing.")
+            with open(marker, "x"):
+                pass
     except FileExistsError:
         sys.exit(f"An earlier filing is pending. Nothing sent this time. {recovery}")
     except OSError:
@@ -353,12 +358,13 @@ def _file_note(cfg, args, action, store, note):
     if not isinstance(result, dict) or not isinstance(result.get("key"), str) or not result["key"].strip():
         sys.exit(f"Jira returned no issue key. Creation is uncertain. {recovery}")
     try:
-        # Never overwrite a new capture or edit made while Jira was responding.
-        if _load(cfg, after_create=True) != store:
-            sys.exit("The inbox changed during filing. No local update was applied.")
-        note["dropped"] = True
-        note["created"] = result["key"]
-        _save(cfg, store)
+        with resources.guard(paths.inbox_path(cfg), "inbox"):
+            # Never overwrite a new capture or edit made while Jira was responding.
+            if _load(cfg, after_create=True) != store:
+                sys.exit("The inbox changed during filing. No local update was applied.")
+            note["dropped"] = True
+            note["created"] = result["key"]
+            _save(cfg, store)
     except SystemExit as err:
         sys.exit(f"Jira created {result['key']}. {err} {recovery}")
     _remove_file(marker)
@@ -369,6 +375,7 @@ def run_note(cfg, args):
     _note(cfg, args)
 
 
+@resources.serialized(paths.inbox_path, "inbox")
 def _edit(cfg, args):
     """Correct a note before create. Writes inbox.json only."""
     n = getattr(args, "target", None)

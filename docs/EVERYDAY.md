@@ -1,5 +1,9 @@
 # Everyday commands
 
+In a private terminal accept the task offer after `pm today`. [Read a live issue or page during a meeting](REFRESH.md) even while the index is busy.
+
+Use `pm today --guided` to [catch up, find a task or reopen saved work](MAINTENANCE.md). Use `pm doctor --guided` for incomplete collection, settings review or deferred verification.
+
 **Before you start**
 
 - `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
@@ -27,7 +31,7 @@ Start with `pm today`. Use the number shown beside an action. Check the separate
 
 Wait for the daily list to finish before using its numbers. Each run reserves new numbers, so gaps are normal. If another run replaces your list, review the new list before acting. Never substitute the same position in a new list. The screen or JSON must print successfully before pm-tools replaces the action list. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
 
-The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The catalogue limit still applies. Leadership requests and urgent deadlines appear ahead of lower priority entries within their groups. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. Today never synchronizes or searches knowledge. `--json` stays actions only.
+The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The catalogue limit still applies. Leadership requests and urgent deadlines appear ahead of lower priority entries within their groups. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. The daily screen itself never synchronizes or searches knowledge. You can start a separate check from its task menu. `--json` stays actions only.
 
 Capture as usual with `pm note "Call supplier"`. Use `pm note --follow-up "Call supplier"` to keep a reminder on the daily screen. For a saved note use `pm inbox edit 7 --follow-up`. Clear it with `pm inbox edit 7 --clear-follow-up` to keep the note. Filing or dropping retires the note. No dates or promises are inferred. Global reminders have their own group even on filtered days. Tagged reminders follow the selected scope.
 

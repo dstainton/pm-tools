@@ -11,6 +11,7 @@ example "Secure Data Exchange (SDX)". `confluence_page: false` turns the
 match off. `confluence_space` with no page still means that whole space.
 """
 
+from core.diagnostics import explain
 import re
 
 
@@ -49,7 +50,7 @@ def team_space(cfg):
     try:
         found = sources.find_confluence_space(cfg, raw)
     except Exception as err:  # noqa: BLE001
-        _note(cfg, f'_confluence.space: could not look up "{raw}" ({err})._')
+        _note(cfg, f'_confluence.space: could not look up "{raw}" ({explain(err)})._')
         found = None
     if found:
         cache[raw] = found["key"]
@@ -140,6 +141,10 @@ def team_root_id(cfg):
         cfg["_confluence_root_id"] = ""
         return ""
     found = find_titled(cfg, space, title, label="confluence.team_page")
+    from core import health
+    if found and not health.same_binding(cfg, ["tree", space, title], found["id"]):
+        _note(cfg, "Team page identity changed. Confirm its URL in guided Doctor.")
+        found = None
     cfg["_confluence_root_id"] = str(found.get("id") or "") if found else ""
     return cfg["_confluence_root_id"]
 
@@ -165,7 +170,7 @@ def children(cfg, space, parent_id):
     try:
         rows = sources.list_confluence_children(cfg, space, parent_id)
     except Exception as err:  # noqa: BLE001
-        _note(cfg, f"_Confluence: could not list the pages under {parent_id} ({err})._")
+        _note(cfg, f"_Confluence: could not list the pages under {parent_id} ({explain(err)})._")
         rows = []
     cache[key] = [{"id": str(row.get("id") or ""), "title": row.get("title") or "",
                    "type": row.get("type") or "page"} for row in rows
@@ -249,17 +254,30 @@ def _entry_key(kind, entry):
 
 def _named(cfg, entry, space, under, label):
     """Resolve `confluence_page_id` or a `confluence_page` title."""
+    if has_team_page(cfg) and space == team_space(cfg) and not team_root_id(cfg):
+        return _result(space, missing=True)
     if entry.get("confluence_page_id"):
         if not space:
             _note(cfg, f"_{label}: set confluence.space or confluence_space for this page._")
             return _result(missing=True)
-        return _result(space, str(entry["confluence_page_id"]), how="page id")
+        pid = str(entry["confluence_page_id"])
+        if not under and space == team_space(cfg):
+            under = team_root_id(cfg)
+        if under and pid != str(under):
+            from core import sources
+            raw = sources.fetch_confluence_page(cfg, pid) or {}
+            if (str(raw.get("id")) != pid or raw.get("status", "current") != "current"
+                    or (raw.get("space") or {}).get("key") != space
+                    or str(under) not in {str(a["id"]) for a in raw.get("ancestors", [])}):
+                return _result(space, missing=True)
+        return _result(space, pid, how="page id")
     title = entry.get("confluence_page") or ""
     if not space:
         _note(cfg, f"_{label}: set confluence.space or confluence_space for \"{title}\"._")
         return _result(missing=True)
     found = find_titled(cfg, space, title, under_id=under or None, label=label)
-    if not found:
+    from core import health
+    if not found or not health.same_binding(cfg, ["entry", space, label, title], found["id"]):
         return _result(space, missing=True, title=title)
     return _result(space, str(found.get("id") or ""), title=found.get("title") or title,
                    how="title")
@@ -327,6 +345,8 @@ def _locate_workstream(cfg, ws):
             space = str(product["confluence_space"])
         else:
             space = team_space(cfg)
+        if parent.get("missing") and parent.get("space") == space:
+            return _result(space, missing=True)
         under = ""
         if parent.get("ancestor_id") and parent.get("space") == space:
             under = parent["ancestor_id"]

@@ -7,6 +7,7 @@ sends back only what you left in the file.
 `pm review` is kept as a deprecated alias for one release.
 """
 
+from core.diagnostics import explain
 import datetime as dt
 import os
 import re
@@ -279,7 +280,7 @@ def run(cfg, args):
                     writes.log_write(cfg, action, result={})
                 except Exception as err:           # noqa: BLE001
                     writes.log_write(cfg, action, error=err)
-                    sys.exit(f"Jira write failed on {action['key']}: {err}")
+                    sys.exit(f"Jira write failed on {action['key']}: {explain(err)}")
             print("Sent.")
         return
 

@@ -1,5 +1,7 @@
 """Chat requests and visible replies for the selected OpenAI-compatible server."""
 
+from core import resources
+from core.diagnostics import explain
 import ipaddress
 import json
 import os
@@ -240,10 +242,8 @@ def _remember_rate(model_cfg, elapsed):
         "measured": dt.date.today().isoformat(),
         "model": model_cfg.get("name") or "",
     }
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with resources.guard(path, "cached result"), resources.replacement(path) as fh:
         json.dump(record, fh)
-    os.replace(tmp, path)
 
 
 def optional_drafting(cfg, args):
@@ -346,7 +346,7 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
             return ""
         if not isinstance(err, requests.RequestException):
             return "_The model returned an invalid reply._"
-        return (f"_Could not reach the model endpoint ({err}). "
+        return (f"_Could not reach the model endpoint ({explain(err)}). "
                 f"Is the local OpenAI-compatible server running?_")
     finally:
         if owned:

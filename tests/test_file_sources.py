@@ -232,7 +232,9 @@ class Library(unittest.TestCase):
         self.assertEqual(failed["status"], "unavailable")
         self.assertIn("--restart", failed["reason"])
         with patch.object(files.Feed, "inventory") as inventory:
-            self.assertEqual(self.scheduled(), failed)
+            skipped = self.scheduled()
+            self.assertEqual(skipped["activity"], "skipped")
+            self.assertEqual(skipped, dict(failed, activity="skipped", detail=skipped["detail"]))
             inventory.assert_not_called()
         self.assertFalse(self.find("Original"))
         self.assertEqual(self.sync(restart=True)["status"], "complete")
@@ -257,7 +259,9 @@ class Library(unittest.TestCase):
         capped = self.scheduled()
         self.assertIn("File limit", capped["reason"])
         with patch.object(files.Feed, "inventory") as inventory:
-            self.assertEqual(self.scheduled(), capped)
+            skipped = self.scheduled()
+            self.assertEqual(skipped["activity"], "skipped")
+            self.assertEqual(skipped, dict(capped, activity="skipped", detail=skipped["detail"]))
             inventory.assert_not_called()
 
     def test_bounded_continuation_omissions_and_recovery(self):

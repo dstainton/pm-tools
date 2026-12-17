@@ -20,6 +20,16 @@ class FileProblem(ValueError):
     """The approved settings or a resource limit need attention."""
 
 
+class DocumentMissing(PermissionError):
+    """No matching entry in a successfully enumerated parent."""
+
+
+class Unavailable(PermissionError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__("Local availability unverified")
+
+
 class InventoryChanged(FileProblem):
     """The observed bytes or inventory changed during this scan."""
 
@@ -36,6 +46,14 @@ def validate(cfg, root):
             or not 1 <= root["max_files"] <= 10000 or not 1 <= root["max_mb"] <= 32):
         raise FileProblem("Choose a specific absolute folder, supported formats and safe limits.")
     protected = [paths.local_dir(cfg), paths.shared_dir(cfg), cfg.get("_config_path")]
+    if os.name == "nt":
+        # Compare long paths as well as lexical paths, after rejecting reparse ancestors.
+        _check(folder)
+        expanded = Path(os.path.realpath(folder))
+        for path in filter(None, protected):
+            target = Path(os.path.realpath(path))
+            if expanded == target or expanded in target.parents or target in expanded.parents:
+                raise FileProblem("Keep approved folders separate from private settings and state.")
     for path in filter(None, protected):
         target = Path(path).absolute()
         if folder == target or folder in target.parents or target in folder.parents:
@@ -64,11 +82,36 @@ def _unsafe(info):
                 or getattr(info, "st_file_attributes", 0) & _WITHHOLD)
 
 
+def availability(info):
+    """Describe exclusion evidence. Attributes cannot prove hydrated byte ranges."""
+    flags = getattr(info, "st_file_attributes", 0)
+    return _flags(flags, getattr(info, "st_reparse_tag", 0), stat.S_ISLNK(info.st_mode))
+
+
+def _flags(flags, tag=0, link=False):
+    if flags & (_RECALL_ON_DATA_ACCESS | _RECALL_ON_OPEN | stat.FILE_ATTRIBUTE_OFFLINE):
+        return "recall or offline"
+    if flags & _UNPINNED:
+        return "unpinned"
+    if tag and tag & 0xffff0fff == 0x9000001a:
+        return "cloud placeholder, residency unverified"
+    if flags & stat.FILE_ATTRIBUTE_REPARSE_POINT or tag:
+        return "pinned reparse unverified" if flags & 0x80000 else "unverified reparse"
+    if link:
+        return "link"
+    return "ordinary metadata"
+
+
 def _check(path):
     for part in (*reversed(path.parents), path):
+        if os.name == "nt" and part.name:
+            from core.windows_files import attributes
+            flags = attributes(part)
+            if flags & _WITHHOLD:
+                raise Unavailable(_flags(flags))
         info = part.lstat()
         if _unsafe(info):
-            raise PermissionError
+            raise Unavailable(availability(info))
     return info
 
 
@@ -81,7 +124,7 @@ def _matches(fd, path, stamp):
     # Check identity on the open handle and compare the full path stamp as well.
     handle = os.fstat(fd)
     current = _check(path)
-    return (os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
+    return (not _unsafe(handle) and handle.st_ino and os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
             and handle.st_size == stamp[2] and handle.st_nlink <= 1
             and _stamp(current) == stamp)
 
@@ -102,6 +145,9 @@ def _read(path, stamp, limit):
             fd = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=directory)
         finally:
             os.close(directory)
+    elif os.name == "nt":
+        from core.windows_files import open_local
+        fd = open_local(path, _WITHHOLD)
     else:
         fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as handle:
@@ -122,8 +168,31 @@ def verify(cfg, source, key, metadata):
     return hashlib.sha256(data).hexdigest() == metadata["sha256"]
 
 
+def diagnose(cfg, source):
+    """Run the collector's admission checks without opening a document."""
+    if source not in roots(cfg):
+        raise FileProblem("Choose an approved folder.")
+    try:
+        feed = Feed(cfg, source, lambda message: None, None)
+        if feed.coverage["intentional"]:
+            feed.notes["intentional exclusions (including format choices)"] = feed.coverage["intentional"]
+        return dict(status="checked", eligible=len(feed.files), counts=feed.coverage, exclusions=feed.notes,
+                    guidance="Metadata only. Eligible files still require safe local reads. No content opened. "
+                             "Skipped folders have unknown contents. For uncertain files, ask for an approved "
+                             "ordinary local copy and check again.")
+    except Unavailable as error:
+        reason = error.reason
+    except FileProblem as error:
+        reason = str(error)
+    except OSError:
+        reason = "Location, network, permissions or subfolder unavailable"
+    return dict(status="unavailable", guidance=reason + ". Cannot establish coverage. "
+                "Check the approved location or ask for an ordinary local copy. No content opened.")
+
+
 class Feed:
-    def __init__(self, cfg, source, note, previous):
+    def __init__(self, cfg, source, note, previous, only=None):
+        self.only = only
         self.source = source
         self.root = roots(cfg)[source]
         self.folder = validate(cfg, self.root)
@@ -138,7 +207,11 @@ class Feed:
         self.note(f"{len(self.files)} eligible files")
 
     def inventory(self):
+        self.coverage = dict(directories_checked=0, unsupported=0, intentional=0, size=0, uncertain=0,
+                             skipped_files=0, skipped_directories=0, descendants_unknown=False)
         files = []
+        if self.only is not None:
+            return self._single()
         stack = [self.folder]
         visited = 0
         device = _check(self.folder).st_dev
@@ -146,6 +219,7 @@ class Feed:
             folder = stack.pop()
             if _check(folder).st_dev != device:
                 raise PermissionError
+            self.coverage["directories_checked"] += 1
             with os.scandir(folder) as entries:
                 for entry in entries:
                     visited += 1
@@ -155,28 +229,72 @@ class Feed:
                     key = path.relative_to(self.folder).as_posix()
                     if any(fnmatch.fnmatchcase(s.casefold(), pat.casefold())
                            for s in (key, path.name) for pat in DEFAULT_EXCLUDES + self.root["exclude"]):
+                        self.coverage["intentional"] += 1
+
+                        self.omitted(entry.is_dir(follow_symlinks=False))
                         continue
                     # RECALL_ON_OPEN can be reported only during enumeration.
                     # Check that metadata before a separate path lookup.
-                    if _unsafe(entry.stat(follow_symlinks=False)):
-                        self.skip("link, mount, reparse point or uncertain local availability")
+                    first = entry.stat(follow_symlinks=False)
+                    if _unsafe(first):
+                        self.omitted(stat.S_ISDIR(first.st_mode), uncertain=True)
+                        self.skip(availability(first) + ", uncertain local availability")
                         continue
-                    info = path.lstat()
+                    info = _check(path) if os.name == "nt" else path.lstat()
                     if _unsafe(info) or info.st_dev != device or (stat.S_ISDIR(info.st_mode) and os.path.ismount(path)):
+                        self.omitted(stat.S_ISDIR(info.st_mode), uncertain=True)
                         self.skip("link, mount, reparse point or uncertain local availability")
                     elif stat.S_ISDIR(info.st_mode):
                         stack.append(path)
                     elif not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                        self.omitted(False)
                         self.skip("special or linked file")
                     elif path.suffix.lower()[1:] not in self.root["formats"]:
+                        self.omitted(False)
+                        self.coverage["intentional" if path.suffix.lower()[1:] in FORMATS else "unsupported"] += 1
                         self.skip("format outside selection")
                     elif info.st_size > self.root["max_mb"] * 1024 ** 2:
+                        self.omitted(False)
+                        self.coverage["size"] += 1
                         self.skip("size limit")
                     else:
                         files.append((key, _stamp(info)))
                         if len(files) > self.root["max_files"]:
                             raise FileProblem("File limit reached. Narrow the folder or increase the approved limit.")
         return sorted(files)
+
+    def _single(self):
+        parts = self.only.replace(chr(92), "/").split("/")
+        parent = self.folder
+        device = _check(parent).st_dev
+        for part in parts:
+            if not part or part in (".", "..") or ":" in part or part.endswith((".", " ")):
+                raise PermissionError
+            path = parent / part
+            if any(fnmatch.fnmatchcase(s.casefold(), rule.casefold())
+                   for s in (path.relative_to(self.folder).as_posix(), part)
+                   for rule in DEFAULT_EXCLUDES + self.root["exclude"]):
+                raise PermissionError
+            with os.scandir(parent) as entries:
+                entry = next((e for e in entries if e.name == part), None)
+                if entry is None:
+                    raise DocumentMissing
+                if _unsafe(entry.stat(follow_symlinks=False)):
+                    raise PermissionError
+            info = _check(path)
+            if info.st_dev != device or os.path.ismount(path):
+                raise PermissionError
+            parent = path
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink > 1
+                or path.suffix.lower()[1:] not in self.root["formats"]
+                or info.st_size > self.root["max_mb"] * 1024 ** 2):
+            raise PermissionError
+        return [(path.relative_to(self.folder).as_posix(), _stamp(info))]
+
+    def omitted(self, directory, uncertain=False):
+        self.coverage["skipped_directories" if directory else "skipped_files"] += 1
+        self.coverage["descendants_unknown"] |= directory
+        self.coverage["uncertain"] += int(uncertain)
 
     def skip(self, reason):
         self.notes[reason] = self.notes.get(reason, 0) + 1

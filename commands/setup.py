@@ -5,6 +5,8 @@ answer, never to change them. Switching an existing model needs approval.
 When stdin is not a terminal, this names the flags and stops.
 """
 
+from core import resources
+from core.diagnostics import explain
 import os
 import sys
 import webbrowser
@@ -50,11 +52,6 @@ def _dest(args):
 def _read(path):
     with open(path, "r", encoding="utf-8") as fh:
         return fh.read()
-
-
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
 
 
 def _set_jira(text, key, value):
@@ -293,7 +290,7 @@ def _matched_folders(text, args):
                 if located.get("how") == "matched":
                     out[(kind, row["abbrev"])] = located.get("title") or ""
     except Exception as exc:                                  # noqa: BLE001
-        print(f"  Could not read the team page yet: {exc}")
+        print(f"  Could not read the team page yet: {explain(exc)}")
         return {}
     return out
 
@@ -370,7 +367,7 @@ def _locate_quiet(loaded, kind, row):
             return confluence_tree.locate_product(cfg, row) or {}
         return confluence_tree.locate_workstream(cfg, row) or {}
     except Exception as exc:                                  # noqa: BLE001
-        print(f"  Could not read Confluence ({exc}).")
+        print(f"  Could not read Confluence ({explain(exc)}).")
         return {}
 
 
@@ -480,7 +477,7 @@ def _run_folder(args, dest, text):
         return
     if not _confirm_write(args, preview):
         return
-    _write(dest, updated)
+    resources.save_settings(dest, updated, text)
     print(f"Updated {dest}")
     for note in notes:
         print(f"  {note}")
@@ -506,7 +503,7 @@ def _run_drop_type(args, dest, text):
     preview = [f"confluence.{key}: drop {name}"]
     if not _confirm_write(args, preview):
         return True
-    _write(dest, updated)
+    resources.save_settings(dest, updated, text)
     print(f"Updated {dest}")
     print(f"  confluence.{key} removed {name}")
     return True
@@ -667,7 +664,7 @@ def _run_registers(args, dest, text):
     try:
         updated, notes, preview = apply_register(text, entry)
     except Exception as exc:                                  # noqa: BLE001
-        sys.exit(f"Could not write the register: {exc}")
+        sys.exit(f"Could not write the register: {explain(exc)}")
     if updated == text:
         print("Nothing to write.")
         for note in notes:
@@ -675,7 +672,7 @@ def _run_registers(args, dest, text):
         return
     if not _confirm_write(args, preview):
         return
-    _write(dest, updated)
+    resources.save_settings(dest, updated, text)
     print(f"Updated {dest}")
     for note in notes:
         print(f"  {note}")
@@ -956,7 +953,7 @@ def run(args):
         try:
             webbrowser.open(TOKEN_PAGE)
         except OSError as exc:
-            print(f"Could not open a browser ({exc}). Open that page yourself.")
+            print(f"Could not open a browser ({explain(exc)}). Open that page yourself.")
         if not getattr(args, "token_env", None):
             env_name = _ask("Env var for the token (blank to paste it): ")
             if env_name:
@@ -986,7 +983,7 @@ def run(args):
         if os.path.exists(dest):
             sys.exit("A config appeared during setup. Check it and repeat setup.")
         init_cmd.run(type("A", (), {"path": dest, "force": False})())
-    _write(dest, text)
+    resources.save_settings(dest, text, original)
     print(f"Updated {dest}")
     for note in notes:
         print(f"  {note}")
@@ -1002,7 +999,7 @@ def run(args):
                     shown = ", ".join(p["key"] for p in projects[:12])
                     print(f"  Projects you can see: {shown}")
         except Exception as exc:                              # noqa: BLE001
-            print(f"  Could not verify Jira yet: {exc}")
+            print(f"  Could not verify Jira yet: {explain(exc)}")
 
     if not discover and getattr(args, "model_endpoint", None):
         endpoint = getattr(args, "model_endpoint", None) or ""
@@ -1016,7 +1013,7 @@ def run(args):
                 ids = sources.fetch_model_ids(endpoint, api_key=key)
                 print("  Models: " + ", ".join(ids[:12]))
             except Exception as exc:                          # noqa: BLE001
-                print(f"  Could not list models: {exc}")
+                print(f"  Could not list models: {explain(exc)}")
 
     print("Next: pm doctor")
     if section:

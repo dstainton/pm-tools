@@ -1,5 +1,6 @@
 """Guided setup keeps the proposed configuration in memory through approval."""
 
+from core import resources
 import getpass
 import os
 from pathlib import Path
@@ -55,6 +56,13 @@ def _read(path):
 
 def _save(path, original, text, args, preview):
     config.validate(config.apply_defaults(yaml.safe_load(text)))
+    if original:
+        from core import knowledge, knowledge_sources
+        before, after = [config.apply_defaults(yaml.safe_load(v)) for v in (original, text)]
+        sources = sorted(set(knowledge_sources.configured(before) + knowledge_sources.configured(after)))
+        affected = [s for s in sources if knowledge.boundary(before, s) != knowledge.boundary(after, s)]
+        if affected:
+            preview = [*preview, "Recheck or stop collection for " + ", ".join(affected) + "."]
     if not setup._confirm_write(args, [f"Settings file: {path}", *preview]):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -63,9 +71,13 @@ def _save(path, original, text, args, preview):
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fh:
             temp = Path(fh.name)
             fh.write(text.encode("utf-8"))
-        if _read(path) != original:
-            sys.exit("Settings changed during setup. Nothing saved. Review the file and try again.")
-        os.replace(temp, path)
+            fh.flush()
+            os.fsync(fh.fileno())
+        with resources.guard(path):
+            resources.editable(path)
+            if _read(path) != original:
+                sys.exit("Settings changed during setup. Nothing saved. Review the file and try again.")
+            os.replace(temp, path)
         temp = None
     finally:
         if temp:
@@ -216,7 +228,7 @@ def _check_append(text, updated, key, entry):
 def _documentation(text, cfg, kind):
     url = _field("Paste the Confluence page link: ")
     site, path = cloud_url(url)
-    match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/pages/([0-9]+)(?:/.*)?", path)
+    match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/(?:pages|folders)/([0-9]+)(?:/.*)?", path)
     if not match or site != cfg["jira"]["base_url"].rstrip("/").lower():
         sys.exit("Use a /wiki/spaces/SPACE/pages/123 link on the configured Jira Cloud site.")
     space, page_id = match.groups()
@@ -240,7 +252,9 @@ def _documentation(text, cfg, kind):
     try:
         probe = dict(cfg, confluence=block)
         page = sources.fetch_confluence_page(probe, page_id)
-        if (not page or str(page.get("id")) != page_id
+        if (not page or page.get("status", "current") != "current"
+                or page.get("type", "page") != ("folder" if "/folders/" in path else "page")
+                or str(page.get("id")) != page_id
                 or (page.get("space") or {}).get("key") != space):
             raise ValueError
     except Exception:
@@ -248,7 +262,12 @@ def _documentation(text, cfg, kind):
     finally:
         progress.finish()
     scope, code = _scope(cfg)
-    preview = [f"Confluence page: {wiki}/spaces/{space}/pages/{page_id}",
+    if scope and kind != "register":
+        from commands.wiki_setup import _parent
+        parent = _parent(probe, scope+"s", setup._row(cfg, scope, code))
+        if parent and parent not in [str(a.get("id")) for a in page.get("ancestors", [])]:
+            sys.exit("Page outside the expected hierarchy. Nothing saved.")
+    preview = [f"Confluence page: {site}{path}",
                f"Scope: {scope or 'team'} {code or ''}", "Login: [hidden]"]
     if kind == "register":
         category = _choose("Register type", [("Risks", "risk"), ("Decisions", "decision"),

@@ -1,0 +1,53 @@
+J timeout unavailable 3 0 1 Reading APP comment records 'Check source access and scope. Retry sync or use --restart.' 0 None [None, 'next', 'next'] 6
+J server unavailable 3 0 1 Reading APP comment records 'Check source access and scope. Retry sync or use --restart.' 1 None [None, 'next', 'next'] 6
+J rate unavailable 3 0 1 Reading APP comment records 'Check source access and scope. Retry sync or use --restart.' 2 call(60) [None, 'next', 'next'] 6
+J auth restricted 3 0 1 Reading APP comment records 'Missing or denied access. Check permissions and sync again.' 1 None [None, 'next', None, 'next'] 6
+J permission restricted 3 0 1 Reading APP comment records 'Missing or denied access. Check permissions and sync again.' 1 None [None, 'next', None, 'next'] 6
+J missing restricted 3 0 1 Reading APP comment records 'Missing or denied access. Check permissions and sync again.' 1 None [None, 'next', None, 'next'] 6
+J shape unavailable 3 0 1 Reading APP comment records 'Check source access and scope. Retry sync or use --restart.' 0 None [None, 'next', 'next'] 6
+J id unavailable 3 0 1 Reading APP comment records 'Check source access and scope. Retry sync or use --restart.' 0 None [None, 'next', 'next'] 6
+J duplicate unavailable 3 0 1 Reading APP comment records 'Check source access and scope. Retry sync or use --restart.' 0 None [None, 'next', 'next'] 6
+J interrupt interrupted 3 0 0 Reading APP comment records '' 0 None [None, 'next', 'next'] 6
+J missing final Check source access and scope. Retry sync or use --restart.
+J cost 0 51 75 0 1 complete
+J cost 1 51 75 75 1 complete
+J expiry partial
+jira expired before verification. Check pm knowledge status.
+stale {'started': '2026-01-06T08:00:01+00:00', 'finished': '2026-01-06T08:00:01+00:00', 'result': 'incomplete'}
+C unavailable 0 0 Check source access and scope. Retry sync or use --restart.
+C complete 3 1
+C unavailable 0 0 Check source access and scope. Retry sync or use --restart.
+C complete 7 0
+C boundary changes ['jira', 'confluence', 'files:Plans'] {'jira': {'status': 'settings changed'}, 'confluence': {'status': 'settings changed'}, 'files:Plans': {'status': 'not collected'}}
+J tokens after change [None, None]
+Checking knowledge freshness
+F complete 1 0 ['1 skipped (format outside selection). Check originals.', '1 skipped (link, mount, reparse point or uncertain local availability). Check originals.'] Knowledge ready | verified since 2026-01-05T08:00 UTC | skips in files:Plans. See pm knowledge status.
+F miss insufficient ['Insufficient matching evidence in the available scope.'] {'files:Plans': {'finished': '2026-01-05T08:00:00+00:00', 'limitations': ['1 skipped (format outside selection). Check originals.', '1 skipped (link, mount, reparse point or uncertain local availability). Check originals.'], 'reason': '', 'started': '2026-01-05T08:00:00+00:00', 'status': 'complete'}}
+F mask 0x401620 True
+F mask 0x180026 True
+F root flagged restricted
+Checking knowledge freshness
+H 13 Knowledge ready | verified since 2026-01-05T08:00 UTC
+Checking knowledge freshness
+H 24 Knowledge ready | verified since 2026-01-05T08:00 UTC
+Checking knowledge freshness
+H 25 Knowledge incomplete | jira stale, confluence stale | last verified UTC jira 2026-01-05T08:00, confluence 2026-01-05T08:00. Run pm knowledge status for recovery.
+Checking knowledge freshness
+H 336 Knowledge incomplete | jira stale, confluence stale | last verified UTC jira 2026-01-05T08:00, confluence 2026-01-05T08:00. Run pm knowledge status for recovery.
+  membership      no workstreams                                   ok
+  registers       Choices: Training — 14 entries, 0 with Status    ok
+H raw error echoed True
+P explicit missing chose env True setup target differs True
+P update kept old comment and model True True hint mentioned False
+R cache False 2 []
+R cache True 1 ['FileNotFoundError']
+Captured #1. Nothing else needed now.
+Captured #1. Nothing else needed now.
+R notes retained 1
+R malformed replaced 1
+R Knowledge busy or locked. Check pm knowledge status and retry later.
+R reacquired after kill
+T --plain False max 93 over 40/80/120 [5, 3, 0] CR 0 heartbeat 3 stdout max 162
+T --plain True max 107 over 40/80/120 [13, 6, 0] CR 15 heartbeat 0 stdout max 162
+T --json False max 93 over 40/80/120 [5, 3, 0] CR 0 heartbeat 3 stdout max 532
+T --json True max 107 over 40/80/120 [13, 6, 0] CR 15 heartbeat 0 stdout max 532

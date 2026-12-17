@@ -4,6 +4,8 @@ Start with `pm today` to see what needs attention across your products. Track co
 
 Search Jira, Confluence, and authorized files together. Results show citations, conflicts, and gaps. Your working memory and search index stay on your computer by default. Protect them and check permissions before collecting or sharing information. Chat and embedding models are optional.
 
+- **Need the latest issue or page in a meeting?** Choose Refresh from `pm today` or run `pm knowledge sync --issue APP-123`. [Get live information or update the index](docs/REFRESH.md).
+- **Returning or unsure what to do?** Run `pm today --guided` to choose a task or resume work. Use `pm doctor --guided` to [check coverage and repair sources](docs/MAINTENANCE.md).
 - **New here?** [Install and connect Jira](INSTALL.md), then follow [your first session](docs/START.md).
 - **Already set up?** Open [everyday commands](docs/EVERYDAY.md), [your role guide](docs/roles/README.md), or [upgrade instructions](INSTALL.md#update-an-existing-installation).
 - **Need a simpler display?** Try `pm today --plain`. Only supported actions are numbered. Follow a [saved question](#search-approved-evidence) or [private meeting](docs/EVERYDAY.md#private-meeting-preparation) when you return.
@@ -300,7 +302,7 @@ Selected extracts show source wording. Related evidence and semantic leads can h
 
 Replace `REFERENCE` with the reference printed below a match. Search matches all words anywhere in one record, shows five matches by default and accepts a limit of 1 to 50. Ask, search and show also accept `--source jira`, `--source confluence`, `--source files`, `--product` and `--workstream`. Filters must match the same configured scope. A project hit can lack product membership. Use `--json` for structured results with progress on standard error. **Show with JSON includes the original retained content.** Protect redirected output as carefully as the source.
 
-Sync reads up to 20 inventory pages per source per run, plus comments and selected history. Change the budget with `--pages` or choose one source with `--source`. Run the same command again to continue after a cap, cancellation or temporary failure. Check settings and permissions after access errors. Use `--restart` for an expired continuation. An incomplete sync exits unsuccessfully. After completion, sync again to refresh.
+Sync reads up to 20 inventory pages per source per run, plus comments and selected history. Change the budget with `--pages` or choose one source with `--source`. Choose **Continue unfinished checks only** in [Refresh information](docs/REFRESH.md) or use `pm knowledge sync --continue` after a cap, cancellation or temporary failure. Ordinary sync also refreshes completed sources. A skipped source received no new check. Check settings and permissions after access errors. Use `--restart` for an expired continuation. An incomplete sync exits unsuccessfully. After completion, sync again to refresh.
 
 - **Coverage** counts observations on committed pages. Scanned includes unique retrieved records, duplicates and exclusions. Retrieved includes reused records and equals committed. Indexed plus unindexed equals committed. Empty counts records without extractable body text. These can still match titles or metadata (metadata_only). Show can inspect retained records by exact reference even without searchable text. Unsupported types, out-of-scope documents and filtered changes count as exclusions. Failed counts a failed attempt. Uncommitted counts a returned batch rolled back before saving. A request that failed partway can leave the number of unseen records unknown.
 - **Limits** include direct Confluence comments, blog posts in space scans and selected Jira changes such as status, parent and components. Embedded content and formatting can be lost. A complete scan covers visible responses only. Check the original link before relying on status, authority or applicability. A replaced revision can become unavailable.
@@ -370,7 +372,7 @@ For writing assistance, use [local model setup](INSTALL.md#local-model). Chat ca
 | `pm doctor` | Check configured services and read the suggested fixes. |
 | `pm products` | Lists, adds, removes, or checks products. |
 | `pm workstreams` | Lists, adds, removes, or checks workstreams. |
-| `pm schedule` | Records read-only source commands. Knowledge refresh runs every 12 hours. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
+| `pm schedule` | Records read-only source commands. Knowledge refresh defaults to every 12 hours. Optional adaptive checks can run more often. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
 | `pm warm` | Prepares AI answers ahead of time. |
 | `pm update` | Installs the latest version, adds any new settings to your file, and lists what changed. |
 | `pm setup --review` | Steps through new settings, changed defaults, and old names, one at a time. |
@@ -384,7 +386,7 @@ Files are Markdown. The screen gets text instead: headings, lined-up tables, and
 
 ### Options on most commands
 
-Check `pm help COMMAND` for the options on that command. Some commands use only a subset. For example, `pm knowledge sync` uses `--source`. Project, product, and workstream filters apply to evidence lookup.
+Check `pm help COMMAND` for the options on that command. Some commands use only a subset. For example, `pm knowledge sync` uses `--source`. For lookup, project, product and workstream filter indexed evidence. With sync, a product or workstream requests current Jira extracts only.
 
 | Option | What it does |
 |---|---|
@@ -434,8 +436,8 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 
 `state.local_path` moves local state such as knowledge, private selections, and catch-up history. Check separate `today.state_file`, `cache.path`, and `output.directory` settings. Keep personal memory private. A synced `state.shared_path` can expose the inbox, snooze decisions and meeting memory to everyone with folder access. Use it only with explicit authorization for all included content.
 
-pm-tools looks for settings in this order and uses the first it finds:
-`--config FILE`, the `PM_CONFIG` environment variable, `config.yaml` in the
+An explicit settings file is authoritative. If it is missing or invalid, repair the selection before continuing. The selection order is
+`--config FILE`, the `PM_CONFIG` environment variable, then automatic discovery of `config.yaml` in the
 folder you are in, `~/.pm-tools/config.yaml`, then the `config.yaml`
 shipped with pm-tools. `pm update` edits only `--config FILE`, `PM_CONFIG`,
 or `~/.pm-tools/config.yaml`.

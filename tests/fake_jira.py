@@ -300,6 +300,7 @@ def _adf(text):
 def render(issue, fields, expand=None):
     """Build the Jira JSON for one issue, honouring the requested field list."""
     everything = {
+        "project": {"key": issue.get("project") or issue["key"].rsplit("-", 1)[0]},
         "summary": issue.get("summary", ""),
         "status": {"name": issue.get("status_name", "To Do"),
                    "statusCategory": {

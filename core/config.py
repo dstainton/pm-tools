@@ -127,8 +127,13 @@ def apply_defaults(cfg):
 
 def load_config(path):
     """Read the YAML config and expand any ${ENV:VAR} placeholders."""
-    with open(path, "r", encoding="utf-8") as fh:
-        data = yaml.safe_load(fh)
+    import hashlib
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        data = yaml.safe_load(raw.decode("utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError):
+        sys.exit(f"Cannot read configuration at {path}. Check access and YAML formatting.")
 
     def walk(node, optional=False):
         if isinstance(node, dict):
@@ -154,6 +159,7 @@ def load_config(path):
     data = walk(data)
     if not isinstance(data, dict):
         sys.exit("Config must be a YAML mapping.")
+    data["_revision"] = hashlib.sha256(raw).hexdigest()
     data["_config_path"] = os.path.abspath(path)
     apply_defaults(data)
     validate(data)
@@ -312,10 +318,17 @@ def _validate_me(cfg):
         sys.exit("`me.summary` must be sprint or a number of days.")
 
 
+def _aliases(block, *pairs):
+    for first, second in pairs:
+        if block.get(first) and block.get(second) and str(block[first]) != str(block[second]):
+            sys.exit(f"Conflicting Confluence settings {first} and {second}. Confirm the intended root.")
+
+
 def _validate_confluence_tree(cfg):
     block = cfg.get("confluence")
     if not isinstance(block, dict):
         return
+    _aliases(block, ("team_page_id", "root_page_id"), ("team_page", "root_title"))
     for key in ("space", "team_page", "root_title"):
         if block.get(key) is not None and not isinstance(block.get(key), str):
             sys.exit(f"`confluence.{key}` must be text.")
@@ -330,6 +343,7 @@ def _validate_confluence_tree(cfg):
             label = f"confluence.scopes[{index}]"
             if not isinstance(scope, dict):
                 sys.exit(f"{label} must be a mapping.")
+            _aliases(scope, ("space", "space_key"), ("page_id", "root_page_id"), ("title", "root_title"))
             kind = scope.get("type")
             if kind not in ("space", "page_tree"):
                 sys.exit(f"{label}.type must be space or page_tree.")

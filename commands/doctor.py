@@ -14,6 +14,8 @@ date, acceptance criteria or Epic Link, and prints a YAML snippet.
 that is already set.
 """
 
+from core import resources
+from core.diagnostics import explain
 import os
 import re
 import sys
@@ -59,6 +61,9 @@ def _status_line(label, detail, status, fix="", note=""):
     if status in ("warn", "FAIL") and fix:
         print(f"  {'':<16}Run: {fix}")
         _remember(fix)
+        if status == "FAIL":
+            _fixes.remove(fix)
+            _fixes.insert(0, fix)
     elif note:
         print(f"  {'':<16}{note}")
 
@@ -134,7 +139,7 @@ def _check_config(cfg):
     path = cfg.get("_config_path") or "(unknown)"
     n_products = len(product_core.listed_products(cfg))
     n_streams = len(cfg.get("workstreams") or [])
-    detail = f"{path} — {n_products} product(s), {n_streams} workstream(s)"
+    detail = f"{path} ({cfg.get('_selection', 'selected')}) — {n_products} product(s), {n_streams} workstream(s)"
     return _ok("config", detail)
 
 
@@ -142,7 +147,7 @@ def _check_jira(cfg):
     try:
         me = sources.fetch_myself(cfg["jira"])
     except Exception as err:                       # noqa: BLE001
-        return _fail("jira", f"cannot connect ({err})",
+        return _fail("jira", f"cannot connect ({explain(err)})",
                      fix="pm setup --section jira"), None
     name = me.get("displayName") or me.get("emailAddress") or "connected"
     return _ok("jira", f"connected as {name}"), me
@@ -207,40 +212,44 @@ def _check_membership(cfg):
     streams = cfg.get("_workstreams") or cfg.get("workstreams") or []
     bits = []
     claimed = set()
+    jira = dict(cfg["jira"], _require_complete_keys=True)
+    jira.pop("_fetch_cache", None)
     problems = 0
     for product, group in product_core.group_workstreams(cfg, streams):
-        total = 0
+        members = set()
         for ws in group:
             jql = _membership_jql(cfg, ws)
             if not jql:
                 continue
             try:
-                keys = sources.fetch_jira_keys(cfg["jira"], jql)
+                keys = sources.fetch_jira_keys(jira, jql)
             except Exception as err:               # noqa: BLE001
                 bits.append(f"{ws.get('abbrev')} ERR")
                 problems += 1
                 _ = err
                 continue
             claimed.update(keys)
-            total += len(keys)
-        bits.append(f"{product.get('abbrev')} {total}")
+            members.update(keys)
+        bits.append(f"{product.get('abbrev')} {len(members)} unique")
 
     unclaimed = 0
     for project in _projects_in_play(cfg):
         jql = queries.render(cfg, "coverage.open_in_project", project=project)
         try:
-            keys = set(sources.fetch_jira_keys(cfg["jira"], jql))
+            keys = set(sources.fetch_jira_keys(jira, jql))
         except Exception:
+            problems += 1
+            bits.append(f"{project} unknown")
             continue
         unclaimed += len(keys - claimed)
 
+    if problems:
+        return _fail("membership", "Incomplete counts. " + " · ".join(bits), fix="pm workstreams check")
+    bits.append(f"{len(claimed)} unique overall")
     if unclaimed:
         bits.append(f"unclaimed {unclaimed}")
         _warn("membership", " · ".join(bits), fix="pm coverage")
         return problems
-    if problems:
-        return _fail("membership", " · ".join(bits) or "could not count",
-                     fix="pm workstreams check")
     return _ok("membership", " · ".join(bits) or "no workstreams")
 
 
@@ -352,11 +361,7 @@ def _discover_fields(cfg, fields, write):
     if preview == text:
         print("\n  No blank field IDs to write.")
         return
-    folder = os.path.dirname(path) or "."
-    tmp = os.path.join(folder, f".{os.path.basename(path)}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(preview)
-    os.replace(tmp, path)
+    resources.save_settings(path, preview, text, cfg.get("_revision"))
     print(f"\n  Wrote blank field IDs in {path}.")
 
 
@@ -418,7 +423,7 @@ def _query_report(cfg, only=None):
                 count = sources.approximate_count(cfg["jira"], jql) if jql else 0
                 print(f"  {scope_name} scope          ok   {count} issues")
             except Exception as err:  # noqa: BLE001
-                print(f"  {scope_name} scope          FAIL  {err}")
+                print(f"  {scope_name} scope          FAIL  {explain(err)}")
     return 0
 
 
@@ -435,7 +440,7 @@ def _check_optional_sources(cfg):
     scoped = any(row.get(key) for kind in ("products", "workstreams")
                  for row in cfg.get(kind) or []
                  for key in ("confluence_space", "confluence_page", "confluence_page_id", "confluence_cql"))
-    configured = cfg.get("registers") or scoped or confluence_tree.has_team_page(cfg) or block.get("space")
+    configured = cfg.get("registers") or block.get("scopes") or scoped or confluence_tree.has_team_page(cfg) or block.get("space")
     if not configured and not any(block.get(key) for key in ("base_url", "email", "api_token")):
         return 0
     if not all(block.get(key) for key in ("base_url", "email", "api_token")):
@@ -447,6 +452,22 @@ def _check_optional_sources(cfg):
         except Exception:
             return _fail("confluence", "Cannot verify Confluence access", fix="pm setup --section confluence")
         return _ok("confluence", "Login verified. No documentation or registers selected")
+    if block.get("scopes"):
+        from core import discovery_inventory, knowledge
+        clean = knowledge._uncached(cfg)
+        for i, entry in enumerate(discovery_inventory._scopes(clean), 1):
+            try:
+                if entry["type"] == "space":
+                    if not sources.find_confluence_space(clean, entry["space"]):
+                        raise ValueError
+                else:
+                    binding, page = discovery_inventory._resolve(clean, entry)
+                    if (str(page["id"]) != binding["root_id"] or page.get("status", "current") != "current"
+                            or not (page.get("space") or {}).get("key")):
+                        raise ValueError
+            except Exception as error:
+                return _fail("Confluence scope", f"Root {i} could not be verified. {explain(error)}",
+                             fix="pm doctor --guided")
     if block.get("space") and not confluence_tree.has_team_page(cfg):
         try:
             if not sources.find_confluence_space(cfg, block["space"]):
@@ -602,9 +623,8 @@ def _check_registers(cfg):
     from core import registers
     raw = cfg.get("registers") or []
     if not raw:
-        _warn("registers",
-              "none configured. Optional — leave them off if you do not keep one",
-              fix="pm setup --section registers")
+        _ok("registers", "none configured. Optional, leave them off if you do not keep one. "
+            "Run: pm setup --section registers to add one.")
         return 0
     problems = 0
     for reg in registers.settings(cfg):
@@ -626,13 +646,16 @@ def _check_registers(cfg):
             continue
         field = reg.get("status_field") or "Status"
         with_status = sum(bool(row.get("status")) for row in listed)
-        _ok("registers",
-            f"{name}: {root.get('title')} — {len(listed)} entries, "
-            f"{with_status} with {field}")
+        _ok("register access", f"{name} has {len(listed)} visible entries")
+        (_ok if with_status == len(listed) else _warn)(
+            "register fields", f"{name} has {with_status} with {field}")
     return problems
 
 
 def run(cfg, args):
+    if getattr(args, "guided", False):
+        from commands import maintenance
+        return maintenance.run(cfg, args)
     prompt_id = getattr(args, "prompts", None)
     if prompt_id is not None:
         sys.exit(_prompt_report(cfg, prompt_id))
@@ -641,6 +664,10 @@ def run(cfg, args):
     problems = 0
     problems += _check_version(cfg)
     problems += _check_config(cfg)
+    from core import health
+    summary = health.summary(cfg)
+    if summary:
+        print(summary)
     from core import prompts as prompt_core
     overridden = sum(1 for pid in prompt_core.PROMPTS
                      if prompt_core.source(cfg, pid) != "built-in")
@@ -679,7 +706,7 @@ def run(cfg, args):
     try:
         fields = sources.fetch_fields(cfg["jira"])
     except Exception as err:                       # noqa: BLE001
-        problems += _fail("custom fields", f"could not list fields ({err})",
+        problems += _fail("custom fields", f"could not list fields ({explain(err)})",
                           fix="pm doctor")
         fields = []
     else:

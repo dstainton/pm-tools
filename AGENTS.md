@@ -15,6 +15,12 @@ Keep one assignment per reviewable PR. Do not undertake unrelated cleanup, specu
 - Default to reads and proposals. Preview consequential external changes and obtain explicit human approval before applying them. Check for conflicts and preserve an audit trail. Never bulk-close or delete on model judgement.
 - Experimental semantic discovery is frozen under [ADR 0002](docs/decisions/0002-evidence-first-knowledge.md). Preserve classifiers, profile inference, graph experiments and evaluation assets. Separate owner approval is required to extend or remove them. Reusable evidence infrastructure remains available for authorized work.
 
+## Cognitive acceptance
+
+Exercise each [refresh mode](docs/REFRESH.md) with simultaneous incidents, uneven progress and competing processes. Preserve trusted counts and individual reminders through restart. Never infer recovery actions from display text. Require measured request counts, equivalent references and permission tests before changing source batching. Check that live reads cannot republish older indexed evidence or change consent.
+
+Every question presented to the user must justify the interruption. For every relevant change exercise recognition over recall, accessible defaults, predictable confirmation and cancellation, a small number of decisions, private context retention, discoverability from Today, honest progress and explicit completion. Show how work resumes after interruption without repeating an approved edit. Test missing and conflicting settings, changes during approval, concurrent owners, degraded coverage, unsuccessful verification, scheduled starts, safe diagnostics, privacy across audiences and provider-specific claims. Add a regression and a user journey for each relevant risk. Record observations separately from simulation and keep unverified combinations restricted. See [routine acceptance](docs/ACCESSIBILITY.md).
+
 ## Verification and reporting
 
 Acceptance tests establish minimum evidence and do not replace functional requirements. Preserve intended capabilities when simplifying architecture. Evaluate probabilistic behaviour with representative, reproducible robustness trials alongside deterministic regressions. Compare competing approaches on equivalent data, access conditions and budgets.

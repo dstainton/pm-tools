@@ -12,6 +12,8 @@ import sys
 import tempfile
 from contextlib import suppress
 
+from core import resources
+
 _KEY = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 
 
@@ -53,7 +55,7 @@ def save_state(path, state, *, default=None):
             json.dump(state, fh, indent=2, default=default)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(temp, path)
+        resources.commit_temp(temp, path)
         temp = None
     except (OSError, TypeError, ValueError, RecursionError):
         sys.exit(f"Could not save checkpoint {path}. Previous memory unchanged. "

@@ -17,31 +17,51 @@ import json
 import os
 import re
 
-from core import paths
+from core import paths, resources, state
+import sys
 
 
 def empty_store():
     return {"decisions": []}
 
 
+def _invalid(_):
+    raise ValueError
+
+
+def _fields(items):
+    if len(dict(items)) != len(items):
+        raise ValueError
+    return dict(items)
+
+
 def load(cfg):
     path = paths.decisions_path(cfg)
-    if not os.path.exists(path):
-        return empty_store()
     try:
+        if os.path.islink(path):
+            raise ValueError
         with open(path, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (ValueError, OSError):
-        return empty_store()
-    if not isinstance(data, dict) or "decisions" not in data:
-        return empty_store()
-    return data
+            data = json.load(fh, object_pairs_hook=_fields, parse_constant=_invalid)
+        if not isinstance(data, dict) or not isinstance(data.get("decisions"), list):
+            raise ValueError
+        for row in data["decisions"]:
+            if (not isinstance(row, dict) or row.get("verb") not in ("assign", "accept", "snooze")
+                    or not isinstance(row.get("key"), str) or not row["key"].strip()
+                    or any(row.get(k) is not None and not isinstance(row[k], str)
+                           for k in ("rule", "why", "until", "at", "to"))
+                    or row["verb"] == "assign" and not row.get("to")):
+                raise ValueError
+            if row["verb"] == "snooze":
+                dt.date.fromisoformat(row.get("until") or "")
+        return data
+    except (ValueError, OSError) as error:
+        if isinstance(error, FileNotFoundError) and not os.path.lexists(path):
+            return empty_store()
+        sys.exit("Cannot read decisions safely. Restore the file or check permissions. Nothing replaced.")
 
 
 def save(cfg, store):
-    path = paths.decisions_path(cfg)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(store, fh, indent=2)
+    state.save_state(paths.decisions_path(cfg), store)
 
 
 def parse_until(value, today=None, sprint_end=None):
@@ -69,6 +89,7 @@ def parse_until(value, today=None, sprint_end=None):
         f"Try 2026-09-17, 14d, 2w, or next-sprint.")
 
 
+@resources.serialized(paths.decisions_path, "decisions")
 def record(cfg, verb, key, why, until=None, rule="*", to=None, today=None):
     """Add or replace a decision. Returns the stored record."""
     if verb not in ("snooze", "accept", "assign"):

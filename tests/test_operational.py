@@ -109,7 +109,7 @@ class Maintenance(unittest.TestCase):
         with patch("core.knowledge_sources.Feed.page", return_value=([], [0, None], 0)):
             self.assertEqual(f.sync("confluence", pages=1)["status"], "partial")
         with patch.object(knowledge, "sync", wraps=knowledge.sync) as sync:
-            knowledge.refresh(f.db, f.cfg, ["jira", "confluence"], 200, False, True, lambda msg: None)
+            knowledge.refresh(f.db, f.cfg, ["jira", "confluence"], 200, False, True, lambda msg: None, mode="continue")
             self.assertEqual([c.args[2] for c in sync.call_args_list], ["confluence"])
         self.assertEqual(knowledge.last_refresh(f.db)["result"], "complete")
 

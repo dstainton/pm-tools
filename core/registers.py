@@ -71,11 +71,8 @@ def _resolve_under(cfg, reg, space):
         return ""
     from core import confluence_tree
     label = reg.get("name") or "register"
-    ancestor = confluence_tree._search_under(cfg, space, title)
-    found = confluence_tree.find_titled(
-        cfg, space, title, under_id=ancestor or None, label=label, quiet=bool(ancestor))
-    if not found and ancestor:
-        found = confluence_tree.find_titled(cfg, space, title, label=label)
+    # Explicit under names an independent root. Require one space-wide identity.
+    found = confluence_tree.find_titled(cfg, space, title, label=label)
     if not found:
         return None
     return str(found.get("id") or "")
@@ -118,6 +115,16 @@ def _find_in_team(cfg, reg, space, title):
 
 
 def resolve_root(cfg, reg):
+    root = _resolve_root(cfg, reg)
+    if root and not reg.get("page_id"):
+        from core import health
+        if not health.same_binding(cfg, ["register", reg.get("name"), reg.get("title"),
+                                         _register_space(cfg, reg)], root["page_id"]):
+            return None
+    return root
+
+
+def _resolve_root(cfg, reg):
     """The summary page, or None when it cannot be found.
 
     `page_id` wins. `under` or `under_id` finds `title` as a direct child of
@@ -131,8 +138,12 @@ def resolve_root(cfg, reg):
     """
     if reg.get("page_id"):
         raw = sources.fetch_confluence_page(cfg, reg["page_id"])
-        if not raw or str(raw.get("id")) != str(reg["page_id"]):
+        if not raw or str(raw.get("id")) != str(reg["page_id"]) or raw.get("status", "current") != "current":
             return None
+        if reg.get("under") or reg.get("under_id"):
+            ancestor = _resolve_under(cfg, reg, _register_space(cfg, reg))
+            if not ancestor or ancestor not in [str(a["id"]) for a in raw.get("ancestors", [])]:
+                return None
         root = _normalise_root(cfg, raw)
         if reg.get("space") and root.get("space") != reg["space"]:
             return None
@@ -167,6 +178,8 @@ def resolve_root(cfg, reg):
         )
         resp.raise_for_status()
         results = resp.json().get("results") or []
+        if len(results) > 1:
+            raise ValueError("Ambiguous register title")
         return results[0] if results else None
 
     raw = pages.cache_fetch(cfg, "confluence-title", (space, title), fetch)

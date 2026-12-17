@@ -341,6 +341,14 @@ class ReviewTests(unittest.TestCase):
             self.assertNotIn("root_title", data["confluence"])
             self.assertNotIn("vague_title_terms", data["lint"])
 
+    def test_approved_folders_stay_user_data_during_review(self):
+        text = _filled_template() + "\nfile_roots:\n  - name: Plans\n    path: /approved\n"
+        report = ct.compare(text, _template(), ct.full_record(_template()))
+        self.assertNotIn(("file_roots",), report.unknown)
+        filled, *_ = ct.fill_missing(text, _template())
+        self.assertEqual(filled, text)
+        self.assertNotIn(("file_roots",), ct.leaves(ct.load(text)))
+
     def test_a_kept_unknown_key_is_not_asked_again(self):
         text = _filled_template().replace(
             "  require_estimate: true\n", "  require_estimate: true\n  vague_title_terms: [wip]\n")

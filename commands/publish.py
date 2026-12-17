@@ -5,6 +5,7 @@ shared write path: preview, one confirm, a line in the write log.
 Nothing on this path runs on a schedule.
 """
 
+from core.diagnostics import explain
 import html
 import os
 import re
@@ -233,11 +234,13 @@ def teams_action(opts, title, markdown):
     }
 
 
-def publish_file(cfg, args, path, title=None, labels=None):
+def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     if not path or not os.path.exists(path):
         sys.exit(f"No file at {path!r} to publish.")
     with open(path, encoding="utf-8") as fh:
         markdown = fh.read()
+    if prepared is not None and prepared != markdown:
+        sys.exit("Report changed before publishing. Review the saved file first.")
     title = title or os.path.basename(path)
     # First heading wins as the page title when the caller did not set one.
     if title == os.path.basename(path):
@@ -272,7 +275,7 @@ def publish_file(cfg, args, path, title=None, labels=None):
                 print(f"Sent ({follow['kind']}).")
         except requests.RequestException as err:
             writes.log_write(cfg, action, error=err)
-            sys.exit(f"Write failed: {err}")
+            sys.exit(f"Write failed: {explain(err)}")
     return results
 
 

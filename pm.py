@@ -126,11 +126,15 @@ def resolve_config_path(explicit):
 
     Returns the first that exists, or exits with guidance if none do.
     """
+    pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
+    if pin is not None:
+        path = os.path.abspath(os.path.expanduser(pin))
+        if not os.path.isfile(path):
+            source = "--config" if explicit is not None else "PM_CONFIG"
+            sys.exit(f"Cannot open the file selected by {source} at {path}. "
+                     "Check the path and permissions. No other settings were used.")
+        return path
     candidates = []
-    if explicit:
-        candidates.append(explicit)
-    if os.environ.get("PM_CONFIG"):
-        candidates.append(os.environ["PM_CONFIG"])
     candidates.append(os.path.join(os.getcwd(), "config.yaml"))
     candidates.append(os.path.expanduser(config_file()))
     candidates.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -191,14 +195,11 @@ def _optional_role(explicit=None):
 
     Help does not need a valid config. A broken file still shows commands.
     """
+    pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
     candidates = []
-    if explicit:
-        candidates.append(explicit)
-    if os.environ.get("PM_CONFIG"):
-        candidates.append(os.environ["PM_CONFIG"])
     candidates.append(os.path.join(os.getcwd(), "config.yaml"))
     candidates.append(os.path.expanduser(config_file()))
-    for path in candidates:
+    for path in ([os.path.expanduser(pin)] if pin is not None else candidates):
         if not path or not os.path.exists(path):
             continue
         try:
@@ -219,6 +220,8 @@ def selected_config(args):
     """The settings file from `--config`, before or after the command name."""
     local = getattr(args, "config", None)
     global_path = getattr(args, "config_global", None)
+    if local == "" or global_path == "":
+        sys.exit("--config needs a file path.")
     if local and global_path:
         left = os.path.abspath(os.path.expanduser(local))
         right = os.path.abspath(os.path.expanduser(global_path))
@@ -346,6 +349,7 @@ def build_parser():
 
     p_today = sub.add_parser("today", parents=[help_opts, common],
                              help="Bounded daily screen across the portfolio")
+    p_today.add_argument("--guided", action="store_true", help="Choose a task or return to saved work")
     p_today.add_argument("--all", action="store_true",
                          help="Show all current findings, private follow-up text, "
                               "mentions and new bugs")
@@ -362,6 +366,7 @@ def build_parser():
 
     p_doctor = sub.add_parser("doctor", parents=[help_opts, common],
                               help="Verify config, Jira, statuses, fields, model, cache")
+    p_doctor.add_argument("--guided", action="store_true", help="Review and repair collection in a private terminal")
     p_doctor.add_argument("--discover-fields", action="store_true",
                           help="List custom-field IDs that look like story "
                                "points, start date, or acceptance criteria")
@@ -640,6 +645,8 @@ def build_parser():
                          help="What to do (default: list)")
     p_sched.add_argument("target", nargs="?",
                          help="The command to add or the job to remove")
+    p_sched.add_argument("--every-hours", type=int, choices=(1, 2, 3, 4, 6, 12),
+                         help="With add knowledge, opt into daytime batches and periodic full verification")
     p_sched.add_argument("--at", metavar="HH:MM",
                          help="Weekday time, e.g. 08:30 (knowledge repeats every 12 hours)")
     p_sched.add_argument("--weekly", metavar="DAY@HH:MM",
@@ -755,7 +762,7 @@ def build_parser():
 
     p_knowledge = sub.add_parser(
         "knowledge", parents=[help_opts], help="Sync, search and ask about approved Jira, Confluence and file evidence")
-    p_knowledge.add_argument("action", choices=("sync", "refresh", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
+    p_knowledge.add_argument("action", choices=("sync", "refresh", "recover", "diagnose", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
     p_knowledge.add_argument("--save", metavar="NAME", help="Keep this private question and citation numbers")
     p_knowledge.add_argument("--inspect", type=int, metavar="N", help="With resume, check original citation N")
@@ -773,7 +780,23 @@ def build_parser():
     p_knowledge.add_argument("--project", help="Filter results by Jira project")
     p_knowledge.add_argument("--product", "-p", help="Filter results by product")
     p_knowledge.add_argument("--workstream", "-w", help="Filter results by workstream")
-    p_knowledge.add_argument("--pages", type=int, default=20, help="Inventory page budget per source for sync")
+    refresh_modes = p_knowledge.add_mutually_exclusive_group()
+    refresh_modes.add_argument("--continue", dest="continue_only", action="store_true",
+                               help="Resume only unfinished scans, leaving other sources untouched")
+    refresh_modes.add_argument("--full", action="store_true", help="Comprehensive reconciliation")
+    refresh_modes.add_argument("--incremental", action="store_true", help="Batch current changes and visibility checks")
+    p_knowledge.add_argument("--issue", action="append", help="Read a current Jira issue. Repeat for more.")
+    p_knowledge.add_argument("--epic", help="Read an issue and direct children in the project")
+    p_knowledge.add_argument("--url", help="Read a Jira issue or Confluence page on the configured site")
+    p_knowledge.add_argument("--page", help="Read a current approved Confluence page by ID")
+    p_knowledge.add_argument("--tree", help="Read an approved Confluence page and descendants by ID")
+    p_knowledge.add_argument("--register", help="Read an approved register by name")
+    p_knowledge.add_argument("--folder", help="Collect one configured folder by name")
+    p_knowledge.add_argument("--document", help="Read just this relative path within --folder")
+    p_knowledge.add_argument("--question", help="Find relevant live extracts for this question")
+    p_knowledge.add_argument("--pages", type=int, default=20, help="Inventory pages for sync. Each recover page allows 10 items and 20 requests")
+    p_knowledge.add_argument("--adaptive", action="store_true", help=argparse.SUPPRESS)
+    p_knowledge.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--restart", action="store_true", help="Restart an unfinished sync")
     p_knowledge.add_argument("--limit", type=int, default=5, help="Show 1 to 50 results")
     p_knowledge.add_argument("--offset", type=int, default=0, help="Number of matches to skip")
@@ -937,9 +960,19 @@ def configure_stdio():
 
 
 def main():
+    from core.diagnostics import explain
+    try:
+        _main()
+    except KeyboardInterrupt:
+        sys.exit("Interrupted. Check status before resuming.")
+    except Exception as error:
+        sys.exit(explain(error))
+
+
+def _main(argv=None):
     configure_stdio()
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     command = getattr(args, "command", None)
     advanced = "--advanced" in sys.argv[1:]
@@ -963,6 +996,16 @@ def main():
         sys.exit(f"pm {command} -h --advanced lists every flag.")
 
     chosen = selected_config(args)
+    if command in ("init", "setup", "update") and (chosen or "PM_CONFIG" in os.environ):
+        pin = resolve_config_path(chosen)
+        update.user_config_path(pin)
+        if command == "update":
+            update.preflight(pin)
+        else:
+            load_config(pin)
+        if getattr(args, "path", None) and os.path.abspath(os.path.expanduser(args.path)) != pin:
+            sys.exit("The selected configuration conflicts with --path. Choose one file.")
+        args.path = pin
     if command == "update":
         args.config = chosen
 
@@ -973,11 +1016,19 @@ def main():
 
     config_path = resolve_config_path(chosen)
     cfg = load_config(config_path)
+    cfg["_selection"] = ("--config" if chosen else "PM_CONFIG" if "PM_CONFIG" in os.environ
+                         else "working folder" if config_path == os.path.abspath("config.yaml")
+                         else "home" if config_path == os.path.expanduser(config_file()) else "installation")
     # Knowledge verifies source permissions without the operational fetch/model caches.
     if command == "knowledge":
         with progress.running():
             knowledge.run(cfg, args)
         return
+    home = (command == "today" and not any((args.json, args.plain, args.product, args.workstream,
+            args.cached, args.refresh, args.all, args.out)) and setup._tty() and sys.stdout.isatty())
+    if command == "today" and (args.guided or home and not cfg["workstreams"]):
+        from commands import intentions
+        return intentions.run(cfg, args)
     if not cfg["workstreams"] and command not in (
             "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule"):
         sys.exit("This command needs a workstream. Use pm assess for the project "
@@ -1028,8 +1079,26 @@ def main():
         print(f"(scope: {' / '.join(scope_bits)})\n",
               file=sys.stderr if getattr(args, "json", False) else sys.stdout)
 
-    with progress.running():
-        args.func(cfg, args)
+    try:
+        with progress.running():
+            args.func(cfg, args)
+    except (Exception, SystemExit) as error:
+        if not home or isinstance(error, SystemExit) and not error.code:
+            raise
+        from core.diagnostics import explain
+        from commands import intentions
+        print("Daily screen incomplete. " + explain(error), file=sys.stderr)
+        if setup._ask("Open private tasks and recovery? [y/N] ").casefold() in ("y", "yes"):
+            return intentions.run(cfg, args)
+        raise
+    if home:
+        from commands import intentions
+        progress.finish()
+        try:
+            if setup._ask("Open tasks, refresh or resume saved work? [y/N] ").casefold() in ("y", "yes"):
+                intentions.run(cfg, args)
+        except EOFError:
+            pass
 
 
 if __name__ == "__main__":

@@ -1,0 +1,56 @@
+"""Windows negative checks. These flags never opt a placeholder into collection."""
+import ctypes
+from ctypes import wintypes as w
+import os
+import stat
+
+
+def _function(name, result, *args):
+    fn = getattr(ctypes.WinDLL("kernel32", use_last_error=True), name)
+    fn.restype = result
+    fn.argtypes = args
+    return fn
+
+
+def _handle(handle):
+    if handle is None or handle == w.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return handle
+
+
+def attributes(path):
+    """Inspect an exact directory entry before any separate content open."""
+    if any(c in path.name for c in "*?:") or path.name.endswith((" ", ".")):
+        raise PermissionError
+    info = w.WIN32_FIND_DATAW()
+    find = _function("FindFirstFileW", w.HANDLE, w.LPCWSTR, ctypes.POINTER(type(info)))
+    close = _function("FindClose", w.BOOL, w.HANDLE)
+    handle = _handle(find(str(path), ctypes.byref(info)))
+    try:
+        if path.name.casefold() not in {info.cFileName.casefold(), info.cAlternateFileName.casefold()}:
+            raise PermissionError
+        return info.dwFileAttributes
+    finally:
+        close(handle)
+
+
+def open_local(path, withheld):
+    """Deny delete/write sharing while validating and reading a regular file."""
+    import msvcrt
+    create = _function("CreateFileW", w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID,
+                       w.DWORD, w.DWORD, w.HANDLE)
+    close = _function("CloseHandle", w.BOOL, w.HANDLE)
+    # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, OPEN_REPARSE_POINT | OPEN_NO_RECALL
+    handle = _handle(create(str(path), 0x80000000, 1, None, 3, 0x00200000 | 0x00100000, None))
+    try:
+        # FileAttributeTagInfo contains two DWORDs, attributes and reparse tag.
+        info = (w.DWORD * 2)()
+        get = _function("GetFileInformationByHandleEx", w.BOOL, w.HANDLE, ctypes.c_int,
+                        w.LPVOID, w.DWORD)
+        if (not get(handle, 9, ctypes.byref(info), ctypes.sizeof(info)) or info[1]
+                or info[0] & (withheld | stat.FILE_ATTRIBUTE_DIRECTORY)):
+            raise PermissionError
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        close(handle)
+        raise

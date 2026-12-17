@@ -1,35 +1,95 @@
-"""HTTP calls that honor a rate limit once.
-
-Jira answers 429 with Retry-After. Wait that long, try the same call one
-more time, and then fail with a message that says it was a rate limit.
-"""
-
+"""One retry layer. Only source reads may repeat, never remote mutations."""
+from contextlib import contextmanager
+import math
 import time
+from contextvars import ContextVar
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from functools import wraps
+from urllib.parse import urlsplit
 
 import requests
 
 
-def retry_after_seconds(response):
-    """Seconds to wait. Missing or unreadable headers wait one second."""
-    raw = (response.headers.get("Retry-After") or "").strip()
+_budget = ContextVar("knowledge_read_retries", default=None)
+
+
+_limit = ContextVar("recovery_requests", default=None)
+
+
+class RequestLimit(Exception):
+    pass
+
+
+@contextmanager
+def limited_requests(count):
+    token = _limit.set(count)
     try:
-        seconds = int(float(raw))
-    except (TypeError, ValueError):
-        seconds = 1
-    return max(0, min(seconds, 60))
+        yield
+    finally:
+        _limit.reset(token)
+
+
+def bounded_reads(fn):
+    @wraps(fn)
+    def collect(*args, **kwargs):
+        if _budget.get() is not None:
+            return fn(*args, **kwargs)
+        token = _budget.set(3)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _budget.reset(token)
+    return collect
+
+
+def retry_after_seconds(response):
+    raw = (getattr(response, "headers", {}).get("Retry-After") or "").strip()
+    try:
+        return max(0, math.ceil(float(raw)))
+    except (ValueError, OverflowError):
+        try:
+            when = parsedate_to_datetime(raw)
+            return max(0, math.ceil((when - datetime.now(timezone.utc)).total_seconds()))
+        except (TypeError, ValueError, OverflowError):
+            return 1
+
+
+def request(call, method, url, **kwargs):
+    kwargs.setdefault("timeout", 60)
+    kwargs["allow_redirects"] = False
+    read = method == "GET" or (method == "POST" and
+                               urlsplit(url).path.endswith(("/rest/api/3/search/jql", "/rest/api/3/issue/bulkfetch",
+                                                              "/rest/api/3/changelog/bulkfetch")))
+    for attempt in range(2):
+        remaining = _limit.get()
+        if remaining is not None:
+            if not remaining:
+                raise RequestLimit
+            _limit.set(remaining - 1)
+        left = _budget.get()
+        retry = read and not attempt and left != 0
+        try:
+            response = call(url, **kwargs)
+        except (requests.Timeout, requests.ConnectionError) as error:
+            if (not retry or left is None or isinstance(error, requests.exceptions.SSLError)):
+                raise
+            wait = 1
+        else:
+            code = getattr(response, "status_code", None)
+            if isinstance(code, int) and 300 <= code < 400:
+                raise requests.HTTPError("Unexpected redirect", response=response)
+            if code != 429 and (left is None or code not in (500, 502, 503, 504)):
+                return response
+            wait = retry_after_seconds(response)
+            if not retry or wait > 5:
+                message = "Rate limit (429)" if code == 429 else "Service unavailable"
+                raise requests.HTTPError(message, response=response)
+        if left is not None:
+            _budget.set(left - 1)
+        time.sleep(wait)
 
 
 def send(method, url, **kwargs):
-    """Perform one HTTP call. On 429, wait and try exactly once more."""
-    kwargs.setdefault("timeout", 60)
-    response = requests.request(method, url, **kwargs)
-    if response.status_code != 429:
-        return response
-    wait = retry_after_seconds(response)
-    time.sleep(wait)
-    response = requests.request(method, url, **kwargs)
-    if response.status_code == 429:
-        raise requests.HTTPError(
-            f"Rate limit (429) after waiting {wait}s. Try again shortly.",
-            response=response)
-    return response
+    return request(lambda target, **kw: requests.request(method, target, **kw),
+                   method.upper(), url, **kwargs)

@@ -6,7 +6,9 @@ test, a pipe, a scheduled run) gets one plain line per step, and a reminder
 every 15 seconds while that step is still going.
 """
 
+import os
 import sys
+import unicodedata
 import threading
 import time
 
@@ -127,7 +129,8 @@ def _use_terminal():
         _state["raw"] = None
         _state["wrapper"] = None
         _state["live"] = False
-    if not _isatty(sys.stdout):
+    if ("NO_COLOR" in os.environ or os.environ.get("TERM") == "dumb"
+            or any(flag in sys.argv for flag in ("--plain", "--json")) or not _isatty(sys.stdout)):
         return False
     raw = sys.stdout
     wrapper = _Stream(raw)
@@ -147,13 +150,35 @@ def _write_locked(text):
         return
 
 
+def _line(label, suffix):
+    from core.terminal import _width
+    try:
+        columns = os.get_terminal_size(_state["raw"].fileno()).columns
+    except (OSError, ValueError, AttributeError):
+        import shutil
+        columns = shutil.get_terminal_size().columns
+    budget = max(0, columns - 2)
+    label = "".join(" " if unicodedata.category(c).startswith("C") else c for c in label)
+    if len(suffix) + 6 > budget:
+        suffix = ""
+    remaining = budget - len(suffix)
+    used = 0
+    for i, ch in enumerate(label):
+        used += _width(ch)
+        if used > remaining:
+            label = label[:i]
+            break
+    text = label + suffix
+    width = _width(text)
+    pad = " " * max(0, min(budget, _state["width"]) - width)
+    _state["width"] = width
+    return "\r" + text + pad
+
+
 def _paint_locked(elapsed):
     seconds = f"  {int(elapsed)}s" if elapsed >= 1 else ""
-    text = _state["label"] + seconds
-    pad = " " * max(0, _state["width"] - len(text))
-    _write_locked("\r" + text + pad)
+    _write_locked(_line(_state["label"], seconds))
     _state["live"] = True
-    _state["width"] = len(text)
 
 
 def _end_locked():
@@ -167,9 +192,7 @@ def _end_locked():
     if _state["live"]:
         elapsed = time.monotonic() - _state["t0"]
         suffix = f"  ({int(elapsed)}s)" if elapsed >= 1 else ""
-        text = _state["label"] + suffix
-        pad = " " * max(0, _state["width"] - len(text))
-        _write_locked("\r" + text + pad + "\n")
+        _write_locked(_line(_state["label"], suffix) + "\n")
     _state["label"] = ""
     _state["base"] = ""
     _state["live"] = False

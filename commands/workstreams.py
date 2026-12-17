@@ -17,6 +17,8 @@ every other setting exactly where it was, and refuse to write a file that would
 not load.
 """
 
+from core import resources
+from core.diagnostics import explain
 import difflib
 import sys
 
@@ -116,19 +118,21 @@ def remove_entry_from_text(text, abbrev):
     return config_edit.remove_list_entry(text, "workstreams", abbrev)
 
 
-def _write_checked(path, text):
+def _write_checked(path, text, original=None, cfg=None):
     """Validate the edited config before it replaces the file on disk."""
     try:
         parsed = yaml.safe_load(text)
     except yaml.YAMLError as err:
-        sys.exit(f"Refusing to write: the edit would not parse as YAML ({err}).")
+        sys.exit(f"Refusing to write: the edit would not parse as YAML ({explain(err)}).")
     if not isinstance(parsed, dict) or not parsed.get("workstreams"):
         sys.exit("Refusing to write: the edit would leave no workstreams. "
                  "Add another one before removing the last.")
     config_core.validate(parsed)
 
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    if original is None:
+        with open(path, encoding="utf-8") as fh:
+            original = fh.read()
+    resources.save_settings(path, text, original, (cfg or {}).get("_revision"))
 
 
 def _add(cfg, args):
@@ -168,8 +172,10 @@ def _add(cfg, args):
     try:
         updated = add_entry_to_text(text, entry)
     except ValueError as err:
-        sys.exit(f"Could not add the workstream: {err}.")
-    _write_checked(path, updated)
+        if "already exists" in str(err):
+            sys.exit("That abbreviation already exists. Choose another one.")
+        sys.exit(f"Could not add the workstream: {explain(err)}.")
+    _write_checked(path, updated, text, cfg)
 
     print(f"Added {entry['abbrev']} ({entry['name']}) to {path}:\n")
     print("\n".join(_entry_lines(entry)))
@@ -188,8 +194,8 @@ def _remove(cfg, args):
     try:
         updated = remove_entry_from_text(text, abbrev)
     except ValueError as err:
-        sys.exit(f"Could not remove the workstream: {err}.")
-    _write_checked(path, updated)
+        sys.exit(f"Could not remove the workstream: {explain(err)}.")
+    _write_checked(path, updated, text, cfg)
     print(f"Removed {abbrev} from {path}.")
 
 
@@ -227,7 +233,7 @@ def check_one(cfg, ws, args, indent="  "):
     try:
         available = sources.fetch_project_components(jira_cfg, project)
     except Exception as err:                       # noqa: BLE001
-        print(f"{pad}⚠ could not list components for {project}: {err}")
+        print(f"{pad}⚠ could not list components for {project}: {explain(err)}")
         available = []
         problems += 1
 
@@ -253,7 +259,7 @@ def check_one(cfg, ws, args, indent="  "):
             count = sources.approximate_count(jira_cfg, jql)
             print(f"{pad}{scope_label}: ~{count} issue(s)")
         except Exception as err:                   # noqa: BLE001
-            print(f"{pad}{scope_label}: ⚠ query failed ({err})")
+            print(f"{pad}{scope_label}: ⚠ query failed ({explain(err)})")
             problems += 1
         if getattr(args, "show_jql", False):
             print(f"{pad}    {jql}")
@@ -269,7 +275,7 @@ def connect_jira(cfg):
               f"{me.get('displayName') or me.get('emailAddress')}\n")
         return me
     except Exception as err:                       # noqa: BLE001 — report, don't crash
-        sys.exit(f"Could not reach Jira at {jira_cfg.get('base_url')}: {err}\n"
+        sys.exit(f"Could not reach Jira at {jira_cfg.get('base_url')}: {explain(err)}\n"
                  f"Check jira.base_url, jira.email and jira.api_token.")
 
 
@@ -287,7 +293,7 @@ def _check_blocked_names(cfg):
         try:
             rows = sources.fetch_project_statuses(cfg["jira"], project)
         except Exception as err:                   # noqa: BLE001
-            print(f"Could not list statuses for {project}: {err}")
+            print(f"Could not list statuses for {project}: {explain(err)}")
             problems += 1
             continue
         known = {(row.get("name") or "").strip().lower() for row in rows}

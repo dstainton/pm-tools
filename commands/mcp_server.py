@@ -7,6 +7,7 @@ write command cannot be exposed by being forgotten here.
 `pm` supplies the facts. The client does the talking.
 """
 
+from core.diagnostics import explain
 import json
 import os
 import subprocess
@@ -99,7 +100,7 @@ def call_tool(name, arguments, config_path=None):
     except subprocess.TimeoutExpired:
         return _error(f"pm {name} took longer than {CALL_TIMEOUT} seconds.")
     except OSError as exc:
-        return _error(f"pm {name} could not start: {exc}")
+        return _error(f"pm {name} could not start: {explain(exc)}")
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
         return _error(f"pm {name} exited with {proc.returncode}.\n{detail[-2000:]}")

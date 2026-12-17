@@ -9,6 +9,7 @@ actions are written to `today.state_file` (default `~/.pm-tools/today.json`) so
 writes to Jira, and appends a line to the write log.
 """
 
+from core import resources
 import contextlib
 import datetime as dt
 import json
@@ -66,7 +67,11 @@ def save_actions(path, payload):
         return
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        state.save_state(path, payload, default=str)
+        with resources.guard(path, "daily actions"):
+            prior = state.load_checkpoint(path)
+            if prior.get("generated_at", "") > payload.get("generated_at", ""):
+                sys.exit("A newer daily list has been saved.")
+            state.save_state(path, payload, default=str)
     except (OSError, SystemExit):
         sys.exit(f"Could not save numbered actions to {path}. Previous selections unchanged. "
                  "Do not use the new numbers with pm do. Check permissions and free space, "
@@ -542,6 +547,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
 
     if bundle.get("scope"):
         lines.insert(1, "Scope | " + bundle["scope"])
+    if bundle.get("guide"):
+        lines.insert(2, bundle["guide"])
     limited = bundle.get("jira_limited")
     if limited:
         lines.insert(0, "Jira incomplete. Check access and limits, then retry with --refresh.")
@@ -705,6 +712,7 @@ def _reserve_numbers(path, actions):
 
 
 def run_today(cfg, args):
+    started = dt.datetime.now(dt.timezone.utc).isoformat()
     machine = getattr(args, "json", False)
     if machine:
         # Progress and warnings go to stderr so stdout is only the JSON.
@@ -715,10 +723,15 @@ def run_today(cfg, args):
         text = json.dumps({"actions": actions}, indent=2, default=str)
     else:
         from commands import awareness
+        from core import health
+        warning = health.summary(cfg)
+        if warning:
+            print(warning, file=sys.stderr, flush=True)
         status = awareness.snapshot(cfg, args)
         bundle, actions, aging = _prepare_today(cfg, args)
         bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
                                                      getattr(args, "workstream", None)))) or "All configured workstreams"
+        bundle["guide"] = "Choose a task or resume work with pm today --guided."
         bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
         text = render_screen(bundle, actions, aging, cfg=cfg,
                              links=terminal_links() and not getattr(args, "plain", False),
@@ -728,7 +741,7 @@ def run_today(cfg, args):
     save_actions(path, {
         "date": dt.date.today().isoformat(),
         "jira_site": cfg["jira"].get("base_url"),
-        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "generated_at": started,
         "actions": actions,
     })
     if not machine:

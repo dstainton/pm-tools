@@ -18,6 +18,8 @@ would not load. Removing a product that workstreams still name is refused.
 (`jira.project`), not a one-project-per-product mapping.
 """
 
+from core import resources
+from core.diagnostics import explain
 import sys
 
 import yaml
@@ -62,16 +64,18 @@ def remove_entry_from_text(text, abbrev):
     return config_edit.remove_list_entry(text, "products", abbrev)
 
 
-def _write_checked(path, text):
+def _write_checked(path, text, original=None, cfg=None):
     try:
         parsed = yaml.safe_load(text)
     except yaml.YAMLError as err:
-        sys.exit(f"Refusing to write: the edit would not parse as YAML ({err}).")
+        sys.exit(f"Refusing to write: the edit would not parse as YAML ({explain(err)}).")
     if not isinstance(parsed, dict):
         sys.exit("Refusing to write: the edit would not be a config mapping.")
     config_core.validate(parsed)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    if original is None:
+        with open(path, encoding="utf-8") as fh:
+            original = fh.read()
+    resources.save_settings(path, text, original, (cfg or {}).get("_revision"))
 
 
 def _list(cfg):
@@ -132,8 +136,10 @@ def _add(cfg, args):
     try:
         updated = add_entry_to_text(text, entry)
     except ValueError as err:
-        sys.exit(f"Could not add the product: {err}.")
-    _write_checked(path, updated)
+        if "already exists" in str(err):
+            sys.exit("That abbreviation already exists. Choose another one.")
+        sys.exit(f"Could not add the product: {explain(err)}.")
+    _write_checked(path, updated, text, cfg)
 
     print(f"Added {entry['abbrev']} ({entry['name']}) to {path}:\n")
     print("\n".join(_entry_lines(entry)))
@@ -163,8 +169,8 @@ def _remove(cfg, args):
     try:
         updated = remove_entry_from_text(text, abbrev)
     except ValueError as err:
-        sys.exit(f"Could not remove the product: {err}.")
-    _write_checked(path, updated)
+        sys.exit(f"Could not remove the product: {explain(err)}.")
+    _write_checked(path, updated, text, cfg)
     print(f"Removed {abbrev} from {path}.")
 
 
@@ -181,7 +187,7 @@ def _check(cfg, args):
         try:
             sources.fetch_project(jira_cfg, team)
         except Exception as err:                   # noqa: BLE001
-            print(f"⚠ could not open team project {team}: {err}")
+            print(f"⚠ could not open team project {team}: {explain(err)}")
             problems += 1
 
     for product, group in product_core.group_workstreams(cfg, streams):
@@ -193,7 +199,7 @@ def _check(cfg, args):
             try:
                 sources.fetch_project(jira_cfg, project)
             except Exception as err:               # noqa: BLE001
-                print(f"  ⚠ could not open project {project}: {err}")
+                print(f"  ⚠ could not open project {project}: {explain(err)}")
                 problems += 1
         elif product["abbrev"] != product_core.UNASSIGNED_ABBREV:
             print(f"  components checked in team project {team}")

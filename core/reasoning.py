@@ -98,7 +98,7 @@ def assess(question, terms, rows, cites):
                 if (blocker["status"] or "").lower() == "blocked":
                     events = [x for x in cites if x["kind"] == "event"
                               and x["source_key"].split("/")[0] == blocker["source_key"]]
-                    history = f" Change recorded {events[0]['event_at']} [{events[0]['number']}]." if len(events) == 1 else ""
+                    history = f" Change recorded {events[0]['event_at']} [{events[0]['number']}]." if len(events) == 1 and events[0]["event_at"] else ""
                     conclusions.append(f"Clearance is unconfirmed. {chain}, which depends on "
                                        f"{dep} [{blocker['number']}] with status Blocked.{history}")
             if re.search(r"\brequires\b.+\band\b", c["quote"], re.I):

@@ -1,5 +1,7 @@
 # CLI progress and feedback standard
 
+For [refresh operations](REFRESH.md), distinguish live extracts, saved checkpoints, verification deadlines, held records and service waits. Report the actual collection mode and whether the source was refreshed, resumed, attempted or skipped. Explain a deliberate skip and give a guided return to verification. Announce fallback to slower individual child reads. Never label a targeted result as project verification.
+
 **Status:** Required for all pm-tools commands. Applies to new features and to existing commands when they are reviewed or modified.
 
 ## User expectation
@@ -42,3 +44,7 @@ Reviewers must verify progress behaviour, not merely successful final output. Ex
 `pm assess` stage progress (status discovery, issue retrieval, ownership, completed and excluded counts, analysis, and report writing) was added in #41.
 
 `pm today --json` sends progress to standard error and prints only JSON on standard output.
+
+## Terminal acceptance
+
+Size every live update and its clearing padding against the current stream width. Reserve the final column. Test wide characters, combining marks, shrinking windows, redirected streams and a long-running step. Plain mode, NO_COLOR, TERM=dumb and JSON suppress live rewrites. Keep a stable final result with elapsed time, saved progress, limitations and the next action. A changing inventory cannot support a reliable finish estimate. Check both Windows PowerShell and PowerShell 7 with an actual screen reader before making support claims.

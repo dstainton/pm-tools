@@ -1,5 +1,7 @@
 # Customising prompts and queries
 
+Use [guided Doctor](MAINTENANCE.md) to locate the active file, manage approved folders and replace Confluence links. A missing explicit file stops the operation. Approve the scope and recheck collection before relying on a change.
+
 Defaults live in the code. The config file holds overrides only.
 `pm doctor --prompts` and `pm doctor --queries` show what is in effect.
 
