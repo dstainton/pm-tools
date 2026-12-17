@@ -1,6 +1,6 @@
 # Architecture
 
-[Corrective verification and concurrent live reads](m6/corrective/DESIGN.md) extend the M6 collection path. Only completed eligible generations can supply indexed evidence.
+[Corrective verification and concurrent live reads](m6/corrective/DESIGN.md) extend the M6 collection path. Only completed eligible generations can supply indexed evidence. Refresh planning is per source. The local family index and outstanding live observations further restrict eligible rows. The next independent verification checks parent identity, child membership, revisions and file bytes. A failed direct access check requires a fresh direct read before release.
 
 ## Current implementation at 0.16.0
 

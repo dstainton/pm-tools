@@ -69,7 +69,7 @@ pm knowledge status
 pm knowledge ask "What changed for APP-17?" --lexical
 ```
 
-Replace APP-17 with an issue you can check. Repeat sync for unfinished page budgets. Check for complete coverage, warnings, and skipped files. Investigate missing permissions or connectivity before retrying. Verification expires 24 hours after a scan starts. Review [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh) only after the manual run works and unattended collection is authorized. No schedule is created by installation.
+Replace APP-17 with an issue you can check. Use `pm knowledge sync --continue` for unfinished page budgets. Check for complete coverage, warnings, and skipped files. Investigate missing permissions or connectivity before retrying. Verification expires 24 hours after a scan starts. Review [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh) only after the manual run works and unattended collection is authorized. No schedule is created by installation.
 
 ## Local model
 
@@ -143,6 +143,8 @@ pm update
 pm setup --review
 pm doctor
 ```
+
+Before this M6 upgrade, close other pm-tools processes and back up the private state folder together with its settings. Allow free disk space for the previous database, the SQLite journal and the new index. The first knowledge command builds an index of related records from existing local metadata in one transaction. It can take longer on large installations. If interrupted, reopen the command after checking free space. Previously disputed records require a fresh individual read and verification. To roll back, restore a matching protected backup and verify access before using evidence. Never open the upgraded database with an earlier program.
 
 The normal Git installation updates the program, then fills missing settings. Review keeps existing values on Enter. Keep a working model, endpoint, credentials, and tuning. A changed template default is only a suggestion. Saved `local_models` lists can retain old recommendations. Check them against [current model guidance](#choose-a-chat-model) before loading a model. Check `pm inbox`, `pm today --refresh` once a workstream exists, and `pm knowledge status`. Check comparison dates. A changed model cache key may require fresh calls. Changed source settings may require a new sync.
 

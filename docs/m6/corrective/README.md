@@ -1,5 +1,7 @@
 # M6 extended corrections | independent review
 
+**[IR15 to IR19 final report, reproduction and measurements](FINAL.md)** supersedes earlier operational descriptions where they differ.
+
 [PR #128](https://github.com/dstainton/pm-tools/pull/128) · [User guide](../../REFRESH.md) · [Measured results](PERFORMANCE.md) · [Architecture and API evidence](DESIGN.md) · [F01 through F26](../IMPLEMENTATION.md#finding-dispositions) · [Accepted assessment](../README.md)
 
 ## Executive summary
@@ -30,6 +32,11 @@ The original finding numbers remain in [the implementation record](../IMPLEMENTA
 | IR12 | F12 F18 F23 F25 F26 | Implemented on revised paths, 745048e and e4b5d10. Menus, approval defaults, scoped recommendations and bounded excerpts. Everyday and Intentions verify navigation and dispatch. | Observe reading burden, keyboard use and assistive technology. |
 | IR13 | F08 F09 F20 | Implemented metadata diagnosis with restrictions, 06f39cc. core/file_sources.py and guided Doctor. Diagnostic and WindowsSafety check exclusion reasons, no content reads and ordinary Win32 handles. | LAN, OneDrive, SharePoint and managed providers remain unverified. |
 | IR14 | F03 F04 F05 F16 | Measured, b95e809. [Experiment](../../../scripts/measure_corrective.py), 48 original and 72 corrective observations including visibility, denial, timeout, interruption and concurrent reads. | Synthetic timing with tracing. Confirm real quotas, latency, response shapes and power use. |
+| IR15 | F05 F10 F19 | Implemented, f5b670c and 4261901. Per-source refresh and explicit continuation. Independence tests cover CLI, Today, Doctor and adaptive scheduling. | Scheduled wake and real cadence require observation. |
+| IR16 | F03 F06 F07 F16 | Implemented, 67cc211, 4261901 and b1bec5d. Complete family checks, direct denial recovery and omission handling. Families and SelectionTests cover saved and shared use. | Eventual consistency and tenant access require confirmation. |
+| IR17 | F10 F11 F19 | Implemented, c829db5. Independent episodes, recovery, escalation, critical alerts and storage failures. Lifecycle and Incidents cover persisted dates. | Recovery must be observable. Old incompatible keys may need new dates. |
+| IR18 | F05 F16 | Implemented, 927d371, 67cc211 and b1bec5d. Indexed family lookup and transactional upgrade. [Trials](FINAL.md) include process interruption and up to 100,000 records. | Allow space and time for first open. Repeat on approved devices. |
+| IR19 | F03 F05 F07 | Implemented, c753edc. Verified paginated history batching, endpoint fallback, first-insert optimization and progress. History tests and [paired trials](FINAL.md) cover degraded paths. | Incomplete comments remain individual. API and quota confirmation pending. |
 
 ## Returning to work
 

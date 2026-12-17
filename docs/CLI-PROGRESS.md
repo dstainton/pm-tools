@@ -1,6 +1,6 @@
 # CLI progress and feedback standard
 
-For [refresh operations](REFRESH.md), distinguish live extracts, saved checkpoints, verification deadlines, held records and service waits. Report the actual collection mode. Never label a targeted result as project verification.
+For [refresh operations](REFRESH.md), distinguish live extracts, saved checkpoints, verification deadlines, held records and service waits. Report the actual collection mode and whether the source was refreshed, resumed, attempted or skipped. Explain a deliberate skip and give a guided return to verification. Announce fallback to slower individual child reads. Never label a targeted result as project verification.
 
 **Status:** Required for all pm-tools commands. Applies to new features and to existing commands when they are reviewed or modified.
 

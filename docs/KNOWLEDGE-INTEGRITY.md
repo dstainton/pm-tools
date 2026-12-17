@@ -1,6 +1,6 @@
 # Knowledge integrity and information governance
 
-[Live material](REFRESH.md) may withhold conflicting indexed copies. It never establishes wider eligibility. Test same-time changes, visibility loss, child pagination, older writers and absence warnings whenever changing [verification](m6/corrective/DESIGN.md).
+[Live material](REFRESH.md) may withhold conflicting indexed copies. It never establishes wider eligibility. Never treat a parent timestamp as evidence of child visibility. Match the complete observed family or keep conflicting material withheld. Test same-time changes, visibility loss, child pagination, older writers and absence warnings whenever changing [verification](m6/corrective/DESIGN.md).
 
 These permanent requirements apply from collection through answers, reports and external actions. They guide assessment of existing workflows and future changes.
 

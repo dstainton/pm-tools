@@ -1,5 +1,7 @@
 # Measured refresh costs
 
+[Final scale, contention and fallback trials](FINAL.md) extend these historical IR01 to IR14 results.
+
 **500 unchanged issues took 17 requests including membership, down from 1,027.** A single known issue took three requests, including during an unfinished scan. Comparable indexed references and memberships matched in all 48 paired phases. A live read never counted as a verified project.
 
 [Reviewed measurements](before.jsonl) · [Corrective measurements](after.jsonl) · [Experiment](../../../scripts/measure_corrective.py) · [Verification choices](DESIGN.md)

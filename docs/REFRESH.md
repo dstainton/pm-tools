@@ -8,17 +8,30 @@ Open `pm today` in a private terminal. After the daily screen, answer **y** to o
 
 These reads work during a longer collection. They never update Jira or Confluence. They do not add live content to the search index, a report, a model or a saved question. A conflicting older local copy can be withheld. To use the new revision in saved investigations or approved report evidence, update the index, check coverage and review the citation again.
 
+### From a meeting back to a saved question
+
+1. Read the issue or page individually. If the result differs from local evidence, use the live extract for this discussion and check its link. The disputed family stays out of indexed answers, even if other records remain available.
+2. Accept the offer to verify that source if you are ready to update local evidence. If another check is running, let it finish. A check that began before your live read cannot settle a conflict. Choose **Verify one source** under Refresh after it finishes. You can decline and return later.
+3. If verification still disagrees, check the original and your access, then read the individual item again and verify its source. This also applies after permissions return or someone restores a comment. A search listing alone can lag. Missing items remain unavailable. A missing response and a later full inventory can retire a warning without authorizing future access.
+4. Check the result for outstanding live checks, coverage changes and the deadline. Choose **Resume saved work or follow-ups** in Today. Reopening runs the question again. Review the new citations. A previously saved citation may no longer be available.
+
 ## Which check to use
 
 | Need | Choice | What you can rely on |
 |---|---|---|
 | A specific issue, page or document now | Read a current issue or page, or choose a document | The selected authorized extracts only. Ask a new question by reading again. |
-| Recent changes for ordinary work | Update the index with recent changes | Resumes eligible work. After a recent full check, batches Jira reads. The first check or a full check due after 12 hours uses comprehensive collection. |
+| Finish a stopped check | Continue unfinished checks only | Resumes eligible checkpoints and leaves completed or unstarted sources alone. |
+| One source was skipped | Verify one source | Select it here or use **Verify a source** in Doctor. Review the prompt before restarting a changed inventory. |
+| Recent changes for ordinary work | Update the index with recent changes | Refreshes each eligible source independently and resumes unfinished checks. After a recent full check, batches Jira reads. The first check or a full check due after 12 hours uses comprehensive collection. |
 | A batch check now | Run a batch update now | Checks the current inventory and reuses verified unchanged material. A missing or incomplete batch withholds that source. |
-| Initial collection, major changes or reconciliation | Verify all sources in full | Checks removals, current visibility, memberships and history. Completed sources can remain available while another continues. |
+| Initial collection, major changes or reconciliation | Verify all sources in full | Checks removals, current visibility, memberships and history. Rechecks completed sources too. Each source returns to use after its own verification. |
 | One folder | Check one folder or document, then leave the document path empty | Updates only the selected root after approval. Check skips and unreadable files before drawing conclusions. |
 
 Full and incremental scans both withhold the active source until all its pages finish. A checkpoint keeps its mode on continuation. Use a fresh inventory only after reviewing the impact. Every verified scan expires 24 hours from its start. Neither opening a saved question nor reading one issue extends that deadline. Jira search can lag behind direct reads. Confluence and folder updates still recheck inventory, access and direct comments or bytes. No fast change feed is assumed for these sources.
+
+**Refreshed** means this invocation completed a new scan. **Resumed** continues a checkpoint. Check whether it finished. **Attempted** can mean only part of the work was saved. **Skipped** means no new check and no new deadline. **Unchanged** counts matching indexed revisions. **Unavailable** sources and **withheld** records cannot support an answer. Other verified records can still help. When individual comment or history checks take longer, you can interrupt and resume from the last saved page.
+
+If a full check encounters an unfinished batch, it finishes the batch first and uses any remaining page budget for the full check. If the full check is still due, choose it again. A batch request resumes an unfinished full check in its original mode. A full check never overrides an access failure, service wait or required restart.
 
 ## Direct commands
 
@@ -26,6 +39,7 @@ Replace the examples with approved names on your site.
 
 ```text
 pm knowledge sync
+pm knowledge sync --continue
 pm knowledge sync --full --pages 200
 pm knowledge sync --incremental --source jira
 pm knowledge sync --issue APP-123 --question "What changed for APP-123?"
@@ -43,6 +57,8 @@ pm knowledge sync --folder Plans --document "Meetings/Launch.docx"
 pm knowledge diagnose --folder Plans
 pm knowledge status
 ```
+
+Use `--continue` alone or select one source or folder. A sync with incomplete verification, a pending full check or unresolved live checks returns a nonzero exit status. Structured coverage includes `activity`, `detail` and the actual scan mode when known.
 
 Choose one target per request. Repeat only the issue option. Jira scopes follow configured workstream membership. Product reads combine the configured member streams. An epic read covers its direct children in the same project. A live Jira selection has a default budget of 20 batches of up to 100 issues. Adjust with `--pages` from 1 to 100. A larger selection stops before downloading issue bodies. A Confluence tree or register is limited to 1,000 pages and existing authorized ancestry. A page URL requires the configured HTTPS site, correct space and stable ID. A broken required root can still prevent a live page read.
 
