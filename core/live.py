@@ -74,7 +74,8 @@ def _jira(cfg, kind, value, seen, note, budget):
         if len(portion) == 1:
             rows = [(jira_refresh.issue(feed.block, portion[0]), {})]
         else:
-            rows = jira_refresh.bulk(feed.block, [{"key": key} for key in portion], by_key=True)
+            rows = jira_refresh.bulk(feed.block, [{"key": key} for key in portion], by_key=True,
+                                     unsupported=feed.unsupported, note=note)
         for row, children in rows:
             key = row["key"]
             jira_refresh.check(row, key)

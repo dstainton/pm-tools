@@ -40,7 +40,8 @@ def request(call, method, url, **kwargs):
     kwargs.setdefault("timeout", 60)
     kwargs["allow_redirects"] = False
     read = method == "GET" or (method == "POST" and
-                               urlsplit(url).path.endswith(("/rest/api/3/search/jql", "/rest/api/3/issue/bulkfetch")))
+                               urlsplit(url).path.endswith(("/rest/api/3/search/jql", "/rest/api/3/issue/bulkfetch",
+                                                              "/rest/api/3/changelog/bulkfetch")))
     for attempt in range(2):
         left = _budget.get()
         retry = read and not attempt and left != 0

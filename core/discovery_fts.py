@@ -42,11 +42,14 @@ def _init(db):
     db.commit()
 
 
-def _structure(db, doc_id, metadata, structure):
+def _structure(db, doc_id, metadata, structure, *, new_document=False):
     digest = hashlib.sha256(json.dumps(
         [metadata, structure], sort_keys=True, ensure_ascii=False
     ).encode("utf-8")).hexdigest()
-    db.execute("DELETE FROM discovery_labels_fts WHERE doc_id=?", (doc_id,))
+    # doc_id is unindexed in FTS5. A transactional first insert has no
+    # previous labels to remove and must not scan every existing document.
+    if not new_document:
+        db.execute("DELETE FROM discovery_labels_fts WHERE doc_id=?", (doc_id,))
     labels = metadata.get("labels") or []
     if labels:
         db.execute("INSERT INTO discovery_labels_fts(doc_id, labels) VALUES (?,?)",

@@ -103,6 +103,7 @@ class Feed:
             # Applies to inherited epic/parent lookups as well as the final JQL.
             cfg = dict(cfg, jira=dict(cfg["jira"], _require_complete_keys=True))
         self.incremental = False
+        self.unsupported = set()
         self.previous = previous
         self.reused = {}
         self.limitations = []
@@ -504,7 +505,7 @@ class Feed:
             rows, following = self._issues(scope, token)
             if self.incremental:
                 self.note("Verifying current Jira issues, comments and history in batches")
-                batch = jira_refresh.bulk(self.block, rows)
+                batch = jira_refresh.bulk(self.block, rows, unsupported=self.unsupported, note=self.note)
                 records = [record for row, children in batch for record in self._issue(row, scope, children)]
             else:
                 records = [record for row in rows for record in self._issue(row, scope)]

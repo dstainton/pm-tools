@@ -115,7 +115,9 @@ def writer(cfg, service, ready, done):
 def run(f, count, size):
     service = Service(count, size)
     with patch("core.sources.send", service.send):
+        started = clock()
         initial = f.sync(pages=1000)
+        initial_seconds = round(clock() - started, 4)
         assert initial["indexed"] == count * size, initial
         def disk():
             return (f.path / "knowledge.sqlite").stat().st_size // 1024
@@ -151,7 +153,7 @@ def run(f, count, size):
             assert passes[-1][1] == "complete"
         direct.conflict = True
         metrics.append(target(f, direct, "conflict"))
-        print(json.dumps(dict(issues=count, evidence=size*count, disk_kib=before,
+        print(json.dumps(dict(issues=count, evidence=size*count, disk_kib=before, initial_s=initial_seconds,
                               saved=partial["committed"], recovery_s=recovery, integrity=check,
                               alone=passes[0], concurrent=passes[1], observations=metrics)), flush=True)
 

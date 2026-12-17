@@ -305,7 +305,7 @@ def _put(db, state, item):
             for table in ("discovery_fts", "discovery_labels_fts", "discovery_fts_documents",
                           "discovery_source_structure"):
                 db.execute(f"DELETE FROM {table} WHERE doc_id=?", (identity,))
-        fts._structure(db, identity, meta, item["structure"])
+        fts._structure(db, identity, meta, item["structure"], new_document=prior is None)
     elif prior["generation"] != state["generation"]:
         state["unchanged"] += 1
         if prior["scopes"] == encode(sorted(scopes)):

@@ -324,3 +324,77 @@ class Lifecycle(Case):
         self.assertEqual(state["coverage"]["jira"]["status"], "complete")
         self.assertIn("unconfirmed", state["message"])
         self.assertEqual(health.path(self.cfg).read_text(), '{"reminders": 0}')
+
+
+class History(Case):
+    def setUp(self):
+        super().setUp()
+        self.f.issues.append(fixtures.issue("APP-2"))
+        self.f.events.append(dict(self.f.events[0], id="8"))
+        self.histories = []
+        self.calls = []
+
+    def send(self, method, url, **kwargs):
+        self.calls.append(url)
+        if url.endswith("/changelog/bulkfetch"):
+            return self.histories.pop(0)
+        if url.endswith("/issue/bulkfetch"):
+            rows = [previous.expanded(self.f, row) for row in self.f.issues]
+            for row in rows:
+                row["changelog"]["histories"] = self.f.events[:1]
+            return fixtures.Response(dict(issues=rows))
+        return self.f.send(method, url, **kwargs)
+
+    def page(self, keys, events, token=None):
+        groups = [dict(issueId=key, changeHistories=events) for key in keys]
+        return fixtures.Response(dict(issueChangeLogs=groups, nextPageToken=token))
+
+    def run_batch(self):
+        notes = []
+        with patch("core.sources.send", self.send):
+            result = self.f.sync(mode="incremental", note=notes.append)
+        self.assertIn("Checking history for 2 issues", str(notes))
+        return result
+
+    def test_paginated_equivalence_and_incomplete_issue(self):
+        self.f.sync()
+        keys = ["APP-2", "APP-1"]
+        self.histories = [self.page(keys, self.f.events[:1], "more"), self.page(keys, self.f.events[1:])]
+        self.assertEqual(self.run_batch()["unchanged"], 8)
+        self.assertEqual(len(self.calls), 4)
+        self.histories = [self.page(keys[:1], self.f.events)]
+        self.assertEqual(self.run_batch()["unchanged"], 8)
+        self.assertTrue(self.calls[-1].endswith("APP-1/changelog"))
+
+    def test_wrong_identity_and_duplicate_pages_withhold(self):
+        self.f.sync()
+        self.histories = [self.page(["APP-3"], self.f.events)]
+        self.assertEqual(self.run_batch()["status"], "unavailable")
+        self.assertFalse(self.f.hits())
+        page = self.page(["APP-1"], self.f.events[:1], "more")
+        self.histories = [page, page]
+        self.assertEqual(self.run_batch()["cause"], "pagination")
+        self.assertFalse(self.f.hits())
+
+    def test_denied_history_no_weaker_fallback(self):
+        import requests
+        response = self.page([], [])
+        response.status_code = 403
+        def deny():
+            raise requests.HTTPError(response=response)
+        response.raise_for_status = deny
+        self.histories = [response]
+        self.assertEqual(self.run_batch()["status"], "restricted")
+        self.assertEqual(len(self.calls), 3)
+        self.assertFalse(self.f.hits())
+
+    def test_unavailable_endpoint_and_changed_visibility(self):
+        response = self.page([], [])
+        response.status_code = 404
+        self.histories = [response]
+        self.assertEqual(self.run_batch()["indexed"], 8)
+        self.assertEqual(len(self.calls), 5)
+        self.f.comments = []
+        self.histories = [self.page(["APP-1", "APP-2"], self.f.events)]
+        self.assertEqual(self.run_batch()["removed"], 2)
+        self.assertFalse(self.f.hits("comment"))

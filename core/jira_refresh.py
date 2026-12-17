@@ -42,7 +42,7 @@ def _expanded(page, field):
     return rows
 
 
-def bulk(jira, inventory, *, by_key=False):
+def bulk(jira, inventory, *, by_key=False, unsupported=None, note=lambda message: None):
     """Reconcile by stable identity, irrespective of response order."""
     if not inventory:
         return []
@@ -51,11 +51,11 @@ def bulk(jira, inventory, *, by_key=False):
         expected = {r["key"]: r["key"] for r in inventory}
     if len(expected) != len(inventory) or len(inventory) > BATCH:
         raise Fault("pagination", "Jira batch")
-    response = sources.send("POST", sources._api(jira, "issue/bulkfetch"),
-                            json=dict(issueIdsOrKeys=list(expected), fields=FIELDS + ["comment"],
-                                      expand=["changelog"]), auth=sources._auth(jira),
-                            headers={"Accept": "application/json"}, timeout=60)
-    if getattr(response, "status_code", 200) in (404, 405, 501):
+    unsupported = unsupported if unsupported is not None else set()
+    response = _batch(jira, "issue", dict(issueIdsOrKeys=list(expected), fields=FIELDS + ["comment"],
+                                         expand=["changelog"]), unsupported)
+    if response is None:
+        note("Bulk issue reads unavailable. Checking issues and children separately. This can take longer.")
         # Deployments without this capability must prove every identity
         # through the original, independently authorized search route.
         if any(not KEY.fullmatch(key) for key in expected.values()):
@@ -68,15 +68,16 @@ def bulk(jira, inventory, *, by_key=False):
         for row in fallback["issues"]:
             if row["key"] != expected.pop(row["key"] if by_key else str(row["id"]), None):
                 raise Fault("scope")
+            check(row, row["key"])
             rows.append((row, {}))
         if expected:
             raise Fault("missing")
         return rows
-    response.raise_for_status()
     payload = response.json()
-    if payload.get("issueErrors") or not isinstance(payload.get("issues"), list):
+    if payload.get("errors") or payload.get("issueErrors") or not isinstance(payload.get("issues"), list):
         raise Fault("record", "Jira batch errors")
     result = []
+    pending = {}
     for item in payload["issues"]:
         key = expected.pop(item["key"] if by_key else str(item["id"]), None)
         if not key:
@@ -88,7 +89,68 @@ def bulk(jira, inventory, *, by_key=False):
         # Never embed private child data inside an issue revision.
         row = {k: item[k] for k in ("id", "key", "self") if k in item}
         row["fields"] = fields
-        result.append((row, dict(comment=comments, event=history)))
+        children = dict(comment=comments, event=history)
+        result.append((row, children))
+        page = item.get("changelog")
+        total = page.get("total") if isinstance(page, dict) else None
+        if history is None and type(total) is int and 0 < total <= 10000:
+            pending[str(item["id"])] = (total, children)
     if expected:
         raise Fault("missing", "Jira batch incomplete")
+    if len(pending) > 1:
+        _histories(jira, pending, unsupported, note)
+    extra = sum(value is None for _, children in result for value in children.values())
+    if extra:
+        note(f"Checking {extra} incomplete comment or history collections separately. This can take longer.")
     return result
+
+
+def _batch(jira, operation, body, unsupported):
+    if operation in unsupported:
+        return None
+    response = sources.send("POST", sources._api(jira, operation + "/bulkfetch"), json=body,
+                            auth=sources._auth(jira), headers={"Accept": "application/json"}, timeout=60)
+    if getattr(response, "status_code", 200) in (404, 405, 501):
+        unsupported.add(operation)
+        return None
+    response.raise_for_status()
+    return response
+
+
+def _histories(jira, pending, unsupported, note):
+    """Use complete cross-issue history only with independent per-issue totals."""
+    body = dict(issueIdsOrKeys=list(pending), maxResults=1000)
+    tokens = set()
+    histories = {uid: {} for uid in pending}
+    # At most 100 pages per issue batch. On a smaller-than-expected
+    # server window, discard partial results and use individual pagination.
+    for page in range(100):
+        note(f"Checking history for {len(pending)} issues together, page {page + 1}")
+        response = _batch(jira, "changelog", body, unsupported)
+        if response is None:
+            return
+        payload = response.json()
+        groups = payload.get("issueChangeLogs")
+        if not isinstance(groups, list) or payload.get("errors") or payload.get("issueErrors"):
+            raise Fault("record", "Jira history")
+        received = 0
+        for group in groups:
+            uid = str(group["issueId"])
+            if uid not in pending or not isinstance(group.get("changeHistories"), list):
+                raise Fault("scope", "Jira history")
+            for event in group["changeHistories"]:
+                key = str(event.get("id") or "")
+                if not key or key in histories[uid] or len(histories[uid]) >= pending[uid][0]:
+                    raise Fault("pagination", "Jira history")
+                histories[uid][key] = event
+                received += 1
+        token = payload.get("nextPageToken")
+        if token is None:
+            for uid, (total, children) in pending.items():
+                if len(histories[uid]) == total:
+                    children["event"] = list(histories[uid].values())
+            return
+        if not isinstance(token, str) or not token.strip() or token in tokens or not received:
+            raise Fault("pagination", "Jira history")
+        tokens.add(token)
+        body = dict(body, nextPageToken=token)
