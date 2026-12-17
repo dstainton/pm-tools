@@ -1,5 +1,7 @@
 # Upgrade to pm-tools 0.17.0 on Windows
 
+This guide covers the 0.17.0 release. Its tag predates the [M7 setup menu](M7-REVIEW.md).
+
 Use a private PowerShell window outside any checkout. This path assumes an existing **pipx** installation from `dstainton/pm-tools` and the standard local profile. Follow your organization's software, storage, and backup rules. Use your usual account. No administrator session, new AI model, or scheduled task is required.
 
 ## 1. Check your installation
@@ -14,7 +16,7 @@ Find **pm-tools 0.16.0** and the active `pm` in the pipx application directory. 
 
 ## 2. Protect your work
 
-Close pm-tools sessions and let active jobs finish. Use a quiet window with no scheduled runs. Confirm your current settings and [actual storage locations](../README.md#where-your-files-are). The following copies only the default profile. Use it only if the destination is approved, private, encrypted, outside collected folders, and unsynchronized.
+Close pm-tools sessions and let active jobs finish. Use a quiet window with no scheduled runs. Confirm your current settings and [actual storage locations](REFERENCE.md#where-your-files-are). The following copies only the default profile. Use it only if the destination is approved, private, encrypted, outside collected folders, and unsynchronized.
 
 ```powershell
 $backup = Join-Path $HOME ("pm-backup-" + (Get-Date -Format yyyyMMdd-HHmmss))

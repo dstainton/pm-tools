@@ -1,5 +1,9 @@
 # Business analyst
 
+[Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
+
+Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
+
 You get stories ready for planning: a missing title, acceptance criteria,
 or estimate, and a draft you can edit before anything is written to Jira.
 Keep personal notes private unless sharing is explicitly authorized. You
@@ -7,12 +11,16 @@ do not need a report that names who on the team holds each ticket.
 
 [Resume an investigation](../EVERYDAY.md#return-to-an-investigation) before refinement. Compare the acceptance criteria with cited decisions. Record missing evidence as a question. Keep any [dated follow-up](../EVERYDAY.md#current-matters) private unless sharing is authorized.
 
+If you use estimates, [check the Jira story point field](../START.md#check-story-points) before relying on readiness or totals.
+
 ## The refinement session
 
+For drafting with `pm refine`, use [approved local chat](../../INSTALL.md#local-model). The assessment, lint, and basic readiness checks work without it.
+
 ```text
-pm lint --workstream SDX
-pm ready --workstream SDX
-pm refine --workstream SDX
+pm lint --workstream RT
+pm ready --workstream RT
+pm refine --workstream RT
 ```
 
 `pm lint` lists the gaps. The result follows fixed rules. `pm ready` is a
@@ -27,7 +35,7 @@ an item fail; read it before you act on it.
 Apply what you kept:
 
 ```text
-pm refine --apply --workstream SDX
+pm refine --apply --workstream RT
 ```
 
 The command shows the write and asks first. It uses the Jira token of
@@ -37,13 +45,13 @@ Titles and criteria, as a suggestion. `pm review` is deprecated and will be
 removed:
 
 ```text
-pm review --workstream SDX
+pm review --workstream RT
 ```
 
 ## One ticket while you write
 
 ```text
-pm show APS-30
+pm show APP-17
 ```
 
 ## A request that is not a ticket yet

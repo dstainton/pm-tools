@@ -33,7 +33,7 @@ from commands import lint, review
 CRITERION_RULES = {
     "clear-title": ["vague-title"],
     "has-acceptance-criteria": ["missing-acceptance-criteria"],
-    "has-estimate": ["no-estimate"],
+    "has-estimate": ["no-estimate", "estimate-unverified"],
     "linked-to-parent": ["missing-parent"],
     "has-component": ["missing-component"],
     "sane-dates": ["bad-dates"],
@@ -345,7 +345,10 @@ def render_plan(cfg, plan_rows, throughput=None):
                 blocked_lines.append(
                     f"- {_verdict_ref(verdict, issue)} {verdict.get('title') or ''} "
                     f"({ws.get('abbrev')}) is blocked")
-    lines.append(f"Ready to plan: {ready_count} item(s), {ready_points:g} point(s).")
+    if any(item.get("estimate_unverified") for _, _, issues in plan_rows for item in issues):
+        lines.append(f"Ready to plan: {ready_count} item(s). Point totals unverified. Check the Jira field.")
+    else:
+        lines.append(f"Ready to plan: {ready_count} item(s), {ready_points:g} point(s).")
     lines.append("")
     lines.append("### By Epic")
     lines.append("")
@@ -437,6 +440,9 @@ def run(cfg, args):
                 issue, lint_cfg, blocking, df, component_inherited,
                 max_points=max_points))
 
+        if any(item.get("estimate_unverified") for item in issues):
+            print("  Story points unverified. A required estimate must be confirmed to pass. "
+                  "Check field access or use pm setup --guided, More options.")
         ready_n = sum(1 for v in verdicts if v["ready"])
         print(f"  {len(issues)} items — {ready_n} ready, "
               f"{len(issues) - ready_n} not ready.")

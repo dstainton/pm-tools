@@ -6,7 +6,7 @@ Check permission for **local copying, retention, indexing and any local embeddin
 
 1. Run `pm knowledge add-folder` in a private terminal. Give a specific absolute path such as `D:\Plans\Pilot` or `\\team\plans\Pilot`. For a synchronized library, use a folder already available offline. Choose a short, unique name.
 2. Keep the suggested limits (1,000 files, 8 MiB each, all listed formats) only if the full folder is authorized. Choose customization for product or workstream, project, formats, limits and exclusions such as Drafts or *.old.txt. A blank field supplies no membership for that filter. Review subfolders before saving. Cancel at confirmation to leave settings unchanged.
-3. Run `pm knowledge sync` and read `pm knowledge status`. An existing [refresh schedule](AUTOMATION.md#knowledge-refresh) includes approved additions. Ask `pm knowledge ask "Orchid" --lexical --limit 15` across sources. Use `--source files` for folders alone.
+3. Run `pm knowledge sync` and read `pm knowledge status`. An existing [refresh schedule](AUTOMATION.md#knowledge-refresh) includes approved additions. Ask `pm knowledge ask "Juniper" --lexical --limit 15` across sources. Use `--source files` for folders alone.
 4. Inspect `pm knowledge show REFERENCE` and compare the cited text with the original. Verify the approving body, effective date and any replacement. Modified time, a file copy and a matching name cannot settle these questions.
 
 | Format | What to check |

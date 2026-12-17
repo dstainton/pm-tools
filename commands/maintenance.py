@@ -11,7 +11,7 @@ class Back(Exception):
     pass
 
 
-def choose(title, options):
+def choose(title, options, sign_in=False):
     """Show at most six options at once, including a way back."""
     offset = 0
     while True:
@@ -19,16 +19,20 @@ def choose(title, options):
         rows = options[offset:offset+6]
         for i, (label, _) in enumerate(rows, 1):
             print(f"  {i}. {cli._safe(label)}")
+        if sign_in:
+            print("  s. Check or restore sign-in")
         more = len(options) > 6
         answer = setup._ask("Number" + (", m for more" if more else "") + " or Enter to go back ").lower()
         if not answer or answer == "q":
             raise Back
+        if sign_in and answer == "s":
+            return "signin"
         if more and answer == "m":
             offset = offset+6 if offset+6 < len(options) else 0
         elif answer.isdecimal() and len(answer) <= 2 and 1 <= int(answer) <= len(rows):
             return rows[int(answer)-1][1]
         else:
-            print("Choose a number shown above.")
+            print("Choose a number shown above or press Enter to go back. Nothing changed.")
 
 
 def consent(prompt):
@@ -58,7 +62,7 @@ def verify(cfg, source):
     verb = "Restart this inventory" if restart else "Verify now from the last eligible checkpoint"
     if not consent(f"{verb} for {cli._safe(source)}? Read up to 20 pages and update local evidence."):
         print("Verification deferred. Doctor will show the current coverage when you return.")
-        return
+        return False
     with knowledge.connect(cfg) as db, knowledge.writer(cfg), progress.running():
         mode = "continue" if decision == "continue" and not current.get("finished") else "full"
         result = knowledge.refresh(db, cfg, [source], 20, restart, False, progress.note, progress.start, mode=mode)
@@ -131,7 +135,7 @@ def folders(cfg):
     if index is not None:
         remove = choose("Manage this folder", [("Change location or settings", False),
                                                 ("Stop collecting", True)])
-    result = file_setup.configure(cfg, SimpleNamespace(yes=False, json=False), index, remove)
+    result = file_setup.configure(cfg, SimpleNamespace(yes=False, json=False, from_menu=True), index, remove)
     if result.get("verify"):
         print("Folder saved.")
         verify(reloaded(cfg), result["verify"])
@@ -209,6 +213,9 @@ def action(cfg, name, items, states):
         invoke(cfg, "setup", "--review")
     elif name == "settings":
         describe(cfg)
+    elif name == "signin":
+        from commands import credentials
+        credentials.run(cfg["_config_path"], cfg["_revision"])
     elif name == "check":
         invoke(cfg, "doctor", "--refresh")
     elif name == "folder":
@@ -241,6 +248,7 @@ def run(cfg, args):
     progress.finish()
     print("Guided Doctor. Enter goes back. Only approved changes are saved.")
     while True:
+        name = None
         try:
             cfg = reloaded(cfg)
             states = health.inspect(cfg)
@@ -263,7 +271,7 @@ def run(cfg, args):
                         ("Review upgrade and optional settings", "review"), ("Check live access", "check"),
                         ("Add product or workstream", "setup"), ("Review automation", "timer"),
                         ("Delete retained evidence", "delete")]
-            name = choose("Choose an action", list(dict.fromkeys(options)))
+            name = choose("Choose an action", list(dict.fromkeys(options)), sign_in=True)
             try:
                 action(cfg, name, items, states)
             except Back:
@@ -272,6 +280,8 @@ def run(cfg, args):
             print("Stopped. Return to Doctor to review outstanding checks.")
             return
         except SystemExit as error:
+            if name in (None, "signin"):
+                raise
             if isinstance(error.code, str):
                 print(cli._safe(error.code))
             elif error.code:

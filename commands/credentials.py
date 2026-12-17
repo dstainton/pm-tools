@@ -1,0 +1,288 @@
+"""Repair one sign-in without running a command against a partial configuration."""
+
+import getpass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import warnings
+from urllib.parse import urlsplit
+
+import yaml
+
+from commands import maintenance, setup
+from core import config, diagnostics, progress, resources, sources
+
+
+NAMES = {"jira": "Jira", "confluence": "Confluence", "model": "Local AI", "local_models": "Local AI server"}
+REFERENCE = re.compile(r"\$\{ENV:([A-Za-z0-9_]+)\}")
+STOP = "Cannot safely identify the saved service or credential. Ask the settings owner. Nothing saved."
+
+
+def private():
+    return setup._tty() and sys.stdout.isatty()
+
+
+def hidden(prompt):
+    # getpass otherwise falls back to echoed input on some terminals.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt).strip()
+        except (getpass.GetPassWarning, OSError):
+            sys.exit("Private input unavailable. Use an approved environment variable. Nothing saved.")
+
+
+def advice(error):
+    """Use only known categories. A 401 on its own cannot establish expiry."""
+    cause = diagnostics.classify(error)
+    if cause == "login":
+        header = getattr(getattr(error, "response", None), "headers", {}).get("WWW-Authenticate", "")
+        if re.search(r"\bexpired\b", header, re.I):
+            return "The service reports an expired token. Renew it through your approved provider."
+        return "Sign-in failed. Check the account. The credential may be invalid, expired, or revoked."
+    return {
+        "timeout": "The request timed out. Check your connection or VPN and retry.",
+        "connection": "Cannot connect. Check your network or VPN and retry.",
+        "server": "The service is temporarily unavailable. Wait and retry with the same credential.",
+        "rate": "The service is limiting requests. Wait before retrying.",
+        "denied": "Access denied. Ask the administrator to check permissions before retrying.",
+        "missing": "The resource is missing or inaccessible. Check the approved link and permissions.",
+    }.get(cause, diagnostics.explain(error))
+
+
+def _at(data, path):
+    for part in path:
+        data = data[part]
+    return data
+
+
+def _scalar(text, path):
+    # A single scalar span preserves comments, unrelated fields and line endings,
+    # including inline mappings. Never follow merges or aliases during an edit.
+    if any(isinstance(t, (yaml.tokens.AnchorToken, yaml.tokens.AliasToken)) for t in yaml.scan(text)):
+        sys.exit(STOP)
+    node = yaml.compose(text)
+    for part in path:
+        if isinstance(node, yaml.MappingNode):
+            keys = [k.value for k, _ in node.value]
+            if len(keys) != len(set(keys)):
+                sys.exit(STOP)
+            matches = [v for k, v in node.value if k.value == part]
+            if len(matches) != 1:
+                sys.exit(STOP)
+            node = matches[0]
+        elif isinstance(node, yaml.SequenceNode) and isinstance(part, int):
+            node = node.value[part]
+        else:
+            sys.exit(STOP)
+    if not isinstance(node, yaml.ScalarNode) or node.style in ("|", ">"):
+        sys.exit(STOP)
+    return node.start_mark.index, node.end_mark.index
+
+
+def _probe_block(proposal, path, location):
+    """Validate the whole proposal but expose only the selected service to a probe.
+
+    A second missing sign-in (often the same variable in Confluence) must
+    neither block Jira repair nor receive the proposed Jira credential.
+    Substitute inert markers for those other slots only in this local copy.
+    The unchanged strict loader gates entry into every operational command.
+    """
+    while True:
+        try:
+            checked = config.parse_config(proposal.encode(), path)
+            return _at(checked, location[:-1])
+        except config.MissingCredential as missing:
+            if missing.location == location:
+                raise
+            start, end = _scalar(proposal, missing.location)
+            proposal = proposal[:start] + '"unavailable"' + proposal[end:]
+
+
+def _verified_target(block, service):
+    model = service in ("model", "local_models")
+    url = block.get("endpoint" if model else "base_url") or ""
+    parsed = urlsplit(url)
+    if (not parsed.hostname or parsed.username is not None or parsed.query or parsed.fragment
+            or not url.isascii() or re.search(r"[\s\\\x00-\x1f\x7f]", url)):
+        sys.exit(STOP)
+    local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+    if model:
+        if not local or parsed.scheme not in ("http", "https") or parsed.path.rstrip("/") not in (
+                "", "/v1", "/api/v1", "/v1/chat/completions", "/api/v1/chat/completions", "/v1/completions"):
+            sys.exit("Use the approved server's secret manager for this endpoint. Nothing saved.")
+    else:
+        from commands.guided import cloud_url
+        cloud_url(url)
+        if (parsed.scheme not in ("http", "https") or parsed.path.rstrip("/") not in
+                (("", "/wiki") if service == "confluence" else ("",)) or not block.get("email")):
+            sys.exit(STOP)
+    return url.rstrip("/")
+
+
+def check_identity(user, block):
+    if not user or not user.get("accountId") or user.get("type") == "anonymous" or user.get("active") is False:
+        raise diagnostics.Fault("login")
+    email = user.get("emailAddress") or user.get("email")
+    if email and email.casefold() != block["email"].casefold():
+        sys.exit("The service returned a different account. Stop and check the sign-in. Nothing saved.")
+
+
+def _verify(service, block):
+    if service in ("model", "local_models"):
+        # A public model list cannot establish that a replacement key works.
+        try:
+            sources.fetch_model_ids(block["endpoint"], direct=True)
+        except Exception as error:
+            if diagnostics.classify(error) not in ("login", "denied"):
+                raise
+        else:
+            sys.exit("This model list is public. It cannot verify a key. Restore the existing "
+                     "variable with your approved tool and reopen Doctor. Nothing saved.")
+        ids = sources.fetch_model_ids(block["endpoint"], block["api_key"], direct=True)
+        if not ids or service == "model" and block.get("name") and block["name"] not in ids:
+            raise diagnostics.Fault("missing")
+        return
+    user = (sources.fetch_myself if service == "jira" else sources.fetch_confluence_myself)(block)
+    check_identity(user, block)
+    project = block.get("project")
+    if service == "jira" and project:
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", project):
+            sys.exit(STOP)
+        if sources.fetch_project(block, project).get("key") != project:
+            sys.exit("Jira returned a different project. Nothing saved. Confirm the project with its owner.")
+
+
+def _repair(path, original, location):
+    service = location[0]
+    label = NAMES[service]
+    text = original.decode("utf-8")
+    data = yaml.safe_load(text)
+    current = _at(data, location)
+    start, end = _scalar(text, location)
+    if not isinstance(current, str) or ("${ENV:" in current and not REFERENCE.fullmatch(current)):
+        sys.exit(STOP)
+    ref = REFERENCE.fullmatch(current)
+    variable = ref[1] if ref else None
+    store = f"environment variable {variable}" if ref else "private settings file"
+    revision = hashlib.sha256(original).hexdigest()
+    print(f"{label} sign-in uses the {store}.")
+    if variable:
+        print("Restore or renew it under the same name using your approved secret manager. "
+              "If it requires a new terminal, reopen this command there. Never type a secret into a command.")
+    if service in ("jira", "confluence"):
+        print(f"Get an approved replacement from {setup.TOKEN_PAGE} if needed.")
+    print("For a replacement, have your approved tool supply a variable in this terminal. "
+          "Only its name will be saved. Other services keep their own settings.")
+    while True:
+        resources.check(path, revision)
+        action = maintenance.choose(f"{label} sign-in", [
+            ("Retry with the current credential", "retry"),
+            ("Use a replacement from an approved environment variable", "replace")])
+        name = variable
+        if action == "replace":
+            name = setup._ask("Variable name only, never the secret (Enter goes back): ")
+            if not name:
+                continue
+            if not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name):
+                print("Use a variable name with letters, digits, or underscores. Nothing saved.")
+                continue
+        if name and not os.getenv(name, "").strip():
+            print(f"{label} variable is missing or empty. Restore it and retry. Nothing saved.")
+            continue
+        value = "${ENV:" + name + "}" if name else current
+        changed = value != current
+        proposal = text[:start] + json.dumps(value) + text[end:] if changed else text
+        expected = yaml.safe_load(text)
+        _at(expected, location[:-1])[location[-1]] = value
+        if yaml.safe_load(proposal) != expected:
+            sys.exit(STOP)
+        block = _probe_block(proposal, path, location)
+        destination = _verified_target(block, service)
+        if not maintenance.consent(f"Check {label} at {destination} with this credential? Read access only."):
+            return False
+        resources.check(path, revision)
+        if _probe_block(proposal, path, location) != block:
+            sys.exit("Sign-in or destination changed. Retry before saving.")
+        progress.start(f"Checking {label} access")
+        try:
+            _verify(service, block)
+        except Exception as error:
+            progress.finish()
+            print(advice(error), "Nothing saved.")
+            continue
+        finally:
+            progress.finish()
+        resources.check(path, revision)
+        if changed:
+            print(f"Preview for {label} at {destination}. Replace the {store} with a reference to {name}. "
+                  "No service, account, scope, or other sign-in will be changed.")
+            if not maintenance.consent("Save only this reference?"):
+                return False
+            if _probe_block(proposal, path, location) != block:
+                sys.exit("Sign-in or destination changed. Retry before saving.")
+            with resources.guard(path):
+                resources.editable(path)
+                resources.check(path, revision)
+                with resources.replacement(path, newline="") as output:
+                    output.write(proposal)
+                    resources.check(path, revision)
+        print(f"{label} access checked.", "Reference saved." if changed else "Settings unchanged.")
+        return hashlib.sha256(proposal.encode()).hexdigest()
+
+
+def run(path, revision, location=None):
+    """The only operation permitted here is checking or rebinding a credential."""
+    if not private():
+        sys.exit("Run pm doctor --guided in a private terminal.")
+    progress.finish()
+    path = Path(path)
+    try:
+        resources.editable(path)
+        resources.check(path, revision)
+        original = path.read_bytes()
+        if hashlib.sha256(original).hexdigest() != revision:
+            sys.exit("Settings changed. Reopen guided Doctor.")
+        if location is None:
+            data = yaml.safe_load(original)
+            choices = [(NAMES[s], (s, key)) for s, key in (
+                ("jira", "api_token"), ("confluence", "api_token"), ("model", "api_key"))
+                if (data.get(s) or {}).get(key)]
+            for index, endpoint in enumerate((data.get("local_models") or {}).get("endpoints") or []):
+                if endpoint.get("api_key"):
+                    choices.append((f"Local AI server {index + 1}", ("local_models", "endpoints", index, "api_key")))
+            if not choices:
+                print("No saved sign-ins. Connect Jira with pm setup --guided.")
+                return False
+            location = maintenance.choose("Which sign-in needs attention?", choices)
+        revision = _repair(path, original, location)
+        if revision:
+            return revision
+    except (maintenance.Back, EOFError, KeyboardInterrupt):
+        pass
+    except (OSError, ValueError, TypeError, KeyError, IndexError, yaml.YAMLError):
+        sys.exit(STOP)
+    print("Sign-in cancelled. Nothing saved.")
+    return False
+
+
+def load(path, expected=None):
+    while True:
+        try:
+            cfg = config.load_config(path)
+        except config.MissingCredential as issue:
+            if not private():
+                raise
+            if expected and issue.revision != expected:
+                sys.exit("Settings changed. Reopen guided Doctor.")
+            print(issue.code)
+            expected = run(path, issue.revision, issue.location)
+            if not expected:
+                sys.exit("Access remains unverified. Reopen pm doctor --guided when ready.")
+        else:
+            if expected and cfg["_revision"] != expected:
+                sys.exit("Settings changed. Reopen guided Doctor.")
+            return cfg

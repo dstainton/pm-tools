@@ -626,6 +626,14 @@ def fetch_projects(cfg):
     return out
 
 
+def fetch_confluence_myself(cfg):
+    """Use the authenticated identity, since listing public spaces can succeed anonymously."""
+    response = send("GET", cfg["base_url"].rstrip("/") + "/rest/api/user/current",
+                    auth=_auth(cfg), headers={"Accept": "application/json"}, timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
 def fetch_confluence_spaces(cfg):
     """Spaces on the Confluence site. Empty when Confluence is not configured."""
     base = (cfg.get("base_url") or "").rstrip("/")
@@ -726,7 +734,7 @@ def models_url(endpoint):
     return url + "/v1/models"
 
 
-def fetch_model_ids(endpoint, api_key="", timeout=15):
+def fetch_model_ids(endpoint, api_key="", timeout=15, *, direct=False):
     """Model ids from an OpenAI-compatible `/v1/models` (llama.cpp, Lemonade).
 
     `api_key`, when set, is sent as `Authorization: Bearer`. A chat URL
@@ -737,7 +745,13 @@ def fetch_model_ids(endpoint, api_key="", timeout=15):
     key = (api_key or "").strip()
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    resp = send("GET", url, headers=headers, timeout=timeout)
+    if direct:
+        # Never route loopback verification through a proxy or use .netrc.
+        with requests.Session() as client:
+            client.trust_env = False
+            resp = http.request(client.get, "GET", url, headers=headers, timeout=timeout)
+    else:
+        resp = send("GET", url, headers=headers, timeout=timeout)
     resp.raise_for_status()
     data = resp.json()
     rows = data.get("data") if isinstance(data, dict) else data
@@ -847,6 +861,7 @@ def fetch_jira(cfg, jql, tag_prefix, start_index):
         item["status_category"] = category
         sp_field = cfg.get("story_points_field") or ""
         item["story_points"] = f.get(sp_field) if sp_field else None
+        item["estimate_unverified"] = not sp_field or sp_field not in f
         item["assignee"] = assignee
         item["issuetype"] = (f.get("issuetype") or {}).get("name") or ""
         item.update(audience.restriction_flag(iss, f))
@@ -955,6 +970,7 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             "labels": f.get("labels") or [],
             "epic": epic_key,
             "story_points": f.get(sp) if sp else None,
+            "estimate_unverified": not sp or sp not in f,
             "start_date": f.get(sd) if sd else None,
             "due_date": f.get("duedate"),
             "updated": f.get("updated"),
@@ -1161,6 +1177,7 @@ def fetch_jira_history(cfg, jql, max_results=None):
             "assignee": (f.get("assignee") or {}).get("displayName", "Unassigned"),
             "issuetype": (f.get("issuetype") or {}).get("name", ""),
             "story_points": f.get(sp) if sp else None,
+            "estimate_unverified": not sp or sp not in f,
             "updated": f.get("updated"),
             "created": f.get("created"),
             "due_date": f.get("duedate"),

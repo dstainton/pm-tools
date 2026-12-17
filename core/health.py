@@ -168,8 +168,9 @@ def concerns(cfg, coverage):
             repeat = f" ({stalls} attempts without progress)" if stalls > 1 else ""
             episode = knowledge.digest([v.get("last_complete"), v.get("started"), status, v.get("cause"),
                                         min(stalls, 3), knowledge.recovery(v), knowledge.boundary(cfg, source)])
-            items.append(Incident(kind, source, f"{source} {detail}{repeat}. Evidence withheld.",
-                                  action, priority, episode))
+            message = (f"{source} has no local search index yet. Collection is optional."
+                       if status == "not collected" else f"{source} {detail}{repeat}. Evidence withheld.")
+            items.append(Incident(kind, source, message, action, priority, episode))
         boundary = knowledge.boundary(cfg, source)
         if v.get("live_wait") and not v.get("held"):
             items.append(Incident("delay", source, f"{source} service wait until {v['live_wait']}.",

@@ -1,12 +1,17 @@
 # Developer
 
+[Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
+
+Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
+
 You want the Sprint Goal, what moved since yesterday, whether a story is
 ready, and one ticket on screen. The weekly file that names every assignee
 is the product manager's. Yours is the work, plus a snapshot of what is
 assigned to you.
 
-"Developer" here means someone on the team building the product. Changing
-pm-tools itself is the "For developers" section of the README.
+"Developer" here means someone on the team building the product. To work on pm-tools itself, see [Contributing](../CONTRIBUTING.md).
+
+The assigned list groups issues by direct component matches. A label or inherited match can still belong to your workstream even if it appears under **No direct component match**.
 
 ## Daily Scrum
 
@@ -21,8 +26,8 @@ view for the Scrum, not the role report.
 ## Before the team forecasts a story
 
 ```text
-pm ready --workstream SDX
-pm show APS-30
+pm ready --workstream RT
+pm show APP-17
 ```
 
 `pm ready` is the team's working agreement as a pass or fail. `pm show APP-17`
@@ -47,14 +52,14 @@ team.
 ## One team in a shared file
 
 ```text
-pm daily --workstream SDX
-pm ready --workstream ITK
+pm daily --workstream RT
+pm ready --workstream IN
 ```
 
 When your team has its own Jira project, use your own settings file. The
 steps for a second file are on the [leadership](leadership.md) page:
-`pm init --path ~/.pm-tools/aps.yaml`, `pm setup --guided --path ~/.pm-tools/aps.yaml`, then `--config` before or after the
-command, as in `pm daily --config ~/.pm-tools/aps.yaml`. Pass it once.
+`pm init --path ~/.pm-tools/app.yaml`, `pm setup --guided --path ~/.pm-tools/app.yaml`, then `--config` before or after the
+command, as in `pm daily --config ~/.pm-tools/app.yaml`. Pass it once.
 
 ## What to leave alone
 

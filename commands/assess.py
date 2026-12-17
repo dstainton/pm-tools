@@ -4,6 +4,7 @@ import datetime as dt
 import os
 import sys
 
+from core.diagnostics import explain
 from core import assessment, dispositions, inventory, output, progress, queries, review_queue, workstreams, sources
 
 
@@ -49,7 +50,7 @@ def _completed(cfg, project, jql_override=None):
             cfg["jira"], jql), "jql": jql}
     except Exception as exc:
         return {"status": "unavailable", "count": None, "jql": jql,
-                "reason": "{}: {}".format(type(exc).__name__, exc)}
+                "reason": "{}: {}".format(type(exc).__name__, explain(exc))}
 
 
 def _completed_line(inv, label='completed'):
@@ -251,7 +252,7 @@ def run(cfg, args):
         try:
             scope = dispositions.resolve(cfg, project)
         except Exception as exc:
-            sys.exit('Cannot classify Jira statuses for {}: {}'.format(project, exc))
+            sys.exit('Cannot classify Jira statuses for {}: {}'.format(project, explain(exc)))
         progress.start('Reading active Jira issues in ' + project)
         inv = inventory.open_issues(cfg, project, jql_override=scope['jql']['active'])
         inv['dispositions'] = scope
@@ -263,7 +264,7 @@ def run(cfg, args):
             claims = _claims(cfg, project)
         except Exception as exc:
             sys.exit("Workstream membership could not be verified for {}: {}: {}".format(
-                project, type(exc).__name__, exc))
+                project, type(exc).__name__, explain(exc)))
         progress.start('Counting completed work in ' + project)
         inv['completed_summary'] = _completed(cfg, project, scope['jql']['completed'])
         progress.start('Counting excluded work in ' + project)

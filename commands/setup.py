@@ -8,6 +8,7 @@ When stdin is not a terminal, this names the flags and stops.
 from core import resources
 from core.diagnostics import explain
 import os
+import re
 import sys
 import webbrowser
 
@@ -54,8 +55,15 @@ def _read(path):
         return fh.read()
 
 
+_JIRA_STARTER = {
+    "base_url": "https://<YOUR_ORG>.atlassian.net",
+    "api_token": "<YOUR_JIRA_API_TOKEN>",
+    "email": "<YOUR_LOGIN_EMAIL>",
+}
+
+
 def _set_jira(text, key, value):
-    return config_edit.set_jira_field_if_blank(text, key, value)
+    return config_edit.set_scalar(text, "jira", key, value, replace=(_JIRA_STARTER.get(key),))
 
 
 def _flags_help():
@@ -137,7 +145,7 @@ def apply_known(text, args):
     token = getattr(args, "token", None)
     if env_name:
         text, status = _set_jira(text, "api_token", "${{ENV:{0}}}".format(env_name))
-        notes.append(f"jira.api_token {status} (env {env_name})")
+        notes.append(f"jira.api_token {status}" + (f" (env {env_name})" if status == "written" else ""))
     elif token:
         text, status = _set_jira(text, "api_token", token)
         notes.append(f"jira.api_token {status}")
@@ -739,10 +747,13 @@ def _print_scan(found, hw, recommendations, current):
 
 
 def _number(raw, options):
-    if raw.isdecimal() and len(raw) <= 5 and 1 <= int(raw) <= len(options):
-        return options[int(raw) - 1]
-    if raw:
-        print("That number is not in the list.")
+    while raw:
+        if raw.isdecimal() and len(raw) <= 5 and 1 <= int(raw) <= len(options):
+            return options[int(raw) - 1]
+        print("That number is not in the list. Nothing saved.")
+        if not options or not (_tty() and sys.stdout.isatty()):
+            break
+        raw = _ask("Choose a listed number or press Enter to go back: ")
     return None
 
 
@@ -779,7 +790,7 @@ def _select_model(provider, hw, embeddings):
     choices.extend((name, size) for name, size in local_models.downloads(provider, hw, embeddings)
                    if name not in installed and name + ":latest" not in installed)
     if not choices:
-        print("No matching local model. Install one in the server and repeat setup.")
+        print("No matching local model. Settings unchanged. Start one in the server and choose Local AI again.")
         return
     print("Choose an embedding model for retrieval." if embeddings else "Choose a chat model for drafting.")
     for i, (name, size) in enumerate(choices, 1):
@@ -833,7 +844,7 @@ def _model_settings(text, values):
     return text
 
 
-def _discover_models(text, interactive):
+def _discover_models(text, interactive, guided=False):
     from core import config_template as ct
     endpoints, recommendations = _catalog(text)
     current = ct.load(text).get("model") or {}
@@ -845,7 +856,18 @@ def _discover_models(text, interactive):
         print("Did not install a local server. Run pm setup --section model in a terminal to choose.")
         return text
     print("Enter keeps current settings. With no model, use pm report --facts and lexical search.")
-    raw = _ask("Chat server number, E for embeddings, I to install a server, or OFF to disable inference: ").lower()
+    while True:
+        retry = "R to scan again, " if guided else ""
+        raw = _ask(f"Chat server number, E for embeddings, {retry}I to install a server, or OFF to disable inference: ").lower()
+        if guided and raw == "r":
+            found = local_models.probe(endpoints)
+            hw = local_models.hardware(found)
+            _print_scan(found, hw, recommendations, current)
+            continue
+        if guided and raw and not found and raw not in ("off", "i"):
+            print("Start an approved server and choose R. Enter goes back. Settings unchanged.")
+            continue
+        break
     if raw == "off":
         print("Turn off chat and evidence embeddings. The chat key will be cleared.")
         return _model_settings(text, {"model.endpoint": "", "model.name": "", "model.api_key": "",
@@ -888,11 +910,16 @@ def _discover_models(text, interactive):
     key = provider.get("api_key") or ""
     print("A provider switch uses only the selected server's key.")
     env = _ask("Optional key environment variable name (Enter uses the server's configured key): ")
-    if env:
-        if not env.isidentifier():
-            print("Invalid environment variable name. Settings unchanged.")
+    while env:
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) and os.getenv(env, "").strip():
+            key = "${ENV:" + env + "}"
+            break
+        print("Use an existing non-empty environment variable for the key. Settings unchanged.")
+        if not guided:
             return text
-        key = "${ENV:" + env + "}"
+        env = _ask("Retry the variable name or press Enter to cancel: ")
+        if not env:
+            return text
     values = {"model.endpoint": endpoint, "model.name": name, "model.api_key": key}
     if "qwen4" in name.lower() or "qwen3.5" in name.lower():
         print("Use the server's sampling profile. Your numeric tuning stays in the file.")
@@ -949,20 +976,41 @@ def run(args):
         return
     ask_jira = section in (None, "jira", "workstreams", "confluence")
     if interactive and ask_jira and getattr(args, "open_browser", True):
-        print(f"Opening the API token page:\n  {TOKEN_PAGE}")
-        try:
-            webbrowser.open(TOKEN_PAGE)
-        except OSError as exc:
-            print(f"Could not open a browser ({explain(exc)}). Open that page yourself.")
-        if not getattr(args, "token_env", None):
+        from core import config_template
+        saved = config_template.load(text).get("jira") or {}
+        needs_site = not saved.get("base_url") or saved["base_url"] == _JIRA_STARTER["base_url"]
+        needs_token = not saved.get("api_token") or saved["api_token"] == _JIRA_STARTER["api_token"]
+        if needs_site and not getattr(args, "site", None):
+            args.site = _ask("Jira site name (such as juniper): ")
+        if needs_site or needs_token:
+            site = (args.site or "") if needs_site else saved["base_url"]
+            if not site:
+                sys.exit("A Jira site is needed. Use pm setup --guided to connect a project.")
+            url = site if site.startswith("http") else f"https://{site}.atlassian.net"
+            from urllib.parse import urlsplit
+            try:
+                origin = urlsplit(url)
+                if (origin.scheme != "https" or not origin.hostname or origin.username is not None
+                        or origin.query or origin.fragment or "\\" in url or not url.isprintable()):
+                    raise ValueError
+            except ValueError:
+                sys.exit("Check the HTTPS Jira site address before entering credentials.")
+            if _ask(f"Use https://{origin.netloc} for Jira sign-in? [y/N] ").lower() not in ("y", "yes"):
+                print("Stopped before sign-in.")
+                return
+        if needs_token and not (getattr(args, "token_env", None) or getattr(args, "token", None)):
+            print(f"Opening the API token page:\n  {TOKEN_PAGE}")
+            try:
+                webbrowser.open(TOKEN_PAGE)
+            except OSError as exc:
+                print(f"Could not open a browser ({explain(exc)}). Open that page yourself.")
             env_name = _ask("Env var for the token (blank to paste it): ")
             if env_name:
                 args.token_env = env_name
             else:
-                args.token = _ask("API token: ")
-        if not getattr(args, "site", None):
-            args.site = _ask("Jira site name (for example dpdd): ")
-        if not getattr(args, "email", None):
+                from commands import credentials
+                args.token = credentials.hidden("API token (saved locally in plain text): ")
+        if not _real(saved.get("email")) and not getattr(args, "email", None):
             args.email = _ask("Atlassian email: ")
 
     discover = section == "model" or (interactive and section is None)

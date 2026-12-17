@@ -156,6 +156,15 @@ def perform(cfg, task):
     if task == "refresh":
         return refresh(cfg)
     invoke = maintenance.invoke
+    if task in ("daily", "lint", "ready", "me", "assess"):
+        return invoke(cfg, task)
+    if task == "signin":
+        return maintenance.action(cfg, "signin", [], {})
+    if task == "setup":
+        return invoke(cfg, "setup", "--guided")
+    if task == "question":
+        question = _input("What do you want to find in authorized evidence?")
+        return invoke(cfg, "knowledge", "ask", " " + question, *_save_args("--save"))
     if task == "resume":
         return resume(cfg)
     if task == "repair":
@@ -198,7 +207,18 @@ TASKS = [
     ("Capture a commitment", "follow"), ("Understand a decision", "decision"),
     ("Review outstanding risks in local evidence", "risk"), ("Understand my product", "product"),
     ("Include or change a knowledge source", "sources"), ("Brief my director", "director"),
+    ("Prepare for Daily Scrum", "daily"), ("Find refinement gaps", "lint"),
+    ("Check planning readiness", "ready"), ("See my assigned work", "me"),
+    ("Search authorized knowledge", "question"), ("Change setup or enable local AI", "setup"),
 ]
+
+
+def available_tasks(cfg):
+    if cfg.get("workstreams"):
+        return TASKS
+    # Preserve shortcuts for capture and recovery before the first daily view.
+    return [TASKS[0], ("Assess the Jira project", "assess"), ("Continue setup for Today", "setup"),
+            *TASKS[3:9], TASKS[-2], TASKS[10]]
 
 
 def run(cfg, args):
@@ -207,6 +227,7 @@ def run(cfg, args):
         sys.exit("Use pm today --guided in a private terminal without scope or output options.")
     progress.finish()
     while True:
+        task = None
         try:
             cfg = maintenance.reloaded(cfg)
             warning = health.summary(cfg)
@@ -216,7 +237,7 @@ def run(cfg, args):
                 home(cfg)
             except (Exception, SystemExit):
                 print("Some private context could not be read. Check storage before saving changes.")
-            task = maintenance.choose("What would you like to do?", TASKS)
+            task = maintenance.choose("What would you like to do?", available_tasks(cfg), sign_in=True)
             try:
                 perform(cfg, task)
             except maintenance.Back:
@@ -224,6 +245,8 @@ def run(cfg, args):
         except (maintenance.Back, EOFError, KeyboardInterrupt):
             return
         except SystemExit as error:
+            if task in (None, "signin"):
+                raise
             if isinstance(error.code, str):
                 print(maintenance.cli._safe(error.code))
             elif error.code:

@@ -20,8 +20,8 @@ After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` fo
 - `pm report` and `pm brief` narrate a period. With no flags they mean "since last time". `--since YYYY-MM-DD` and `--sprint 138` ask for a window. A named window does not move the "last time" memory. `role` chooses the report: product management, analyst, developer, service designer, leadership, or partner. `--audience work` is the older generic internal report. `--audience` overrides the role for one run. Reports keep separate profile memory. Briefs remember the meeting name and its last profile. A missing `role` means product management. `--sources full` adds the source tables. The default keeps the inline citations.
 - `pm ready --plan` is the planning view. `pm metrics --sprint` is the Sprint review. `pm today` includes explicit blocker links. Full delivery tables stay on `pm metrics`.
 - `pm me` is your own open work as it stands today. `--sprint`, `--since`, or `--days` is that window. It does not move the weekly-report memory.
-- After `pm knowledge sync`, ask `pm knowledge ask "What changed for APP-17?"`. Check the retrieval mode, gaps and cited sources. [Authorized hybrid search](../README.md#search-approved-evidence) falls back to words and links when unavailable. Add `--lexical` to keep models off.
-- `pm show APS-30` is one issue, on screen.
+- After `pm knowledge sync`, ask `pm knowledge ask "What changed for APP-17?"`. Check the retrieval mode, gaps and cited sources. [Authorized hybrid search](REFERENCE.md#search-approved-evidence) falls back to words and links when unavailable. Add `--lexical` to keep models off.
+- `pm show APP-17` is one issue, on screen.
 
 A Sprint is both the issues in it and the fortnight it covers. `--sprint 138` uses both.
 
@@ -73,7 +73,7 @@ Saving keeps the meeting settings, topic, date and note numbers locally. Reopeni
 
 Repeat `--note N` to select more active notes. A topic and notes are independent. A note never supplies search terms. Private preparation goes to standard error, separate from the saved Markdown, meeting memory and publishing. Keep terminal history and captured streams private. Review the file and audience before any distribution. Partner preparation omits the extra Jira list.
 
-Use comma-separated product or workstream selections for a broader topic. Read each scope separately. The [knowledge search controls](../README.md#search-approved-evidence) apply. `--lexical` covers topic retrieval only. Existing operational page summaries have their own model settings. `--hybrid` authorizes local embeddings for the question and scoped evidence. Check the reported fallback, citations and gaps. A proposal cannot establish replacement. Confirm unresolved conflicts with the decision authority. Use `pm knowledge ask` for a deeper search.
+Use comma-separated product or workstream selections for a broader topic. Read each scope separately. The [knowledge search controls](REFERENCE.md#search-approved-evidence) apply. `--lexical` covers topic retrieval only. Existing operational page summaries have their own model settings. `--hybrid` authorizes local embeddings for the question and scoped evidence. Check the reported fallback, citations and gaps. A proposal cannot establish replacement. Confirm unresolved conflicts with the decision authority. Use `pm knowledge ask` for a deeper search.
 
 A Confluence collection limit means earlier changes may be missing. Meeting memory stays unchanged even when filtering leaves fewer pages. Check the affected workstreams in Confluence, sorting by last modified and reviewing back to the date shown. The limit is conservative because a full batch can also be the final batch.
 
@@ -96,7 +96,7 @@ The examples count commands, with mocked source reads. They do not measure elaps
 
 ## Director update
 
-Start with `pm report --audience leadership --product IP`. Replace IP with your product. Add `--since YYYY-MM-DD` or `--sprint` to revisit a period without updating memory. Use `--refresh` for fresh operational reads.
+Start with `pm report --audience leadership --product JUN`. Replace JUN with your product. Add `--since YYYY-MM-DD` or `--sprint` to revisit a period without updating memory. Use `--refresh` for fresh operational reads.
 
 Use `--facts` on report or brief for a factual view without models. If drafting fails, check the fallback notice and verify any earlier summaries. Complete factual output still updates normal comparison memory. Read any generated summary as a draft. Check the Jira comparison against the previous report for each workstream, even for a named window. The window controls document and register changes and a named Sprint selects Sprint work. Check current Epic targets, open decisions and highlighted risks separately. An outstanding risk explicitly requesting leadership attention remains visible even below the usual priority threshold. A missing item needs verification. A goal gives context. Delivery counts alone cannot show whether the goal was met.
 
@@ -110,13 +110,13 @@ Leadership exclusions apply before summaries and exports. With configured leader
 
 This step is optional. Keep private preparation, terminal logs and notes out of the file. Use the following example only where the organization authorizes leadership sharing and recognizes the Confluence label `leadership-visible` for that purpose.
 
-1. Privately run `pm knowledge ask Juniper --product IP --lexical` or `pm knowledge search Juniper --product IP`. Check gaps, open the source links and review each full revision. Use `pm knowledge show REFERENCE` to inspect the retained passage. Include any competing decisions or replacements in the review.
+1. Privately run `pm knowledge ask Juniper --product JUN --lexical` or `pm knowledge search Juniper --product JUN`. Check gaps, open the source links and review each full revision. Use `pm knowledge show REFERENCE` to inspect the retained passage. Include any competing decisions or replacements in the review.
 2. Check the recipients, destination, permissions, names, title, opening passage and decision fields. If unsure, leave the evidence private. Never add a label to work around a restriction.
 3. If you saved the question with `--save juniper`, inspect each original citation with `pm knowledge resume juniper --inspect 1`. Use `--leadership-selection juniper:1,2` in place of the reference flags below. Use the original numbers even if a fresh search orders results differently. Keep the confirmation flag. Only eligible Confluence revisions can pass.
 4. Otherwise copy the references printed below the chosen records. Replace FIRST and SECOND in the example. Use one to five selections for one decision history.
 
 ```text
-pm report --audience leadership --product IP --leadership-ref FIRST --leadership-ref SECOND --confirm-leadership-sharing --json
+pm report --audience leadership --product JUN --leadership-ref FIRST --leadership-ref SECOND --confirm-leadership-sharing --json
 ```
 
 The confirmation attests to distribution permission. It grants no access and does not approve publishing. Only current, in-scope Confluence pages with **only** the leadership sharing label can qualify. A workstream filter requires matching workstream membership. The tool checks a complete recent snapshot and reads each page again. It must also confirm that the page and all its ancestors have no user or group read restrictions. If the service cannot supply these checks, keep the comparison private. Space permissions and recipient authorization still need human review. A missing, changed, excluded, restricted or unsuitable excerpt withholds the entire comparison. Cached-only operation also withholds it. Check `pm knowledge status`, refresh authorized evidence if needed, review the new references and retry. Optional context has no comparison memory of its own.

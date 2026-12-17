@@ -1,6 +1,6 @@
 # Going further
 
-- Use `pm setup --guided` to select a Jira component for a workstream. Other membership rules are available. Check what they include with `pm workstreams check`.
+- Use `pm setup --guided` to select a Jira component or set up label membership for a first workstream. Other membership rules are available. Check what they include with `pm workstreams check`.
 - Run `pm doctor` for diagnostics. Use `pm doctor --discover-fields` for custom fields and `pm setup --section registers` for registers.
 - [Local chat and embedding setup](../INSTALL.md#local-model) is optional. Keep a working server. Run `pm report --facts` to avoid drafting and `pm knowledge ask "APP-17" --lexical` to search by words and links. Neither command refreshes the [evidence snapshot](AUTOMATION.md#knowledge-refresh).
 

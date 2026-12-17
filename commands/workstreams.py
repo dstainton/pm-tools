@@ -44,19 +44,15 @@ SCOPE_LABELS = {
 #  Listing
 # ---------------------------------------------------------------------------
 
-def _components_text(ws):
-    components = ws_core.components_of(ws)
-    return ", ".join(components) if components else "(legacy JQL)"
-
-
 def _list(cfg):
     print(f"Config: {cfg.get('_config_path', '(unknown)')}\n")
-    rows = [("Abbrev", "Name", "Product", "Project", "Components")]
+    mode = ws_core.membership_settings(cfg)["by"]
+    rows = [("Abbrev", "Name", "Product", "Project", {"component": "Components", "label": "Labels", "field": "Field values"}[mode])]
     streams = cfg.get("_workstreams") or cfg["workstreams"]
     for ws in streams:
         rows.append((ws.get("abbrev", "?"), ws.get("name", ""),
                      product_core.product_abbrev_of(ws),
-                     ws_core.project_of(cfg, ws) or "-", _components_text(ws)))
+                     ws_core.project_of(cfg, ws) or "-", ", ".join(ws_core.anchor_values(cfg, ws)) or "(legacy JQL)"))
 
     widths = [max(len(r[i]) for r in rows) for i in range(5)]
     for n, row in enumerate(rows):
@@ -66,6 +62,9 @@ def _list(cfg):
             print("  " + "  ".join("-" * w for w in widths))
 
     settings = ws_core.membership_settings(cfg)
+    if mode != "component":
+        print(f"Membership uses {mode} values. Add a workstream with pm setup --guided.")
+        return
     print(f"\nMembership: own component always counts; "
           f"inherit from parent = {settings['inherit_from_parent']}; "
           f"child component wins = {settings['child_component_wins']}.")
@@ -88,8 +87,10 @@ def _entry_lines(entry, indent="  "):
         body.append(f'{indent}  product: {quoted(entry["product"])}')
     if entry.get("project"):
         body.append(f'{indent}  project: {quoted(entry["project"])}')
-    components = ", ".join(quoted(c) for c in entry["components"])
-    body.append(f'{indent}  components: [{components}]')
+    for key in ("components", "labels", "field_values"):
+        if key in entry:
+            values = ", ".join(quoted(c) for c in entry[key])
+            body.append(f'{indent}  {key}: [{values}]')
     if entry.get("confluence_space"):
         body.append(f'{indent}  confluence_space: '
                     f'{quoted(entry["confluence_space"])}')
@@ -228,6 +229,20 @@ def check_one(cfg, ws, args, indent="  "):
 
     project = ws_core.project_of(cfg, ws)
     print(f"{pad}project: {project}")
+    mode = ws_core.membership_settings(cfg)["by"]
+    if mode != "component":
+        from commands import doctor
+        print(f"{pad}{mode}: {', '.join(ws_core.anchor_values(cfg, ws))}")
+        try:
+            query = doctor._membership_jql(cfg, ws)
+            keys = sources.fetch_jira_keys(dict(jira_cfg, _require_complete_keys=True), query) if query else []
+        except Exception as err:
+            print(f"{pad}Cannot verify membership. {explain(err)}")
+            return 1
+        if query and getattr(args, "show_jql", False):
+            print(f"{pad}    {query}")
+        print(f"{pad}Matching open issues: {len(set(keys))}")
+        return int(not keys)
     print(f"{pad}components: {', '.join(ws_core.components_of(ws))}")
 
     try:
@@ -317,7 +332,7 @@ def _check(cfg, args):
     problems += _check_blocked_names(cfg)
 
     if problems:
-        print(f"{problems} problem(s) found. Fix the config, or the Component "
+        print(f"{problems} problem(s) found. Check the settings and the grouping "
               f"names in Jira, and run this again.")
         sys.exit(1)
     print("Setup looks good.")

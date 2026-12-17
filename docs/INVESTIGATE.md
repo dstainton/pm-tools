@@ -1,0 +1,85 @@
+# Was the new route approved?
+
+[Guide index](README.md) · [First session](START.md)
+
+The fictional Juniper team is discussing **APP-17**. A design note suggests automatic routing.
+The ticket says it is ready. You need to know whether anyone actually approved that change.
+Substitute a real issue and a topic you are allowed to investigate.
+
+## Check the issue in the meeting
+
+After [connecting Jira](../README.md#set-it-up), choose **Refresh information or read a current issue or page** in Today.
+Choose **Read a current issue or page by key or link**, then paste the issue link. Or use this shortcut.
+
+```text
+pm knowledge sync --issue APP-17 --question "routing"
+```
+
+Check the returned wording and link. This reads the current issue. It can withhold an older
+conflicting local copy. Decline any follow-up verification unless you have approval for a wider collection. A live read alone does not rebuild your searchable collection.
+
+## Include the evidence you need
+
+Jira works on its own. Only add other sources when permitted to keep the information locally.
+Check existing schedules first. A future refresh can include a newly approved source.
+
+1. In `pm setup --guided`, choose **Connect a Confluence page**.
+   Copy the full link from the same approved site, for example
+   `https://example.atlassian.net/wiki/spaces/DOC/pages/123/Plan`.
+   Confirm the login, choose the right team, product, or workstream, and check the scope before saving.
+   For a decision or risk register, use **Add a decision or risk register** with its parent link.
+2. For approved research files, choose **More options**, then **Add or manage approved document folders**.
+   Give a narrow folder a name such as **Plans**. Review its children, limits, and exclusions.
+   Local files, authorized network drives, and eligible offline synchronized copies use the same [file checks](FILES.md).
+   A SharePoint library on disk is a folder here. Direct Microsoft Graph access is separate and feeds operational reports.
+3. Use **Check live access** in `pm doctor --guided` to review connections.
+   With workstreams, this can also send a test prompt to the configured chat server.
+
+## Build a searchable copy
+
+In setup, choose **More options**, then **Collect or verify one approved source for search**.
+Choose the source, review the prompt, and approve only the intended collection.
+Repeat for each source. The equivalent Jira-only check is below.
+
+```text
+pm knowledge sync --source jira
+pm knowledge status
+```
+
+Check the last successful verification, omissions, and deadline. Repeat a partial scan to resume it.
+If access changes, stop and [review coverage](REFRESH.md#recover-after-an-interruption).
+Use **Update the index with recent changes** in Today to refresh authorized sources later.
+
+## Ask, check, and return
+
+```text
+pm knowledge ask "Who approved Juniper routing?" --lexical --save routing
+```
+
+Follow the citations. Compare the issue, the original decision, and any later replacement.
+Check who had authority, the effective date, and which service the decision covers.
+A proposed change, a recent file timestamp, or an issue marked ready cannot establish approval.
+If two sources disagree and neither explicitly replaces the other, keep the question open.
+A missing source can also explain an empty result.
+
+```text
+pm knowledge resume routing
+pm knowledge resume routing --inspect 1
+```
+
+Use an actual citation number. A saved investigation keeps the question and references privately.
+Reopening checks eligible evidence again. You can also choose **Resume saved work or follow-ups** in Today.
+
+## Where local AI helps
+
+The first search uses words and links. Searching by meaning can also find “automatic assignment”
+when you ask about routing. In setup choose **More options**, then **Local AI**.
+Choose a supported local server and an installed chat model for drafting, or **E** to set up
+meaning-based search separately. Review what will be sent, stored, or downloaded before agreeing.
+Verify the server’s routing and retention with your administrator. [Set up local AI](../INSTALL.md#local-model).
+
+Try the question again without `--lexical`. Check which search method ran and any fallback.
+An authorized chat model can suggest alternate terms after a miss with `--assist`.
+The answer still uses source extracts and [fixed comparison rules](decisions/0003-hybrid-knowledge.md).
+For drafting, try `pm refine` with a workstream, or `pm inbox --suggest` only if your notes may go to that model.
+Review suggestions before any changes. [Search controls and retention](REFERENCE.md#search-approved-evidence)

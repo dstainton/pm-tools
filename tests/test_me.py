@@ -73,6 +73,10 @@ class MeTests(unittest.TestCase):
         values.update(overrides)
         return Namespace(**values)
 
+    def test_same_day_update_has_no_negative_age(self):
+        updated = dt.datetime(2026, 9, 28, 14).astimezone()
+        self.assertEqual(me._days_since({"updated": updated.isoformat()}, _Today.today()), 0)
+
     def test_snapshot_lists_open_work_and_skips_memory_and_the_model(self):
         calls = []
 
@@ -96,7 +100,7 @@ class MeTests(unittest.TestCase):
             path = os.path.join(folder, "me_snapshot_2026-09-28.md")
             with open(path, encoding="utf-8") as fh:
                 text = fh.read()
-        self.assertIn("Outside your workstreams", text)
+        self.assertIn("No direct component match", text)
         self.assertIn("APS-3", text)
         self.assertIn("APS-2", text)
         self.assertIn("Sprint 139", text)
