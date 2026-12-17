@@ -29,17 +29,32 @@ def _stamp(source, meta):
         return None
 
 
-def _units(db, source):
+def _parent(source, raw, meta):
+    # GET and bulkfetch can describe different expansions of the same issue.
+    # Compare the requested parent fields, independent of transport decorations.
+    if source == "jira":
+        return k.digest([str(raw.get("id") or raw["key"]), raw["key"], raw["fields"]])
+    return meta.get("content_digest")
+
+
+def _units(db, source, tokens):
     groups = {}
     for row in db.execute("SELECT doc_id,reference,metadata FROM evidence WHERE source=?", (source,)):
         meta = json.loads(row["metadata"])
         loc = meta["locator"]
         child = loc["kind"] in ("comment", "event")
         unit = meta["parent"] if child else meta.get("issue_key", loc["source_key"])
-        group = groups.setdefault(k.digest(str(unit)), {"ids": [], "refs": set(), "stamp": None})
+        token = k.digest(str(unit))
+        if token not in tokens:
+            continue
+        group = groups.setdefault(token, {"ids": [], "refs": set(), "stamp": None})
         if not child:
             group["stamp"] = _stamp(source, meta)
-            group["parent"] = meta.get("content_digest")
+            raw = None
+            if source == "jira":
+                data, = db.execute("SELECT raw FROM evidence WHERE doc_id=?", (row["doc_id"],)).fetchone()
+                raw = json.loads(data)
+            group["parent"] = _parent(source, raw, meta)
         group["ids"].append((row["doc_id"],))
         group["refs"].add(row["reference"])
     return groups
@@ -56,7 +71,7 @@ def observe(db, cfg, source, observations):
         current = k._scan(db, cfg, source)
         if current["status"] in ("not collected", "settings changed"):
             return
-        groups = _units(db, source)
+        groups = _units(db, source, {k.digest(key) for key in observations})
         for name, records in observations.items():
             token = k.digest(name)
             group = groups.get(token)
@@ -68,7 +83,7 @@ def observe(db, cfg, source, observations):
                                   i["raw"], i["metadata"], i["url"]]) for i in records}
                 if group["refs"] == refs:
                     continue
-            parent = records[0]["metadata"].get("content_digest") if records else None
+            parent = _parent(source, records[0]["raw"], records[0]["metadata"]) if records else None
             old = db.execute("SELECT stamp,parent FROM live_checks WHERE source=? AND unit=?", (source, token)).fetchone()
             if old and old[0] is not None and (stamp is None or stamp < old[0]):
                 stamp, parent = old
@@ -82,7 +97,7 @@ def reconcile(db, source, state):
     checks = db.execute("SELECT * FROM live_checks WHERE source=?", (source,)).fetchall()
     if not checks:
         return
-    groups = _units(db, source)
+    groups = _units(db, source, {row["unit"] for row in checks})
     for check in checks:
         group = groups.get(check["unit"])
         if group and (check["seq"] > state.get("before_live", 0) or

@@ -156,7 +156,7 @@ class Immediate(Case):
         self.assertFalse(self.f.hits())
         self.f.sync()
         self.assertFalse(self.f.hits())
-        self.f.issues = [fixtures.issue(title="Meeting change")]
+        self.f.issues = [dict(fixtures.issue(title="Meeting change"), expand="names")]
         self.f.sync()
         self.assertTrue(self.f.hits())
         with patch("core.sources.send", side_effect=PermissionError), self.assertRaises(PermissionError):
@@ -317,3 +317,6 @@ class Integration(Case):
             for flag in ([], ["--json"], ["--plain"]):
                 pm._main(["--config", str(path), "today", *flag])
             self.assertEqual(run.call_count, 1)
+            with patch("commands.today.run_today", side_effect=TimeoutError):
+                pm._main(["--config", str(path), "today"])
+            self.assertEqual(run.call_count, 2)

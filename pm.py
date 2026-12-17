@@ -1077,8 +1077,18 @@ def _main(argv=None):
         print(f"(scope: {' / '.join(scope_bits)})\n",
               file=sys.stderr if getattr(args, "json", False) else sys.stdout)
 
-    with progress.running():
-        args.func(cfg, args)
+    try:
+        with progress.running():
+            args.func(cfg, args)
+    except (Exception, SystemExit) as error:
+        if not home or isinstance(error, SystemExit) and not error.code:
+            raise
+        from core.diagnostics import explain
+        from commands import intentions
+        print("Daily screen incomplete. " + explain(error), file=sys.stderr)
+        if setup._ask("Open private tasks and recovery? [y/N] ").casefold() in ("y", "yes"):
+            return intentions.run(cfg, args)
+        raise
     if home:
         from commands import intentions
         progress.finish()
