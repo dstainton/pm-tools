@@ -79,10 +79,10 @@ def commit_temp(temp, path):
 
 
 @contextlib.contextmanager
-def replacement(path):
+def replacement(path, newline=None):
     temp = None
     try:
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=os.path.dirname(
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline=newline, dir=os.path.dirname(
                 os.path.abspath(path)), delete=False) as fh:
             temp = fh.name
             yield fh

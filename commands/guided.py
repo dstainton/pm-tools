@@ -1,6 +1,5 @@
 """Guided setup keeps the proposed configuration in memory through approval."""
 
-import getpass
 import hashlib
 import os
 from pathlib import Path
@@ -55,7 +54,7 @@ def _read(path):
         return None
 
 
-def _save(path, original, text, args, preview):
+def _save(path, original, text, args, preview, verified_env=None):
     config.validate(config.apply_defaults(yaml.safe_load(text)))
     if original:
         from core import knowledge, knowledge_sources
@@ -78,6 +77,8 @@ def _save(path, original, text, args, preview):
             resources.editable(path)
             if _read(path) != original:
                 sys.exit("Settings changed during setup. Nothing saved. Review the file and try again.")
+            if verified_env and os.getenv(verified_env[0]) != verified_env[1]:
+                sys.exit("Credential changed. Retry sign-in before saving. Nothing saved.")
             os.replace(temp, path)
         temp = None
     finally:
@@ -86,48 +87,129 @@ def _save(path, original, text, args, preview):
     return True
 
 
+def _retry(message, choices):
+    from commands import credentials, maintenance
+    progress.finish()
+    if not credentials.private():
+        sys.exit(message)
+    return maintenance.choose(message + " Enter goes back.", choices)
+
+
+def _correct(prompt, check, initial=None):
+    """Keep valid answers in the caller. Only request the failing field again."""
+    from commands import credentials, maintenance
+    while True:
+        answer = initial if initial is not None else setup._ask(prompt + " (Enter goes back) ")
+        if not answer and initial is None:
+            raise maintenance.Back
+        try:
+            return check(answer.strip())
+        except SystemExit as error:
+            if not credentials.private():
+                raise
+            print(error.code, "Nothing saved. Try again.")
+            initial = None
+
+
+def _email(value):
+    if not re.fullmatch(r"[^@\s$]+@[^@\s$]+", value):
+        sys.exit("Enter your Atlassian email address.")
+    return value
+
+
+def _login(args, interactive, retry=False):
+    from commands import credentials, maintenance
+    env = None if retry else args.token_env
+    while True:
+        if not env and setup._tty() and not args.yes:
+            env = setup._ask("Token environment variable (Enter to paste a token privately, q to cancel): ")
+            if env == "q":
+                raise maintenance.Back
+        if env:
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) and os.getenv(env, "").strip():
+                return env, os.environ[env]
+            if not interactive:
+                sys.exit("Token variable missing or empty. Check --token-env. Nothing saved.")
+            print("Token variable missing or empty. Restore it with your secret manager or try another name. Nothing saved.")
+            env = None
+        elif setup._tty() and not args.yes:
+            print(f"Get an approved API token at {setup.TOKEN_PAGE}")
+            token = credentials.hidden("API token (stored in the local settings file if approved, Enter cancels): ")
+            if not token:
+                raise maintenance.Back
+            if "${ENV:" not in token:
+                return None, token
+            print("Give the variable name at the previous prompt. Nothing saved.")
+        else:
+            sys.exit("Supply --token-env with the name of your Jira token variable.")
+
+
 def _start(args, path, original):
-    site, project = project_url(_answer(args.project_url, "Paste your Jira Cloud project link: "))
+    from commands import credentials, maintenance
     if args.site or args.project or args.token:
         sys.exit("Use the project link alone for scope and --token-env for credentials.")
-    print(f"Check the destination before continuing: {site}, project {project}")
-    if setup._tty() and not args.yes and setup._ask(
-            "Is this the approved site and project for your sign-in? [y/N] ").lower() not in ("y", "yes"):
-        print("Stopped before sign-in. Run pm setup --guided to try another link.")
-        return False
-    email = _answer(args.email, "Atlassian email: ")
-    if not re.fullmatch(r"[^@\s$]+@[^@\s$]+", email):
-        sys.exit("Enter your Atlassian email address. Nothing saved.")
-    env = args.token_env
-    if not env and setup._tty() and not args.yes:
-        env = setup._ask("Token environment variable (Enter to paste a token privately): ")
+    interactive = credentials.private() and not args.yes and args.guided
+    link, email = args.project_url, args.email
+    while True:
+        site, project = (_correct("Paste your Jira Cloud project link:", project_url, link) if interactive
+                         else project_url(_answer(link, "Paste your Jira Cloud project link: ")))
+        print(f"Check the destination before continuing: {site}, project {project}")
+        if setup._tty() and not args.yes:
+            answer = setup._ask("Approved site and project? y to continue, c to correct, Enter to stop: ").casefold()
+            if interactive and answer == "c":
+                link = None
+                continue
+            if answer not in ("y", "yes"):
+                print("Stopped before sign-in. Nothing saved. Run pm setup --guided to try another link.")
+                return False
+        email = (_correct("Atlassian email:", _email, email) if interactive else
+                 _email(_answer(email, "Atlassian email: ")))
+        env, token = _login(args, interactive)
+        retry_link = False
+        while True:
+            if _read(path) != original:
+                sys.exit("Settings changed. Reopen guided setup before signing in.")
+            jira = dict(base_url=site, project=project, email=email, api_token=token)
+            progress.start(f"Checking Jira login and access to {project} at {site}")
+            try:
+                user = sources.fetch_myself(jira)
+                credentials.check_identity(user, jira)
+                found = sources.fetch_project(jira, project)
+                if found.get("key") != project:
+                    sys.exit("Jira returned a different project. Check the link with its owner. Nothing saved.")
+            except Exception as err:
+                if not interactive:
+                    sys.exit("Cannot verify Jira access. " + diagnostics.explain(err) +
+                             " Check the site and project permissions. Nothing saved. Retry with pm setup --guided.")
+                cause = diagnostics.classify(err)
+                problem = credentials.advice(err)
+            else:
+                break
+            finally:
+                progress.finish()
+            choices = [("Retry the same sign-in", "retry"), ("Enter a different credential", "token"),
+                       ("Correct the email", "email"), ("Correct the Jira link", "link")]
+            if cause == "login":
+                choices[0], choices[1] = choices[1], choices[0]
+            action = _retry(problem + " Nothing saved.", choices)
+            if action == "retry":
+                continue
+            del token, jira
+            if action == "link":
+                link = None
+                retry_link = True
+                break
+            if action == "email":
+                email = _correct("Atlassian email:", _email)
+            env, token = _login(args, interactive, retry=True)
+        if retry_link:
+            continue
+        break
     if env:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) or not os.getenv(env):
-            sys.exit("Token variable missing or empty. Check --token-env. Nothing saved.")
-        token = os.environ[env]
-    elif setup._tty() and not args.yes:
-        print(f"Get an approved API token at {setup.TOKEN_PAGE}")
-        token = getpass.getpass("API token (stored in the local settings file if approved): ").strip()
-        if not token or "${ENV:" in token:
-            sys.exit("No usable token. Nothing saved.")
-    else:
-        sys.exit("Supply --token-env with the name of your Jira token variable.")
-    jira = dict(base_url=site, project=project, email=email, api_token=token)
-    progress.start(f"Checking Jira login and access to {project} at {site}")
-    try:
-        user = sources.fetch_myself(jira)
-        found = sources.fetch_project(jira, project)
-        if not user or found.get("key") != project:
-            raise ValueError
-    except Exception as err:
-        hint = (" Check the site and project permissions." if diagnostics.classify(err)
-                in ("denied", "missing", "unknown", "record") else "")
-        sys.exit(f"Cannot verify Jira access. {diagnostics.explain(err)}{hint} "
-                 "Nothing saved. Retry with pm setup --guided.")
-    finally:
-        progress.finish()
-    if env:
+        if os.getenv(env) != token:
+            sys.exit("Credential changed. Retry sign-in before saving.")
         jira["api_token"] = "${ENV:" + env + "}"
+
     # Keep updates from supplying example field IDs for an unverified site.
     jira.update(story_points_field="", start_date_field="")
     text = yaml.safe_dump(dict(config_version=migrations.template_version(), jira=jira),
@@ -136,7 +218,7 @@ def _start(args, path, original):
                "Token: [environment variable]" if env else "Token: [hidden, stored in file]"]
     if original is not None:
         preview.insert(0, "Replace the untouched starter template, including sample workstreams.")
-    if _save(path, original, text, args, preview):
+    if _save(path, original, text, args, preview, verified_env=(env, token) if env else None):
         print("Project saved. Access verified.")
         return text.encode("utf-8")
     return False
@@ -146,6 +228,7 @@ def _choose(question, choices):
     """Numbered options keep source identifiers out of the questions."""
     if not choices:
         sys.exit("No choices available. Check Jira components and project access.")
+    from commands import maintenance
     print(question)
     for i, (label, _) in enumerate(choices, 1):
         print(f"  {i}. {_safe(label)}")
@@ -155,10 +238,10 @@ def _choose(question, choices):
                 break
     else:
         answer = setup._ask("Number (Enter to cancel): ")
-    if not answer or answer.casefold() == "q":
-        sys.exit("Cancelled this step. Resume with pm setup --guided.")
-    if not answer.isdecimal() or len(answer) > 9 or not 1 <= int(answer) <= i:
-        sys.exit("Choose a listed number. Nothing saved.")
+    while not answer.isdecimal() or len(answer) > 9 or not 1 <= int(answer) <= i:
+        if not answer or answer.casefold() == "q":
+            raise maintenance.Back
+        answer = setup._ask("Choose a listed number. Nothing saved. Try again or press Enter to go back: ")
     return choices[int(answer) - 1][1]
 
 
@@ -171,11 +254,84 @@ def _scope(cfg, product_only=False):
     return _choose("Where does this belong?", choices) if len(choices) > 1 else (None, None)
 
 
-def _field(prompt):
-    value = _answer(None, prompt)
-    if not value or "${ENV:" in value or any(ord(c) < 32 for c in value):
-        sys.exit("Use a plain name. Nothing saved.")
+def _plain(value):
+    if not value or "${ENV:" in value or not value.isprintable():
+        sys.exit("Use a plain name.")
     return value
+
+
+def _field(prompt):
+    return _correct(prompt.strip(), _plain)
+
+
+def _read_service(cfg, message, operation, alternatives=()):
+    """Retry only this read, never a save or a previous consent."""
+    from commands import credentials
+    while True:
+        resources.check(cfg["_config_path"], cfg["_revision"])
+        progress.start(message)
+        try:
+            return operation()
+        except Exception as error:
+            problem = credentials.advice(error)
+        finally:
+            progress.finish()
+        choice = _retry(f"{message} failed. {problem} This check changed nothing. Earlier saves are safe.",
+                        [("Retry this check", None), *alternatives])
+        if choice:
+            return choice
+
+
+def _group(cfg, entry, project, settings):
+    from commands import doctor
+    mode = settings["by"]
+    switch = mode == "component" and not cfg.get("workstreams") and not settings["child_component_wins"]
+    while True:
+        if mode == "component":
+            names = _read_service(cfg, f"Reading Jira components for {project}",
+                                  lambda: sources.fetch_project_components(cfg["jira"], project),
+                                  [("Use a Jira label instead", "label")] if switch else [])
+            if names == "label":
+                mode = "label"
+            else:
+                choices = [(name, name) for name in names if name and "${ENV:" not in name]
+                if not choices:
+                    print("No components available. Nothing saved. You can still assess the project.")
+                if switch:
+                    choices.append(("Use an existing Jira label instead", None))
+                if not choices or not names:
+                    choices.append(("Check for components again", False))
+                component = _choose("Which component groups these issues in Jira?", choices)
+                if component is False:
+                    continue
+                if component:
+                    entry["components"] = [component]
+                    return mode, "component", component
+                mode = "label"
+        field = mode == "field"
+        what = "value of " + settings["field"] if field else "label"
+        key = "field_values" if field else "labels"
+        value = _field(f"Exact Jira {what} on the issues to follow:")
+        probe = dict(cfg, membership=dict(settings, by=mode))
+
+        def matches():
+            query = doctor._membership_jql(probe, dict(entry, **{key: [value]}))
+            return bool(query and sources.fetch_jira_keys(dict(cfg["jira"], _require_complete_keys=True), query))
+
+        alternatives = [("Try another " + ("field value" if field else "label"), "again")]
+        if switch:
+            alternatives.append(("Choose a component instead", "component"))
+        if field:
+            print("If Jira cannot use this field, confirm its name and permissions with your administrator.")
+        result = _read_service(cfg, "Checking for matching Jira issues", matches, alternatives)
+        if result is True:
+            entry[key] = [value]
+            return mode, what, value
+        if result is False:
+            result = _retry("No open issues matched that " + ("field value" if field else "label") +
+                            ". Check spelling and access. Nothing saved.", alternatives)
+        if result == "component":
+            mode = "component"
 
 
 def _portfolio(text, cfg, kind):
@@ -184,68 +340,39 @@ def _portfolio(text, cfg, kind):
 
     print("A product groups related workstreams for reporting." if kind == "product" else
           "A workstream is a group of Jira issues you want to follow together.")
-    entry = {"name": _field(f"{kind.title()} name: "),
-             "abbrev": _field("Short name for commands (for example BILL): ").upper()}
-    if not re.fullmatch(r"[A-Z][A-Z0-9_-]*", entry["abbrev"]):
-        sys.exit("Start the short name with a letter. Use letters, digits, hyphens or underscores.")
-    preview = [f"Add {kind}: {entry['name']} ({entry['abbrev']})"]
     key = kind + "s"
+
+    def short_name(value):
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", value):
+            sys.exit("Start the short name with a letter. Use letters, digits, hyphens, or underscores.")
+        if (kind == "product" and value.upper() == "UNASSIGNED" or
+                any(row["abbrev"].casefold() == value.casefold() for row in cfg.get(key) or [])):
+            sys.exit(f"That {kind} short name is reserved or already in use. Choose another.")
+        return value.upper()
+
+    entry = {"name": _field(f"{kind.title()} name:"),
+             "abbrev": _correct("Short name for commands (for example BILL):", short_name)}
+    preview = [f"Add {kind}: {entry['name']} ({entry['abbrev']})"]
     text = _list_block(text, key)
     if kind == "product":
         updated = products.add_entry_to_text(text, entry)
     else:
         settings = membership.membership_settings(cfg)
-        mode = settings["by"]
         _, product = _scope(cfg, product_only=True)
         if product:
             entry["product"] = product
             preview.append(f"Product: {product}")
         project = membership.project_of(cfg, entry)
-        can_switch = not cfg.get("workstreams") and not settings["child_component_wins"]
-        if mode == "component":
-            progress.start(f"Reading Jira components for {project}")
-            try:
-                names = sources.fetch_project_components(cfg["jira"], project)
-            except Exception:
-                print("Cannot list components. Check project access in pm doctor --guided.")
-                names = []
-            finally:
-                progress.finish()
-            choices = [(name, name) for name in names if name and "${ENV:" not in name]
-            if can_switch:
-                choices.append(("Use an existing Jira label instead", None))
-            if not choices:
-                sys.exit("No available component. Keep using pm assess for the project. Nothing saved.")
-            component = _choose("Which component groups these issues in Jira?", choices)
-            if component:
-                entry["components"] = [component]
-                preview.append(f"Jira project {project}, component: {component}")
-            else:
-                mode = "label"
-                expected = yaml.safe_load(text)
-                expected["membership"] = dict(expected.get("membership") or {}, by="label")
-                text = config_edit.ensure_block(text, "membership")
-                text, status = config_edit.set_scalar(text, "membership", "by", "label", replace={"component"})
-                if status != "written" or yaml.safe_load(text) != expected:
-                    sys.exit("Cannot safely change membership. Nothing saved.")
-                preview.append("Use labels for all workstreams in these settings.")
-        if mode in ("label", "field"):
-            what = "label" if mode == "label" else "value of " + settings["field"]
-            value = _field(f"Exact Jira {what} on the issues to follow: ")
-            entry["labels" if mode == "label" else "field_values"] = [value]
-            preview.append(f"Jira project {project}, {what}: {value}")
-            # Check a typed value before committing a membership rule for the whole profile.
-            probe = dict(cfg, membership=dict(settings, by=mode))
-            progress.start("Checking for matching Jira issues")
-            try:
-                from commands import doctor
-                query = doctor._membership_jql(probe, dict(entry))
-                if not query or not sources.fetch_jira_keys(dict(cfg["jira"], _require_complete_keys=True), query):
-                    sys.exit("No matching open issues. Check the spelling or use pm assess. Nothing saved.")
-            except Exception:
-                sys.exit("Cannot verify membership. Check access in pm doctor --guided. Nothing saved.")
-            finally:
-                progress.finish()
+        mode, what, value = _group(cfg, entry, project, settings)
+        if mode != settings["by"]:
+            expected = yaml.safe_load(text)
+            expected["membership"] = dict(expected.get("membership") or {}, by="label")
+            text = config_edit.ensure_block(text, "membership")
+            text, status = config_edit.set_scalar(text, "membership", "by", "label", replace={"component"})
+            if status != "written" or yaml.safe_load(text) != expected:
+                sys.exit("Cannot safely change membership. Nothing saved.")
+            preview.append("Use labels for all workstreams in these settings.")
+        preview.append(f"Jira project {project}, {what}: {value}")
         updated = workstreams.add_entry_to_text(text, entry)
     _check_append(text, updated, key, entry)
     return updated, preview
@@ -269,63 +396,84 @@ def _check_append(text, updated, key, entry):
 
 
 def _documentation(text, cfg, kind):
-    url = _field("Paste the Confluence page link: ")
-    site, path = cloud_url(url)
-    match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/(?:pages|folders)/([0-9]+)(?:/.*)?", path)
-    if not match or site != cfg["jira"]["base_url"].rstrip("/").lower():
-        sys.exit("Use a /wiki/spaces/SPACE/pages/123 link on the configured Jira Cloud site.")
-    space, page_id = match.groups()
+    from commands import maintenance
     raw = yaml.safe_load(text)
     block = cfg.get("confluence") or {}
-    wiki = site + "/wiki"
-    if block.get("base_url") and block["base_url"].rstrip("/") != wiki:
-        sys.exit("The configured Confluence site differs. Nothing saved.")
-    if not block.get("base_url"):
-        if setup._ask(f"Use your Jira login to check {wiki}? [y/N] ").lower() not in ("y", "yes"):
-            sys.exit("Cancelled. Nothing saved.")
-        if "confluence" not in raw:
-            text += "\nconfluence:\n"
-        for key, value in (("base_url", wiki), ("email", raw["jira"]["email"]),
-                           ("api_token", raw["jira"]["api_token"])):
-            text, status = config_edit.set_scalar(text, "confluence", key, value)
-            if status != "written":
-                sys.exit("Cannot safely set the Confluence login. Nothing saved.")
-        block = dict(cfg["jira"], base_url=wiki)
-    progress.start(f"Checking Confluence page access in {space}")
-    try:
+
+    def page_link(value):
+        site, path = cloud_url(value)
+        match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/(?:pages|folders)/([0-9]+)(?:/.*)?", path)
+        if not match or site != cfg["jira"]["base_url"].rstrip("/").lower():
+            sys.exit("Use a /wiki/spaces/SPACE/pages/123 link on the configured Jira Cloud site.")
+        return site, path, *match.groups()
+
+    while True:
+        site, path, space, page_id = _correct("Paste the Confluence page link:", page_link)
+        wiki = site + "/wiki"
+        if block.get("base_url") and block["base_url"].rstrip("/") != wiki:
+            sys.exit("The configured Confluence site differs. Nothing saved.")
+        if not block.get("base_url"):
+            if not maintenance.consent(f"Use your Jira login to check {wiki}?"):
+                raise maintenance.Back
+            if "confluence" not in raw:
+                text += "\nconfluence:\n"
+            for key, value in (("base_url", wiki), ("email", raw["jira"]["email"]),
+                               ("api_token", raw["jira"]["api_token"])):
+                text, status = config_edit.set_scalar(text, "confluence", key, value)
+                if status != "written":
+                    sys.exit("Cannot safely set the Confluence login. Nothing saved.")
+            block = dict(cfg["jira"], base_url=wiki)
         probe = dict(cfg, confluence=block)
-        page = sources.fetch_confluence_page(probe, page_id)
-        if (not page or page.get("status", "current") != "current"
-                or page.get("type", "page") != ("folder" if "/folders/" in path else "page")
-                or str(page.get("id")) != page_id
-                or (page.get("space") or {}).get("key") != space):
-            raise ValueError
-    except Exception:
-        sys.exit("Cannot verify this page. Check the space, page link and permissions. Nothing saved.")
-    finally:
-        progress.finish()
-    scope, code = _scope(cfg)
-    if scope and kind != "register":
+
+        def read_page():
+            page = sources.fetch_confluence_page(probe, page_id)
+            if (not page or page.get("status", "current") != "current"
+                    or page.get("type", "page") != ("folder" if "/folders/" in path else "page")
+                    or str(page.get("id")) != page_id
+                    or (page.get("space") or {}).get("key") != space):
+                raise diagnostics.Fault("missing")
+            return page
+
+        page = _read_service(cfg, "Checking Confluence page access", read_page,
+                             [("Correct the page link", "link")])
+        if page != "link":
+            break
+
+    while True:
+        scope, code = _scope(cfg)
+        if kind == "register":
+            break
+        if not scope:
+            if any(block.get(k) for k in ("team_page", "team_page_id", "root_title", "root_page_id")):
+                print("A team page already exists. Use Manage Confluence links and registers in Doctor to change it.")
+                raise maintenance.Back
+            break
         from commands.wiki_setup import _parent
-        parent = _parent(probe, scope+"s", setup._row(cfg, scope, code))
+        row = setup._row(cfg, scope, code)
+        if row.get("confluence_page") is False or any(
+                row.get(k) for k in ("confluence_page", "confluence_page_id", "confluence_cql")):
+            print("That group already has a source. Nothing saved. Choose another group or go back.")
+            continue
+        parent = _read_service(cfg, "Checking the Confluence parent", lambda: _parent(probe, scope+"s", row))
         if parent and parent not in [str(a.get("id")) for a in page.get("ancestors", [])]:
-            sys.exit("Page outside the expected hierarchy. Nothing saved.")
+            print("Page outside the expected hierarchy. Nothing saved. Choose another group or go back.")
+            continue
+        break
     preview = [f"Confluence page: {site}{path}",
                f"Scope: {scope or 'team'} {code or ''}", "Login: [hidden]"]
     if kind == "register":
         category = _choose("Register type", [("Risks", "risk"), ("Decisions", "decision"),
                                               ("Architecture decisions", "adr")])
-        name = _field("Register name: ")
-        if any(row["name"].casefold() == name.casefold() for row in cfg.get("registers") or []):
-            sys.exit("That register name already exists. Nothing saved.")
+
+        def register_name(value):
+            if any(row["name"].casefold() == value.casefold() for row in cfg.get("registers") or []):
+                sys.exit("That register name already exists. Choose another.")
+            return _plain(value)
+
+        name = _correct("Register name:", register_name)
         entry = {"name": name, "type": category, "page_id": page_id, "space": space}
-        progress.start("Checking access to register entries")
-        try:
-            entries = registers.list_entries(probe, entry, page_id)
-        except Exception:
-            sys.exit("Cannot read register entries. Check Confluence search access. Nothing saved.")
-        finally:
-            progress.finish()
+        entries = _read_service(cfg, "Checking access to register entries",
+                                lambda: registers.list_entries(probe, entry, page_id))
         if not entries:
             preview.append("No visible entries. Check the parent page and permissions.")
         if scope:
@@ -335,10 +483,6 @@ def _documentation(text, cfg, kind):
         _check_append(text, updated, "registers", entry)
         return updated, preview + [f"Add {category} register: {name}"]
     if scope:
-        row = setup._row(cfg, scope, code)
-        if row.get("confluence_page") is False or any(
-                row.get(k) for k in ("confluence_page", "confluence_page_id", "confluence_cql")):
-            sys.exit("This scope already has a documentation source. Nothing saved.")
         for field, value in (("confluence_space", space), ("confluence_page_id", page_id)):
             if row.get(field) == value:
                 continue
@@ -346,8 +490,6 @@ def _documentation(text, cfg, kind):
             if status != "written":
                 sys.exit("Cannot change an existing page or space. Nothing saved.")
     else:
-        if any(block.get(k) for k in ("team_page", "team_page_id", "root_title", "root_page_id")):
-            sys.exit("A team page already exists. Nothing saved.")
         for field, value in (("space", space), ("team_page_id", page_id)):
             if block.get(field) == value:
                 continue
@@ -362,22 +504,17 @@ def _points(text, cfg):
     from commands import doctor
     current = cfg["jira"].get("story_points_field")
     if current:
-        print("Story points already use", _safe(current), "Check access with pm doctor --guided.")
+        print("Story points already use", _safe(current), "Check access with pm doctor --guided. Nothing changed.")
         return
-    progress.start("Looking for numeric story point fields in Jira")
-    try:
-        fields = sources.fetch_fields(cfg["jira"])
-    except Exception:
-        sys.exit("Cannot read Jira fields. Check access with pm doctor --guided. Nothing saved.")
-    finally:
-        progress.finish()
+    fields = _read_service(cfg, "Looking for numeric story point fields in Jira",
+                           lambda: sources.fetch_fields(cfg["jira"]))
     pattern = dict(doctor.FIELD_HINTS)["story_points_field"]
     choices = [(f"{field['name']} ({field['id']})", field["id"]) for field in fields
                if pattern.search(field.get("name") or "")
                and (field.get("schema") or {}).get("type") == "number"
                and re.fullmatch("customfield_[0-9]+", field.get("id") or "")]
     if not choices:
-        print("No matching numeric field. Confirm the field name and ID with your Jira administrator.")
+        print("No matching numeric field. Nothing saved. Confirm the field name and ID with your Jira administrator.")
         return
     field = _choose("Choose the field your team uses. If unsure, press Enter to stop.", choices)
     updated, status = config_edit.set_jira_field_if_blank(text, "story_points_field", field)
@@ -402,28 +539,49 @@ def _role(text, cfg):
     return updated, ["Default help and report profile: " + role]
 
 
+def _report(cfg, *args):
+    from commands import credentials, maintenance
+    while True:
+        resources.check(cfg["_config_path"], cfg["_revision"])
+        try:
+            maintenance.invoke(cfg, *args)
+            return True
+        except SystemExit as error:
+            if error.code == 1:
+                print("Check the incomplete result above before using it.")
+                return False
+            if not error.code:
+                return True
+            if not isinstance(error.__context__, Exception):
+                raise
+            problem = credentials.advice(error.__context__)
+        except Exception as error:
+            problem = credentials.advice(error)
+        progress.finish()
+        resources.check(cfg["_config_path"], cfg["_revision"])
+        print(problem, "Report incomplete. Earlier settings are saved.")
+        if not maintenance.consent("Retry this report? Enter returns to setup."):
+            raise maintenance.Back
+
+
 def _daily(cfg):
     from commands import doctor, maintenance
     print("Checking which open Jira issues belong to each workstream.")
     jira = dict(cfg["jira"], _require_complete_keys=True)
-    try:
-        for row in cfg["workstreams"]:
-            name = _safe(row["abbrev"])
-            progress.start("Checking " + name)
+    for row in cfg["workstreams"]:
+        name = _safe(row["abbrev"])
+
+        def read_keys():
             query = doctor._membership_jql(cfg, row)
-            keys = sources.fetch_jira_keys(jira, query) if query else []
-            progress.finish()
-            print(f"{name} matches {len(set(keys))} open issues.")
-    except Exception as error:
-        progress.finish()
-        print(diagnostics.explain(error), "Membership incomplete. Check access with pm doctor --guided.")
-        return
+            return sources.fetch_jira_keys(jira, query) if query else []
+
+        keys = _read_service(cfg, "Checking " + name, read_keys)
+        print(f"{name} matches {len(set(keys))} open issues.")
     if not cfg["jira"].get("story_points_field"):
         print("Estimates are unverified. Choose More options in setup to connect Jira story points.")
     if maintenance.consent("Open Today for these workstreams and save a new daily list?"):
-        resources.check(cfg["_config_path"], cfg["_revision"])
-        maintenance.invoke(cfg, "today", "--plain")
-        print("Next time, run pm today to see your list and choose a task.")
+        if _report(cfg, "today", "--plain"):
+            print("Next time, run pm today to see your list and choose a task.")
 
 
 def _assessment(cfg):
@@ -433,9 +591,8 @@ def _assessment(cfg):
     print(f"Assess {scope}. Read Jira issues and save a local report in "
           f"{_safe(cfg['output']['directory'])}. This replaces today's assessment there.")
     if maintenance.consent("Run the assessment now?"):
-        resources.check(cfg["_config_path"], cfg["_revision"])
-        maintenance.invoke(cfg, "assess", *(["--project=" + project] if project else []))
-        print("Check coverage before acting on a gap. You can stop here or set up Today.")
+        if _report(cfg, "assess", *(["--project=" + project] if project else [])):
+            print("Check coverage before acting on a gap. You can stop here or set up Today.")
 
 
 def _more():
@@ -456,9 +613,12 @@ def _refine(args, path, original, first=False):
     if args.yes or not setup._tty() or (args.project_url and not first):
         sys.exit("Settings already exist. Run pm setup --guided interactively to add a scope.")
     continuous = sys.stdout.isatty()
+    more = False
     while True:
         resources.editable(path)
-        cfg = config.load_config(path)
+        from commands import credentials
+        cfg = credentials.load(path, expected=hashlib.sha256(original).hexdigest())
+        original = path.read_bytes()
         if not (cfg.get("jira") or {}).get("base_url"):
             sys.exit("Set up Jira before adding a scope. Nothing saved.")
         if cfg["_revision"] != hashlib.sha256(original).hexdigest():
@@ -466,7 +626,13 @@ def _refine(args, path, original, first=False):
         streams = cfg["workstreams"]
         print(_safe(f"Using {path} • Jira {cfg['jira'].get('project', '')} • "
                     f"{len(cfg.get('products') or [])} products • {len(streams)} workstreams"))
-        if first:
+        if more:
+            try:
+                kind = _more()
+            except maintenance.Back:
+                more = False
+                continue
+        elif first:
             kind = "assess"
             first = False
         else:
@@ -481,62 +647,77 @@ def _refine(args, path, original, first=False):
                        ("Assess the Jira project", "assess"),
                        ("More options: AI, folders, search, reports, automation, and estimates", "more")]
             try:
-                kind = maintenance.choose("Continue setup or press Enter to finish", choices)
+                kind = maintenance.choose("Continue setup or press Enter to finish", choices, sign_in=True)
                 if kind == "more":
-                    try:
-                        kind = _more()
-                    except maintenance.Back:
-                        continue
+                    more = True
+                    continue
             except maintenance.Back:
                 print("Setup closed. Use pm today for tasks or pm setup --guided to continue.")
                 return
         resources.check(path, cfg["_revision"])
-        if kind in ("product", "workstream", "page", "register", "role", "points"):
-            text = original.decode("utf-8")
-            if kind in ("product", "workstream"):
-                updated, preview = _portfolio(text, cfg, kind)
-            elif kind == "role":
-                updated, preview = _role(text, cfg)
-            elif kind == "points":
-                result = _points(text, cfg)
-                if not result:
-                    return
-                updated, preview = result
-            else:
-                updated, preview = _documentation(text, cfg, kind)
-            if not _save(path, original, updated, args, preview):
-                return
-            print("Saved. You can return with pm setup --guided.")
-            original = updated.encode("utf-8")
-            if continuous and kind == "workstream":
-                resources.check(path, hashlib.sha256(original).hexdigest())
-                _daily(config.load_config(path))
-                return
-        elif kind == "daily":
-            _daily(cfg)
-            return
-        elif kind == "assess":
-            _assessment(cfg)
-        else:
-            try:
-                if kind == "model":
-                    maintenance.invoke(cfg, "setup", "--section", "model")
-                elif kind == "verify":
-                    from core import knowledge_sources
-                    source = maintenance.choose("Which source may be copied and indexed locally?",
-                                               [(s, s) for s in knowledge_sources.configured(cfg)])
-                    resources.check(path, cfg["_revision"])
-                    maintenance.verify(cfg, source)
+        try:
+            if kind in ("product", "workstream", "page", "register", "role", "points"):
+                text = original.decode("utf-8")
+                if kind in ("product", "workstream"):
+                    updated, preview = _portfolio(text, cfg, kind)
+                elif kind == "role":
+                    updated, preview = _role(text, cfg)
+                elif kind == "points":
+                    result = _points(text, cfg)
+                    if not result:
+                        raise maintenance.Back
+                    updated, preview = result
                 else:
-                    maintenance.action(cfg, kind, [], {})
-            except maintenance.Back:
-                pass
-            original = path.read_bytes()
+                    updated, preview = _documentation(text, cfg, kind)
+                if not _save(path, original, updated, args, preview):
+                    raise maintenance.Back
+                print("Saved. You can return with pm setup --guided.")
+                original = updated.encode("utf-8")
+                if continuous and kind == "workstream":
+                    resources.check(path, hashlib.sha256(original).hexdigest())
+                    _daily(config.load_config(path))
+                    return
+            elif kind == "daily":
+                _daily(cfg)
+                return
+            elif kind == "assess":
+                _assessment(cfg)
+            elif kind == "model":
+                text = original.decode("utf-8").replace("\r\n", "\n")
+                updated = setup._discover_models(text, True, guided=True)
+                if updated == text:
+                    raise maintenance.Back
+                config.parse_config(updated.encode(), path)
+                resources.save_settings(path, updated, text, expected=cfg["_revision"])
+                original = path.read_bytes()
+                print("Model settings saved.")
+            elif kind == "verify":
+                from core import knowledge_sources
+                source = maintenance.choose("Which source may be copied and indexed locally?",
+                                            [(s, s) for s in knowledge_sources.configured(cfg)])
+                resources.check(path, cfg["_revision"])
+                if maintenance.verify(cfg, source) is False:
+                    raise maintenance.Back
+            else:
+                maintenance.action(cfg, kind, [], {})
+                original = path.read_bytes()
+        except diagnostics.InputError as error:
+            if not continuous:
+                raise
+            resources.check(path, cfg["_revision"])
+            print(_safe(error), "Nothing saved. Choose the step again or press Enter to go back.")
+            continue
+        except maintenance.Back:
+            print("Step cancelled. Earlier saves remain in place.")
+            if continuous:
+                continue
+        more = False
         if not continuous:
             return
 
 
 def run(args, dest):
+    from commands import maintenance
     if args.section or args.review or args.all:
         sys.exit("Run guided setup separately from section or review commands.")
     path = Path(dest).absolute()
@@ -557,6 +738,8 @@ def run(args, dest):
                 _refine(args, path, saved, first=True)
             else:
                 print("Run pm assess for your project or pm setup --guided to continue.")
+    except maintenance.Back:
+        print("Cancelled this step. Earlier approved settings are unchanged.")
     except (EOFError, KeyboardInterrupt):
         sys.exit("Setup stopped. Earlier approved steps remain saved. Resume with pm setup --guided.")
     except diagnostics.InputError as error:

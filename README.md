@@ -13,8 +13,9 @@ It runs in a terminal, a window where you type a command and choose what to do n
 Imagine you’re about to meet the Juniper team. A Jira issue says the new route is ready.
 A Confluence page describes an exception. Which decision still applies, and who needs a follow-up?
 
-With pm-tools you can check the issue, find the decision in approved documents,
-compare the evidence, and keep a reminder for your next conversation.
+Your organization’s knowledge rarely lives in one place. An AI assistant may reach only some of it.
+With permission, pm-tools can search across those sources and use AI on your computer
+even when AI features in the original systems are unavailable.
 
 [Get started](#install) · [Return to work](#everyday-work) · [Find a guide](docs/README.md)
 
@@ -32,8 +33,6 @@ pm-tools is designed with **ADHD and cognitive accessibility** in mind.
 Short menus, visible progress, and saved steps help everyone spend less effort remembering how to get back to work.
 
 ## Install
-
-Reviewing M7 before it merges? [Install the review checkout](docs/M7-REVIEW.md). The commands below install the main branch.
 
 Already using pm-tools? [Update your installation](INSTALL.md#update-an-existing-installation) or [start your day](#everyday-work).
 
@@ -122,7 +121,7 @@ With a project alone, Today opens the task menu directly.
 
 ### Try a task for your role
 
-Once you have a workstream, choose the task in Today or use the direct command.
+With a workstream, choose a task in Today or type the command. Planning groups use the direct command.
 
 - **[Product managers](docs/roles/product-manager.md)** · After time away, use `pm changes` to see what moved.
   Choose **Capture a commitment** for a follow-up or **Brief my director** for a factual update.
@@ -138,19 +137,30 @@ Recipients can read the reviewed file without installing pm-tools.
 
 ## Find answers and use AI
 
-In a meeting, check a current issue with `pm knowledge sync --issue APP-17`. Substitute your own key.
-To search across sources, [follow the Juniper investigation](docs/INVESTIGATE.md).
-You can add approved local, network, and synchronized folders. Direct SharePoint access supports reports.
-Search uses eligible files in an approved local copy of a library.
+In a meeting, read one live issue with `pm knowledge sync --issue APP-17`. Substitute your own key.
+Decline wider collection unless approved. A live read alone won’t build a searchable copy.
 
-Choose **More options** in guided setup for local AI.
-Chat can help draft work and organize notes. A separate choice enables search by meaning.
-Evidence checks use fixed rules. Verify sources, dates, gaps, and drafts before sharing.
-Without a model you can still search by words and links, assess work, and prepare factual reports.
+**May you keep and index Jira information locally?** If so, collect Jira first and check coverage.
+Replace the Juniper question with one about your project.
+
+```text
+pm knowledge sync --source jira
+pm knowledge status
+pm knowledge ask "Who approved Juniper routing?" --lexical
+```
+
+Open the citations and check dates and authority. If coverage is incomplete or sources disagree,
+leave approval open. [Add Confluence and approved folders](docs/INVESTIGATE.md) to look for the decision.
+Search can include local, network, and synchronized files. Direct SharePoint access supports reports.
+
+Word and link search works without AI. For [local AI](INSTALL.md#local-model), choose **More options**
+in guided setup, then **Local AI**. Choose chat to draft and summarize, or **E** to enable search by meaning.
+Omit `--lexical` to try meaning-based search. Fixed rules compare evidence. Review drafts before sharing.
 
 ## Help and next steps
 
-Start with `pm doctor --guided` for connection problems or skipped files.
+For sign-in problems, choose **s** in Today’s task menu, setup, or guided Doctor.
+A missing credential opens [sign-in recovery](docs/START.md#restore-sign-in) directly. For skipped files, use `pm doctor --guided`.
 Use `pm help` to rediscover commands. [First session](docs/START.md) · [All guides](docs/README.md) · [Installation help](INSTALL.md)
 
 Your working data stays local by default. Check [storage and permissions](docs/REFERENCE.md#where-your-files-are)

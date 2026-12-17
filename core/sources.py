@@ -626,6 +626,14 @@ def fetch_projects(cfg):
     return out
 
 
+def fetch_confluence_myself(cfg):
+    """Use the authenticated identity, since listing public spaces can succeed anonymously."""
+    response = send("GET", cfg["base_url"].rstrip("/") + "/rest/api/user/current",
+                    auth=_auth(cfg), headers={"Accept": "application/json"}, timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
 def fetch_confluence_spaces(cfg):
     """Spaces on the Confluence site. Empty when Confluence is not configured."""
     base = (cfg.get("base_url") or "").rstrip("/")
@@ -726,7 +734,7 @@ def models_url(endpoint):
     return url + "/v1/models"
 
 
-def fetch_model_ids(endpoint, api_key="", timeout=15):
+def fetch_model_ids(endpoint, api_key="", timeout=15, *, direct=False):
     """Model ids from an OpenAI-compatible `/v1/models` (llama.cpp, Lemonade).
 
     `api_key`, when set, is sent as `Authorization: Bearer`. A chat URL
@@ -737,7 +745,13 @@ def fetch_model_ids(endpoint, api_key="", timeout=15):
     key = (api_key or "").strip()
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    resp = send("GET", url, headers=headers, timeout=timeout)
+    if direct:
+        # Never route loopback verification through a proxy or use .netrc.
+        with requests.Session() as client:
+            client.trust_env = False
+            resp = http.request(client.get, "GET", url, headers=headers, timeout=timeout)
+    else:
+        resp = send("GET", url, headers=headers, timeout=timeout)
     resp.raise_for_status()
     data = resp.json()
     rows = data.get("data") if isinstance(data, dict) else data

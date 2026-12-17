@@ -125,28 +125,57 @@ def apply_defaults(cfg):
     return cfg
 
 
+class MissingCredential(SystemExit):
+    """Only a recognized, complete credential reference can enter recovery."""
+
+    def __init__(self, location, variable, revision):
+        self.location = location
+        self.variable = variable
+        self.revision = revision
+        reason = "empty" if variable in os.environ else "not set"
+        super().__init__(f"{location[0]} credential variable {variable} is {reason}. "
+                         "Use pm doctor --guided in a private terminal to restore access.")
+
+
+def credential_path(location):
+    return (location in (("jira", "api_token"), ("confluence", "api_token"), ("model", "api_key"))
+            or (len(location) == 4 and location[:2] == ("local_models", "endpoints")
+                and isinstance(location[2], int) and location[3] == "api_key"))
+
+
 def load_config(path):
     """Read the YAML config and expand any ${ENV:VAR} placeholders."""
-    import hashlib
     try:
         with open(path, "rb") as fh:
-            raw = fh.read()
+            return parse_config(fh.read(), path)
+    except OSError:
+        sys.exit(f"Cannot read configuration at {path}. Check access and YAML formatting.")
+
+
+def parse_config(raw, path):
+    """Apply the same expansion and validation to a proposed in-memory edit."""
+    import hashlib
+    revision = hashlib.sha256(raw).hexdigest()
+    try:
         data = yaml.safe_load(raw.decode("utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError):
         sys.exit(f"Cannot read configuration at {path}. Check access and YAML formatting.")
 
-    def walk(node, optional=False):
+    def walk(node, optional=False, location=()):
         if isinstance(node, dict):
             # A switched-off feature (Teams, SharePoint) can name a secret
             # it does not need yet. `pm products` must not demand it.
             here = optional or node.get("enabled") is False
-            return {k: walk(v, here) for k, v in node.items()}
+            return {k: walk(v, here, location + (k,)) for k, v in node.items()}
         if isinstance(node, list):
-            return [walk(v, optional) for v in node]
+            return [walk(v, optional, location + (i,)) for i, v in enumerate(node)]
         if isinstance(node, str):
             def sub(match):
                 var = match.group(1)
                 value = os.environ.get(var)
+                if (not optional and credential_path(location) and match.group() == node
+                        and not (value or "").strip()):
+                    raise MissingCredential(location, var, revision)
                 if value is None:
                     if optional:
                         return ""
@@ -159,7 +188,7 @@ def load_config(path):
     data = walk(data)
     if not isinstance(data, dict):
         sys.exit("Config must be a YAML mapping.")
-    data["_revision"] = hashlib.sha256(raw).hexdigest()
+    data["_revision"] = revision
     data["_config_path"] = os.path.abspath(path)
     apply_defaults(data)
     validate(data)

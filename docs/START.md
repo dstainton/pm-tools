@@ -27,12 +27,30 @@ When estimates are required, unverified stories cannot pass that check. You can 
 In delivery tables, **Unverified** means a field could not be checked. In metrics JSON, `estimate_unverified: true` marks partial values.
 After a change, run `pm lint --refresh` with a workstream to check the latest values.
 
+## Correct an answer
+
+Try the corrected link, email, short name, or menu number when prompted. If a label has no open matches, check the spelling or choose a component when offered. Setup keeps the workstream name and product while you try again. Enter at a numbered menu goes back. Leaving a step discards its unsaved answers.
+
+If no local AI server answers, start an approved server and choose **R** to scan again. To keep working without AI, return to setup. An approved download can remain installed if you cancel saving the selection.
+
+## Restore sign-in
+
+Open `pm doctor --guided` in a private terminal. Choose **s** for **Check or restore sign-in**.
+The same choice is available in the setup menu and Today’s task menu. A missing or empty credential variable opens recovery directly, before ordinary tasks can run.
+
+1. Check the service and where its credential is kept. An environment variable is a name your computer uses to supply a secret to a program. Never paste the secret into a command or a variable **name** prompt.
+2. For a missing variable, use your approved secret manager to restore the name shown. Choose **Retry with the current credential**. If the manager starts a new terminal, reopen `pm doctor --guided` there.
+3. If sign-in fails, check your account and renew an expired token with the provider. Have your administrator or approved tool make the replacement available in a variable. If the name stayed the same, retry. Otherwise choose **Use a replacement** and enter only its name. This works for an old token saved in the file too.
+4. Check the destination before confirming. If the check succeeds, review which service will use the new reference. Approve only the intended change. Other services keep their settings. If a second service needs help, check it separately.
+
+For a local AI key, recovery checks the selected server’s model list on this computer. It runs no model. If the list is public, it cannot prove that a key works. Restore the original variable with your approved tool and reopen Doctor.
+
+Enter at the menu cancels. A failed check keeps your earlier settings. If the file changed during recovery, reopen Doctor and review the current settings. A successful login alone cannot confirm every permission.
+
 ## Something went wrong
 
-For a timeout, check network access and Jira service status before retrying. Keep your credentials in place.
-If a variable is missing, restore it under the same name in this terminal using your approved secret manager.
-For an expired token, renew it in that variable or in the private settings file where you originally saved it.
-For a denied sign-in, check the approved site, project, account, and token. Resolve access before trying again.
+For a timeout, check network access or your workplace VPN. For a service outage, wait and retry. Keep your credentials in place.
+For denied access, ask the service administrator to check your permissions.
 After saving a project, use `pm doctor --guided` and choose **Check live access**. Press **m** to look through the menu.
 If an explicit file is missing, restore its path. [Check the settings location](REFERENCE.md#where-your-files-are) before making another copy.
 

@@ -14,6 +14,8 @@ The chooser uses the full configured scope. Use the direct commands for narrower
 
 ## Something is missing
 
+For a missing or expired credential, choose **s** in Today’s tasks, setup, or guided Doctor. [Restore sign-in](START.md#restore-sign-in) before retrying the task.
+
 Choose **Fix a problem or verify coverage** or run `pm doctor --guided`. This starts from local observations. Choose **Check live access** for fresh service checks. A successful login alone cannot verify the source tree or the contents of a register.
 
 For an interrupted live read, [recheck affected items together](REFRESH.md#recover-after-an-interruption). The group is saved privately across sessions. A recheck cannot repair credentials or approve a new scope.

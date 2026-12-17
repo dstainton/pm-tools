@@ -158,6 +158,8 @@ def perform(cfg, task):
     invoke = maintenance.invoke
     if task in ("daily", "lint", "ready", "me", "assess"):
         return invoke(cfg, task)
+    if task == "signin":
+        return maintenance.action(cfg, "signin", [], {})
     if task == "setup":
         return invoke(cfg, "setup", "--guided")
     if task == "question":
@@ -225,6 +227,7 @@ def run(cfg, args):
         sys.exit("Use pm today --guided in a private terminal without scope or output options.")
     progress.finish()
     while True:
+        task = None
         try:
             cfg = maintenance.reloaded(cfg)
             warning = health.summary(cfg)
@@ -234,7 +237,7 @@ def run(cfg, args):
                 home(cfg)
             except (Exception, SystemExit):
                 print("Some private context could not be read. Check storage before saving changes.")
-            task = maintenance.choose("What would you like to do?", available_tasks(cfg))
+            task = maintenance.choose("What would you like to do?", available_tasks(cfg), sign_in=True)
             try:
                 perform(cfg, task)
             except maintenance.Back:
@@ -242,6 +245,8 @@ def run(cfg, args):
         except (maintenance.Back, EOFError, KeyboardInterrupt):
             return
         except SystemExit as error:
+            if task in (None, "signin"):
+                raise
             if isinstance(error.code, str):
                 print(maintenance.cli._safe(error.code))
             elif error.code:

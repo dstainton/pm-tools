@@ -17,7 +17,7 @@ class Terminal(StringIO):
 
 
 class FirstSession(CliTestCase):
-    login = ["https://example.atlassian.net/browse/APS-10", "y", "test@example.org", "APP_TOKEN", "y"]
+    login = ["https://example.atlassian.net/browse/APS-10", "y", "pm@example.com", "APP_TOKEN", "y"]
 
     def setUp(self):
         super().setUp()
@@ -69,6 +69,24 @@ class FirstSession(CliTestCase):
         self.guide(*self.login[:-1], "n")
         self.assertFalse(self.path.exists())
 
+    def test_confirm_corrected_site_and_reject_conflicting_identity(self):
+        with patch("core.sources.fetch_myself", return_value={"accountId": "u", "emailAddress": "other@example.org"}), \
+                patch("core.sources.fetch_project") as project, self.assertRaisesRegex(SystemExit, "different account"):
+            self.guide(self.login[0], "c", *self.login[:-1])
+        project.assert_not_called()
+        with patch("core.sources.fetch_myself", return_value={"accountId": "u", "active": False}):
+            self.guide(*self.login[:-1], "")
+        self.assertIn("Sign-in failed", self.output.getvalue())
+        self.assertFalse(self.path.exists())
+
+    def test_crlf_profile_can_approve_local_model(self):
+        self.guide(*self.login, "", "")
+        self.path.write_bytes(self.path.read_bytes().replace(b"\n", b"\r\n"))
+        provider = dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["local"])
+        with patch("core.local_models.probe", return_value=[provider]):
+            self.guide("6", "1", "1", "1", "", "yes", "")
+        self.assertEqual(config.load_config(self.path)["model"]["name"], "local")
+
     def test_resume_after_product_without_repeating_login(self):
         with self.assertRaisesRegex(SystemExit, "Earlier approved"):
             self.guide(*self.login, "", "1", "Juniper", "jun", "y", KeyboardInterrupt)
@@ -83,16 +101,111 @@ class FirstSession(CliTestCase):
         self.guide(*self.login, "", "")
         original = self.path.read_bytes()
         with patch("core.sources.fetch_project_components", return_value=[]):
-            with self.assertRaisesRegex(SystemExit, "No matching"):
-                self.guide("2", "Routing", "rt", "1", "missing", "y")
+            self.guide("2", "Routing", "rt", "1", "missing", "", "")
             self.assertEqual(self.path.read_bytes(), original)
-            self.guide("2", "Routing", "rt", "1", "partner-visible", "y", "y")
+            self.guide("2", "Routing", "rt", "1", "missing", "1", "partner-visible", "y", "y")
+            self.assertIn("No open issues matched", self.output.getvalue())
         self.assertEqual(config.load_config(self.path)["membership"]["by"], "label")
         self.assertTrue(self.path.with_name("today.json").exists())
         with patch("core.sources.fetch_project_components") as components:
             pm._main(["--config", str(self.path), "workstreams", "check"])
             components.assert_not_called()
         self.assertIn("Matching open issues:", self.output.getvalue())
+
+    def test_configured_field_value_retry_preserves_workstream(self):
+        self.guide(*self.login, "", "")
+        with self.path.open("a", encoding="utf-8") as profile:
+            profile.write("membership: {by: field, field: Team}\n")
+        def matching(jira, query, *args, **kwargs):
+            return ["APS-10"] if "Juniper" in query else []
+
+        with patch("core.sources.fetch_jira_keys", side_effect=matching):
+            self.guide("2", "Routing", "rt", "Typo", "1", "Juniper", "y", "")
+        entry = config.load_config(self.path)["workstreams"][0]
+        self.assertEqual(entry["field_values"], ["Juniper"])
+        self.assertEqual(entry["name"], "Routing")
+
+    def test_first_visit_recovers_in_place_across_multiple_steps(self):
+        import requests
+        calls = []
+
+        def login(jira):
+            calls.append(jira["email"])
+            if len(calls) == 1:
+                raise requests.ConnectTimeout("private-fixture")
+            if len(calls) == 2:
+                raise requests.HTTPError("401 private-fixture")
+            return {"accountId": "local"}
+
+        with patch("core.sources.fetch_myself", side_effect=login), \
+                patch("core.sources.fetch_project_components",
+                      side_effect=[requests.ConnectionError(), ["Secure Data Exchange"]]):
+            self.guide("not-a-link", "https://example.atlassian.net/boards/1", self.login[0], "y",
+                       "typo", self.login[2], "UNKNOWN_TEST_KEY", "APP_TOKEN", "1", "1", "APP_TOKEN",
+                       "y", "y", "unknown", "1", "Juniper", "7", "jun", "y",
+                       "1", "Second", "jun", "sec", "y",
+                       "2", "Routing", "rt", "99", "2", "1", "99", "1", "y", "y")
+        cfg = config.load_config(self.path)
+        self.assertEqual(calls, [self.login[2]] * 3)
+        self.assertEqual([p["abbrev"] for p in cfg["products"]], ["JUN", "SEC"])
+        self.assertEqual(cfg["workstreams"][0]["product"], "JUN")
+        self.assertTrue(self.path.with_name("today.json").exists())
+        for phrase in ("VPN", "Sign-in failed", "Backlog assessment", "already in use", "Next time"):
+            self.assertIn(phrase, self.output.getvalue())
+
+    def test_switch_back_from_unmatched_label_and_resume_after_cancellation(self):
+        with patch("core.sources.fetch_project_components", return_value=["Secure Data Exchange"]):
+            self.guide(*self.login, "", "2", "Routing", "rt", "2", "no-match", "2", "1", "y", "")
+        cfg = config.load_config(self.path)
+        self.assertTrue(cfg["workstreams"][0]["components"])
+        self.assertNotIn("labels", cfg["workstreams"][0])
+        before = self.path.read_bytes()
+        self.guide("2", "Second", "RT", "other", "", "6", "4", "", "", "5", "")
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_correct_page_and_register_without_repeating_login(self):
+        from core import sources
+        site = "https://example.atlassian.net"
+        page = {"id": "12", "space": {"key": "DOC"}}
+        with patch("commands.setup._ask", side_effect=[
+                *self.login, "", "4", "https://other.atlassian.net/wiki/spaces/DOC/pages/11",
+                site + "/wiki/spaces/DOC/pages/11", "y", "2", site + "/wiki/spaces/DOC/pages/12",
+                "9", "2", "Approvals", "1", "y", ""]), \
+                patch.object(sources, "fetch_myself", return_value={"accountId": "u"}), \
+                patch.object(sources, "fetch_project", return_value={"key": "APS"}), \
+                patch.object(sources, "fetch_confluence_page", side_effect=[PermissionError(), page]) as read, \
+                patch("core.registers.list_entries", side_effect=[TimeoutError(), []]):
+            pm._main(["setup", "--guided"])
+        self.assertEqual([c.args[1] for c in read.call_args_list], ["11", "12"])
+        self.assertEqual(config.load_config(self.path)["registers"][0]["name"], "Approvals")
+
+    def test_optional_server_rescan_and_field_cancellation(self):
+        self.guide(*self.login, "", "")
+        before = self.path.read_bytes()
+        provider = dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["local"])
+        with patch("core.local_models.probe", side_effect=[[], [provider]]) as probe, \
+                patch("core.sources.fetch_fields", return_value=[{"name": "Story points",
+                      "id": "customfield_1", "schema": {"type": "string"}}]):
+            self.guide("6", "1", "e", "r", "9", "1", "99", "", "6", "", "5", "y", "")
+        self.assertEqual(probe.call_count, 2)
+        self.assertIn("No matching numeric field", self.output.getvalue())
+        self.assertIn("Detailed report", self.output.getvalue())
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_credential_changed_at_first_save_stops_before_assessment(self):
+        answers = iter(self.login)
+
+        def reply(prompt):
+            if "Write this" in prompt:
+                os.environ["APP_TOKEN"] = "rotated"
+            return next(answers)
+
+        with patch("commands.setup._ask", side_effect=reply), \
+                patch("core.sources.fetch_myself", return_value={"accountId": "u"}), \
+                patch("core.sources.fetch_project", return_value={"key": "APS"}), \
+                self.assertRaisesRegex(SystemExit, "Credential changed"):
+            pm._main(["setup", "--guided"])
+        self.assertFalse(self.path.exists())
 
     def test_changed_during_assessment_approval(self):
         self.guide(*self.login, "", "")
@@ -123,7 +236,7 @@ class FirstSession(CliTestCase):
         before = self.path.read_bytes()
         found = [dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["qwen3.5:4b"])]
         with patch("core.local_models.probe", return_value=found):
-            self.guide("6", "1", "1", "1", "MISSING_KEY_M7", "")
+            self.guide("6", "1", "1", "1", "MISSING_KEY_M7", "", "", "")
         self.assertIn("non-empty environment variable", self.output.getvalue())
         self.assertEqual(before, self.path.read_bytes())
 
@@ -171,7 +284,7 @@ class FirstSession(CliTestCase):
         self.assertIn("Point totals unverified", self.output.getvalue())
         self.assertNotIn("No story-point estimate", self.output.getvalue())
         before = self.path.read_bytes()
-        self.guide("6", "6", "1", "")
+        self.guide("6", "6", "1", "", "", "")
         self.assertEqual(self.path.read_bytes(), before)
         self.guide("6", "6", "1", "y", "")
         self.assertEqual(config.load_config(self.path)["jira"]["story_points_field"], "customfield_10016")
@@ -205,5 +318,5 @@ class FirstSession(CliTestCase):
             self.assertTrue(config.load_config(self.path)["knowledge"]["allow_embeddings"])
             pull.assert_not_called()
         with patch("core.knowledge.refresh") as refresh:
-            self.guide("6", "3", "1", "", "")
+            self.guide("6", "3", "1", "", "", "")
             refresh.assert_not_called()

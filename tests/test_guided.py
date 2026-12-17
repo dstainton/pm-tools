@@ -143,7 +143,7 @@ class GuidedTests(unittest.TestCase):
         page = {"space": {"key": "TEAM"}, "id": "123"}
         with patch("core.sources.fetch_confluence_page", return_value=page), \
                 patch("core.sources.fetch_confluence_results", side_effect=PermissionError("private-fixture")), \
-                self.assertRaisesRegex(SystemExit, "Cannot read register entries"):
+                self.assertRaisesRegex(SystemExit, "Checking access to register entries failed"):
             self.refine("4", "https://site.atlassian.net/wiki/spaces/TEAM/pages/123", "y", "1", "Risk log")
         self.assertEqual(before, self.path.read_bytes())
         self.assertNotIn("private-fixture", self.out.getvalue())

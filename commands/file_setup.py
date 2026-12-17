@@ -30,6 +30,9 @@ def configure(cfg, args, index=None, remove=False):
         def ask(question, default=""):
             answer = setup._ask(question + (f" [{default}]" if default else "") + " ")
             if answer.casefold() == "q":
+                if getattr(args, "from_menu", False):
+                    from commands import maintenance
+                    raise maintenance.Back
                 sys.exit("Cancelled. Nothing saved.")
             return answer or str(default)
 
@@ -51,8 +54,16 @@ def configure(cfg, args, index=None, remove=False):
             root["formats"] = [f.strip().lower().lstrip(".") for f in formats.split(",")]
             excluded = ask("Excluded patterns separated by commas, - clears", ",".join(root["exclude"]))
             root["exclude"] = [f.strip() for f in excluded.split(",") if f.strip() not in ("", "-")]
-            root["max_files"] = int(ask("Maximum files", root["max_files"]))
-            root["max_mb"] = int(ask("Maximum MiB per file", root["max_mb"]))
+
+            def limit(prompt, key, maximum):
+                while True:
+                    value = ask(prompt, root[key])
+                    if value.isdecimal() and len(value) <= 5 and 1 <= int(value) <= maximum:
+                        return int(value)
+                    print(f"Choose a number from 1 to {maximum} or q to cancel. Nothing saved.")
+
+            root["max_files"] = limit("Maximum files", "max_files", 10000)
+            root["max_mb"] = limit("Maximum MiB per file", "max_mb", 32)
         file_sources.validate(cfg, root)
         file_sources._check(folder)
         if not folder.is_dir() or not os.access(folder, os.R_OK):
@@ -67,5 +78,8 @@ def configure(cfg, args, index=None, remove=False):
             "Configured embeddings and scheduled refresh may include this folder. Verify before use."]
     updated = config_patch.change(text, ["file_roots"], entries)
     saved = guided._save(path, original, updated, args, preview)
+    if not saved and getattr(args, "from_menu", False):
+        from commands import maintenance
+        raise maintenance.Back
     return {"configured": ("Collection stopped." if remove else "Saved. Run pm knowledge sync --source files.")
             if saved else "Nothing saved.", "verify": "files:" + name if saved and not remove else None}

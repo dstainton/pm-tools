@@ -10,6 +10,8 @@ For scripts, use `pm setup --project-url https://example.atlassian.net/projects/
 
 ### Existing setup options
 
+Use [guided sign-in recovery](START.md#restore-sign-in) to replace a saved credential with a verified environment reference. The section flags only fill blanks or starter values.
+
 `pm setup --guided` verifies Jira before saving. The older `pm setup` can save before checking access and may open your browser. Use `pm setup --project APP` to fill a blank project key. Substitute your own key. For individual settings, use `pm setup --section confluence`, `pm setup --section registers`, or [local model setup](../INSTALL.md#local-model).
 
 Use `pm doctor` to identify missing settings and next steps. Project-only checks are narrower. The full check can contact configured sources and ping the selected chat model. `pm doctor --discover-fields` previews Jira fields. Add `--yes` only to fill blank field IDs.

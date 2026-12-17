@@ -147,9 +147,10 @@ def _check_jira(cfg):
     try:
         me = sources.fetch_myself(cfg["jira"])
     except Exception as err:                       # noqa: BLE001
+        from commands import credentials
         cause = classify(err)
         if cause == "login":
-            advice = "Check the account and renew the token in its original variable or private settings file."
+            advice = credentials.advice(err) + " Use pm doctor --guided, then s to check or restore sign-in."
         elif cause in ("denied", "missing"):
             advice = "Confirm the site and your permissions with the Jira administrator."
         else:
@@ -454,8 +455,10 @@ def _check_optional_sources(cfg):
     if not configured:
         try:
             sources.fetch_confluence_spaces(block)
-        except Exception:
-            return _fail("confluence", "Cannot verify Confluence access", fix="pm setup --section confluence")
+        except Exception as error:
+            from commands import credentials
+            return _fail("confluence", credentials.advice(error), fix="pm doctor --guided",
+                         note="Choose s to check or restore sign-in.")
         return _ok("confluence", "Login verified. No documentation or registers selected")
     if block.get("scopes"):
         from core import discovery_inventory, knowledge

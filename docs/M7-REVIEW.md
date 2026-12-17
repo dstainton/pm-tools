@@ -8,7 +8,7 @@ This change starts at [0.17.0](https://github.com/dstainton/pm-tools/commit/25d5
 
 | Indicator | 0.17.0 walkthrough | M7 walkthrough |
 |---|---|---|
-| Introduction | 546 lines | 160 lines including the logo |
+| Introduction | 546 lines | 170 lines including the logo |
 | Commands after installation to see the assessment | 4 including init and Doctor | 1 guided session |
 | Commands through product, workstream, check, and daily view | 8 | 1 |
 | Questions through first assessment with an existing token variable | 4 | 6 including explicit destination and local report approval |
@@ -17,7 +17,7 @@ This change starts at [0.17.0](https://github.com/dstainton/pm-tools/commit/25d5
 | Windows after adding pipx to the command path | 1 in the manual guide | 0 with helper in the current session |
 | Reconnect after saving a product | Run guided setup again, then check and open Today separately | Reopen guided setup, add a workstream, and accept Today |
 | Repeat sign-in questions on return after saving | 0 | 0 |
-| Controlled median through assessment | 107 ms | 36 ms |
+| Controlled median through assessment | 103 ms | 32 ms |
 
 The old count follows the documented path. Doctor and init were already optional for some users. M7 deliberately adds two safety decisions. The three entry points are a design choice. Recall and successful independent use have not been measured.
 
@@ -50,6 +50,16 @@ Use a synthetic project and isolated state. The automated [first session](../tes
 An independent agent tried the first session against synthetic sources and challenged the documentation and recovery steps. The review found that an unmapped Jira field made estimated stories look incomplete. The guided field choice now requires approval. Lint, readiness, Today, and saved report tables distinguish unverified values. The same leadership report showed **Unverified** before mapping and 11 open points after mapping. The [regression](../tests/test_onboarding.py) reads the saved table.
 
 Other corrections cover Windows starter files, returning from optional setup, missing model keys, sign-in after a timeout, hidden token entry, optional search coverage, and assigned issues grouped by direct component. The [investigation](INVESTIGATE.md) identifies the separate decision to collect more evidence after a live check.
+
+### Corrective review after [110017c](https://github.com/dstainton/pm-tools/commit/110017c1d20d7dcfbeec3e0071ee02ecd6566665)
+
+| Finding | Before | Corrected journey |
+|---|---|---|
+| M7-IR01 | A missing token variable blocked the help menu. A rejected token left the user to replace it manually. | [Restore sign-in](START.md#restore-sign-in) opens for a missing credential. Choose **s** to check a saved one. Verify the destination and account before approving a new variable reference. |
+| M7-IR02 | The first example ended with one live issue. | The [Juniper example](../README.md#find-answers-and-use-ai) covers permission, collection, coverage, search, citations, and optional local AI. |
+| M7-IR03 | A label with no matches ended setup. | Correct the label, choose a component where available, or return to setup. A retry keeps the workstream and product answers. |
+
+The [credential tests](../tests/test_credential_recovery.py) check private prompts, access failures, shared and separate references, cancellation, and competing edits. The independent challenge also tested model verification with a proxy configured, Windows line endings, a conflicting account, and a credential changed at the save prompt. The corrected paths isolate local requests, handle Windows text, and stop on conflicting identity or credential changes.
 
 ## Boundaries
 

@@ -1001,7 +1001,7 @@ def _main(argv=None):
         update.user_config_path(pin)
         if command == "update":
             update.preflight(pin)
-        else:
+        elif not (command == "setup" and args.guided and not args.yes):
             load_config(pin)
         if getattr(args, "path", None) and os.path.abspath(os.path.expanduser(args.path)) != pin:
             sys.exit("The selected configuration conflicts with --path. Choose one file.")
@@ -1015,7 +1015,12 @@ def _main(argv=None):
         return
 
     config_path = resolve_config_path(chosen)
-    cfg = load_config(config_path)
+    from commands import credentials
+    home = (command == "today" and not any((args.json, args.plain, args.product, args.workstream,
+            args.cached, args.refresh, args.all, args.out)) and credentials.private())
+    recover = (home or command == "doctor" and args.guided and not getattr(args, "yes", False)
+               and not getattr(args, "json", False))
+    cfg = credentials.load(config_path) if recover else load_config(config_path)
     cfg["_selection"] = ("--config" if chosen else "PM_CONFIG" if "PM_CONFIG" in os.environ
                          else "working folder" if config_path == os.path.abspath("config.yaml")
                          else "home" if config_path == os.path.expanduser(config_file()) else "installation")
@@ -1024,8 +1029,6 @@ def _main(argv=None):
         with progress.running():
             knowledge.run(cfg, args)
         return
-    home = (command == "today" and not any((args.json, args.plain, args.product, args.workstream,
-            args.cached, args.refresh, args.all, args.out)) and setup._tty() and sys.stdout.isatty())
     if command == "today" and (args.guided or home and not cfg["workstreams"]):
         from commands import intentions
         return intentions.run(cfg, args)
@@ -1087,7 +1090,8 @@ def _main(argv=None):
             raise
         from core.diagnostics import explain
         from commands import intentions
-        print("Daily screen incomplete. " + explain(error), file=sys.stderr)
+        print("Daily screen incomplete. " + credentials.advice(error), file=sys.stderr)
+        print("Choose Check or restore sign-in for access problems.", file=sys.stderr)
         if setup._ask("Open private tasks and recovery? [y/N] ").casefold() in ("y", "yes"):
             return intentions.run(cfg, args)
         raise

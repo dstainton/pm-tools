@@ -8,8 +8,8 @@ Substitute a real issue and a topic you are allowed to investigate.
 
 ## Check the issue in the meeting
 
-After [connecting Jira](../README.md#set-it-up), choose **Refresh information** in Today.
-Choose **Read a current issue or page**, then paste the issue link. Or use this shortcut.
+After [connecting Jira](../README.md#set-it-up), choose **Refresh information or read a current issue or page** in Today.
+Choose **Read a current issue or page by key or link**, then paste the issue link. Or use this shortcut.
 
 ```text
 pm knowledge sync --issue APP-17 --question "routing"
@@ -53,7 +53,7 @@ Use **Update the index with recent changes** in Today to refresh authorized sour
 ## Ask, check, and return
 
 ```text
-pm knowledge ask "What did the board approve for Juniper routing?" --lexical --save routing
+pm knowledge ask "Who approved Juniper routing?" --lexical --save routing
 ```
 
 Follow the citations. Compare the issue, the original decision, and any later replacement.

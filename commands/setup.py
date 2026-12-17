@@ -7,7 +7,6 @@ When stdin is not a terminal, this names the flags and stops.
 
 from core import resources
 from core.diagnostics import explain
-import getpass
 import os
 import re
 import sys
@@ -748,10 +747,13 @@ def _print_scan(found, hw, recommendations, current):
 
 
 def _number(raw, options):
-    if raw.isdecimal() and len(raw) <= 5 and 1 <= int(raw) <= len(options):
-        return options[int(raw) - 1]
-    if raw:
-        print("That number is not in the list.")
+    while raw:
+        if raw.isdecimal() and len(raw) <= 5 and 1 <= int(raw) <= len(options):
+            return options[int(raw) - 1]
+        print("That number is not in the list. Nothing saved.")
+        if not options or not (_tty() and sys.stdout.isatty()):
+            break
+        raw = _ask("Choose a listed number or press Enter to go back: ")
     return None
 
 
@@ -788,7 +790,7 @@ def _select_model(provider, hw, embeddings):
     choices.extend((name, size) for name, size in local_models.downloads(provider, hw, embeddings)
                    if name not in installed and name + ":latest" not in installed)
     if not choices:
-        print("No matching local model. Install one in the server and repeat setup.")
+        print("No matching local model. Settings unchanged. Start one in the server and choose Local AI again.")
         return
     print("Choose an embedding model for retrieval." if embeddings else "Choose a chat model for drafting.")
     for i, (name, size) in enumerate(choices, 1):
@@ -842,7 +844,7 @@ def _model_settings(text, values):
     return text
 
 
-def _discover_models(text, interactive):
+def _discover_models(text, interactive, guided=False):
     from core import config_template as ct
     endpoints, recommendations = _catalog(text)
     current = ct.load(text).get("model") or {}
@@ -854,7 +856,18 @@ def _discover_models(text, interactive):
         print("Did not install a local server. Run pm setup --section model in a terminal to choose.")
         return text
     print("Enter keeps current settings. With no model, use pm report --facts and lexical search.")
-    raw = _ask("Chat server number, E for embeddings, I to install a server, or OFF to disable inference: ").lower()
+    while True:
+        retry = "R to scan again, " if guided else ""
+        raw = _ask(f"Chat server number, E for embeddings, {retry}I to install a server, or OFF to disable inference: ").lower()
+        if guided and raw == "r":
+            found = local_models.probe(endpoints)
+            hw = local_models.hardware(found)
+            _print_scan(found, hw, recommendations, current)
+            continue
+        if guided and raw and not found and raw not in ("off", "i"):
+            print("Start an approved server and choose R. Enter goes back. Settings unchanged.")
+            continue
+        break
     if raw == "off":
         print("Turn off chat and evidence embeddings. The chat key will be cleared.")
         return _model_settings(text, {"model.endpoint": "", "model.name": "", "model.api_key": "",
@@ -897,11 +910,16 @@ def _discover_models(text, interactive):
     key = provider.get("api_key") or ""
     print("A provider switch uses only the selected server's key.")
     env = _ask("Optional key environment variable name (Enter uses the server's configured key): ")
-    if env:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) or not os.getenv(env, "").strip():
-            print("Use an existing non-empty environment variable for the key. Settings unchanged.")
+    while env:
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) and os.getenv(env, "").strip():
+            key = "${ENV:" + env + "}"
+            break
+        print("Use an existing non-empty environment variable for the key. Settings unchanged.")
+        if not guided:
             return text
-        key = "${ENV:" + env + "}"
+        env = _ask("Retry the variable name or press Enter to cancel: ")
+        if not env:
+            return text
     values = {"model.endpoint": endpoint, "model.name": name, "model.api_key": key}
     if "qwen4" in name.lower() or "qwen3.5" in name.lower():
         print("Use the server's sampling profile. Your numeric tuning stays in the file.")
@@ -990,7 +1008,8 @@ def run(args):
             if env_name:
                 args.token_env = env_name
             else:
-                args.token = getpass.getpass("API token (saved locally in plain text): ").strip()
+                from commands import credentials
+                args.token = credentials.hidden("API token (saved locally in plain text): ")
         if not _real(saved.get("email")) and not getattr(args, "email", None):
             args.email = _ask("Atlassian email: ")
 

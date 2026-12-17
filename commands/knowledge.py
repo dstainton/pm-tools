@@ -111,8 +111,12 @@ def _run(db, cfg, args):
             if args.retrieval == "auto":
                 args.retrieval = "lexical"
     if action == "add-folder":
+        from commands import maintenance
         from commands.file_setup import configure
-        return configure(cfg, args)
+        try:
+            return configure(cfg, args)
+        except maintenance.Back:
+            sys.exit("Cancelled. Nothing saved.")
     configured = knowledge_sources.configured(cfg)
     all_sources = knowledge.available(db, cfg)
     selected = [args.source] if args.source else configured
