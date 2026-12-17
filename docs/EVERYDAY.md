@@ -1,5 +1,7 @@
 # Everyday commands
 
+Use `pm today --guided` to [catch up, find a task or reopen saved work](MAINTENANCE.md). Use `pm doctor --guided` for incomplete collection, settings review or deferred verification.
+
 **Before you start**
 
 - `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.

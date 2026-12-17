@@ -1,6 +1,6 @@
 # M6 programme record
 
-[Accepted assessment](README.md) at 70dec40 and [baseline experiments](probes/README.md). The owner subsequently authorized implementation of D1 to D5, including F23 through F26. Historical assessment recommendations remain as recorded. This branch builds on #127 at ebe6e725025eda0bbe40ec9a517aaba1c5114c7c. No release, merge, production deployment or expanded access is authorized. Independent review pending.
+[Accepted assessment](README.md) at 70dec40 and [baseline experiments](probes/README.md). The owner subsequently authorized implementation of D1 to D5, including F23 through F26. Historical assessment recommendations remain as recorded. This branch builds on #127 at ebe6e725025eda0bbe40ec9a517aaba1c5114c7c. No release, merge, production deployment or expanded access is authorized. Independent review pending in [PR #128](https://github.com/dstainton/pm-tools/pull/128). See the [final dispositions and verification](IMPLEMENTATION.md).
 
 ### M6.1 | F01 F02 F03 F13 F14 F22
 

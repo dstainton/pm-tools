@@ -34,3 +34,12 @@ Use synthetic data. Record platform, terminal, assistive technology where used, 
 Use [W3C WCAG2ICT](https://www.w3.org/TR/wcag2ict-22/) to interpret [WCAG 2.2](https://www.w3.org/TR/WCAG22/) for non-web software and documents. Relevant criteria include meaningful sequence (1.3.2), use of colour (1.4.1), keyboard (2.1.1), link purpose (2.4.4), error identification (3.3.1) and status messages (4.1.3). [W3C cognitive accessibility guidance](https://www.w3.org/TR/coga-usable/) informs predictable steps and memory support.
 
 WCAG targets web content. WCAG2ICT and the cognitive guidance are informative. Terminals, screen readers and document converters control some behaviour. Test the actual combinations and resulting documents. These checks establish no formal compliance claim.
+
+## Routine cognitive acceptance
+
+**Every question presented to the user must justify the interruption.** Review the journey as part of design, implementation and acceptance. Use WCAG principles of perceivable information, operable controls, understandable feedback and robust semantics as guidance for terminals and generated documents. Check reading order, selectable text, meaningful headings, labelled table columns and equivalent explanations without colour. A terminal transcript alone cannot establish conformance.
+
+- Start from an intention and record recalled commands, help visits, concurrent decisions, copied IDs, edits, assistance and time. Prefer recognizable choices with safe defaults. Keep expert commands available. Label effects before approval.
+- Test plain output, narrow and resized displays, redirected streams, structured output, keyboard-only navigation, cancellation and interrupted recovery. Verify prompts with assistive technology where available. No inferred obligations.
+- Stop before approval, after saving, during collection and after a failed output. Confirm what persists, which action resumes and how the user can recognize verified recovery. Test a degraded source with zero matches and one with misleadingly plausible matches.
+- Inspect scope, provenance and limits separately for the private user and each report audience. Include config selection failures, concurrent writes, stale permissions, missed automation and provider-specific uncertainty. Record what needs workplace or independent participant observation. Include a regression and an end-to-end example with the change.

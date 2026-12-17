@@ -1,5 +1,7 @@
 # M6 review | Coming back to work with pm-tools
 
+[Subsequent implementation and independent review](IMPLEMENTATION.md). The assessment below records the original baseline.
+
 **Assessment and proposals for Drew Stainton · Independent review pending**
 
 [Assessed main at 70dec40](https://github.com/dstainton/pm-tools/commit/70dec40eea281ec0694d1108b7476991ce620974) · 0.16.0 · 2026-12-16

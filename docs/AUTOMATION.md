@@ -4,6 +4,10 @@
 
 ## Knowledge refresh
 
+New jobs pin the active configuration. A missing file stops the job. Existing jobs retain their original arguments until you explicitly replace them. The generated knowledge command marks a scheduled invocation locally. After 13 hours without a recorded start, Today reports an overdue, **unconfirmed** start. A saved Unix snippet requires separate installation. A failed Windows registration is reported separately. A manual refresh cannot prove the timer ran. Use [guided Doctor](MAINTENANCE.md) to review or renew the schedule. No schedule is enabled by default.
+
+A refresh can resume eligible work. A rate limit may delay the next attempt. After three failures without progress, a denied source or a required restart, review and verify manually. A scheduled attempt cannot renew expired unfinished work. No automatic retry of writes to Jira, Confluence or Teams is authorized.
+
 Authorize only after reviewing all configured sources and local retention. Run these commands yourself on the machine that holds your private snapshot.
 
 ```text
@@ -16,7 +20,7 @@ To stop the job, run `pm schedule remove knowledge`. This removes the Windows ta
 
 Elsewhere, merge the generated entries from `schedule.cron` into your own crontab and ensure `pm` is on its PATH. Remove the matching installed line when stopping. A saved snippet alone never activates or removes a job. Cron can miss runs while asleep.
 
-Knowledge runs every 12 hours including weekends. It calls `pm knowledge refresh --pages 200` with the saved config path. Each source gets up to 200 inventory pages. The local writer lock rejects overlaps with sync and purge. This capability stays outside MCP. It makes no Jira edits and publishes nothing.
+Knowledge runs every 12 hours including weekends. It calls `pm knowledge refresh --scheduled --pages 200` with the saved config path. Each source gets up to 200 inventory pages. The local writer lock rejects overlaps with sync and purge. This capability stays outside MCP. It makes no Jira edits and publishes nothing.
 
 Check `pm today` for coverage and `pm knowledge status` for the last refresh attempt and source details. A failed start may leave no new attempt. Check the scheduler too. Active or interrupted scans withhold that source. After a page budget or interruption, the next run continues. A recent completed source can be skipped while another continues. For an expired unfinished scan, narrow the approved scope or increase the budget and run `pm knowledge sync --restart --pages 400`. Verification still expires 24 hours after the scan began. If the source cannot finish within a day, keep it withheld and check originals.
 

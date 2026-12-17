@@ -52,3 +52,7 @@ Operational and offline collection overlap. Indexed documents can be replaced on
 ## Experimental and deferred work
 
 Semantic configuration discovery, including profile inference, embedding classification and inferred graphs, is frozen. Preserve assets and benchmarks. Neither extension nor deletion is approved. The [previous graph decision](decisions/0001-pm-knowledge-graph-foundation.md) is historical. The [roadmap](../ROADMAP.md) sets review gates for further work.
+
+## M6 maintenance and integrity
+
+The [implementation record](m6/IMPLEMENTATION.md) and [boundaries](m6/BOUNDARIES.md) describe the guided Today and Doctor handlers. They reuse the parser, private selections, review ledger, SQLite scan transactions and a small local JSON summary. Maintenance observations cannot grant access. No daemon, new database, inference requirement, scheduler permission or discovery extension is introduced. The operating system owns per-resource file locks. The report commit checks the previously read revision again before replacing output and advancing comparison memory.

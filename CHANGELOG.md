@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M6 cognitive accessibility and operational reliability
+
+- Choose tasks and return to saved work with `pm today --guided`. Repair links, manage folders and verify collection in [guided Doctor](docs/MAINTENANCE.md).
+- Missing explicit settings now stop the command. Older remote snapshots need verification. Unrelated page edits preserve matching Jira and file work after verification. Scheduled starts from legacy jobs remain unconfirmed until renewed.
+- Protect captures, settings and comparison memory. Report uncertain coverage, bounded retries, deadlines and repeated failures. Keep unsupported synchronized storage excluded. [Review evidence and restrictions](docs/m6/IMPLEMENTATION.md).
+
 ### Getting started and everyday work
 
 - M0 through M5 established a local-first direction, guided Jira Cloud setup, project assessment, and more reliable personal workflows. Add workstreams, Confluence pages, and registers progressively. M1.3 independent adoption and workplace validation remain pending.

@@ -131,6 +131,8 @@ For Qwen4 and Qwen3.5, the default ports select these request fields.
 
 ## Update an existing installation
 
+Use the accepted release when available. Before installing, use Doctor to check which file is active. For a custom file use the same `--config FILE` on each command, before the command name. Fix any stale `PM_CONFIG` override first. Follow the [maintenance walkthrough](docs/MAINTENANCE.md) to resume review, renew any approved schedule and check coverage. The first M6 verification must recheck Jira and Confluence and may need to recheck file roots. A previous completion time alone does not make older evidence eligible.
+
 Close running commands, pause scheduled work, and make a protected backup of the locations below. In your usual terminal or activated environment, run the preview, check the installation source and settings path, then update.
 
 ```text

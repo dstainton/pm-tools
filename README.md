@@ -4,6 +4,7 @@ Start with `pm today` to see what needs attention across your products. Track co
 
 Search Jira, Confluence, and authorized files together. Results show citations, conflicts, and gaps. Your working memory and search index stay on your computer by default. Protect them and check permissions before collecting or sharing information. Chat and embedding models are optional.
 
+- **Returning or unsure what to do?** Run `pm today --guided` to choose a task or resume work. Use `pm doctor --guided` to [check coverage and repair sources](docs/MAINTENANCE.md).
 - **New here?** [Install and connect Jira](INSTALL.md), then follow [your first session](docs/START.md).
 - **Already set up?** Open [everyday commands](docs/EVERYDAY.md), [your role guide](docs/roles/README.md), or [upgrade instructions](INSTALL.md#update-an-existing-installation).
 - **Need a simpler display?** Try `pm today --plain`. Only supported actions are numbered. Follow a [saved question](#search-approved-evidence) or [private meeting](docs/EVERYDAY.md#private-meeting-preparation) when you return.
@@ -434,8 +435,8 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 
 `state.local_path` moves local state such as knowledge, private selections, and catch-up history. Check separate `today.state_file`, `cache.path`, and `output.directory` settings. Keep personal memory private. A synced `state.shared_path` can expose the inbox, snooze decisions and meeting memory to everyone with folder access. Use it only with explicit authorization for all included content.
 
-pm-tools looks for settings in this order and uses the first it finds:
-`--config FILE`, the `PM_CONFIG` environment variable, `config.yaml` in the
+An explicit settings file is authoritative. If it is missing or invalid, repair the selection before continuing. The selection order is
+`--config FILE`, the `PM_CONFIG` environment variable, then automatic discovery of `config.yaml` in the
 folder you are in, `~/.pm-tools/config.yaml`, then the `config.yaml`
 shipped with pm-tools. `pm update` edits only `--config FILE`, `PM_CONFIG`,
 or `~/.pm-tools/config.yaml`.

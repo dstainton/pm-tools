@@ -1,5 +1,7 @@
 # Your first working session
 
+Once connected, open [the private chooser](MAINTENANCE.md) with `pm today --guided`. It can reach notes and guided Doctor before your first workstream.
+
 [Install pm-tools](../INSTALL.md) and run `pm setup --guided` with your Jira Cloud project link. Check the site before entering credentials. Use a private terminal.
 
 ## Check access
