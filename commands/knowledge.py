@@ -31,6 +31,8 @@ def _targets(args):
 
 
 def _mode(args):
+    if getattr(args, "continue_only", False):
+        return "continue"
     if getattr(args, "full", False) or args.restart:
         return "full"
     if getattr(args, "incremental", False):
@@ -42,6 +44,9 @@ def _run(db, cfg, args):
     action = args.action
     saved = None
     targets = _targets(args)
+    if getattr(args, "continue_only", False) and (
+            action != "sync" or targets or args.restart or args.scheduled):
+        raise InputError("Use --continue with sync alone or select a source or folder.")
     if action == "diagnose":
         if not args.folder or any((targets, args.source, args.full, args.incremental, args.restart,
                                    args.question, args.value, args.product, args.workstream, args.project)):
@@ -249,6 +254,8 @@ def _print(data):
     coverage = data["coverage"]
     for source, state in coverage.items():
         print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
+        if state.get("activity"):
+            print("  " + state["activity"].capitalize() + ". " + _safe(state.get("detail", "")))
         if state.get("mode"):
             print("  " + state["mode"].capitalize() + " collection. Last full scan began " +
                   (state.get("last_full") or "not yet verified"))
@@ -337,7 +344,8 @@ def run(cfg, args):
                     data = _run(db, cfg, args)
             if data.get("diagnostic", {}).get("status") == "unavailable":
                 code = 1
-            if args.action in ("sync", "refresh") and "coverage" in data and any(s["status"] != "complete" for s in data["coverage"].values()):
+            if args.action in ("sync", "refresh") and "coverage" in data and any(
+                    s["status"] != "complete" or s.get("full_due") or s.get("held") for s in data["coverage"].values()):
                 code = 1
         except (KeyboardInterrupt, EOFError):
             message = "Live read cancelled. No extracts saved." if _targets(args) else "Cancelled. Run pm knowledge sync to resume." if args.action in ("sync", "refresh") else "Cancelled."

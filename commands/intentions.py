@@ -68,11 +68,16 @@ def refresh(cfg):
                ("Read a product or workstream", "scope"),
                ("Read a Confluence hierarchy", "tree"),
                ("Read a register", "register"),
-               ("Run a batch update now", "incremental")]
+               ("Run a batch update now", "incremental"),
+               ("Continue unfinished checks only", "continue"),
+               ("Verify one source", "verify")]
     kind = maintenance.choose("Refresh information", choices)
-    if kind in ("auto", "full", "incremental"):
+    if kind == "verify":
+        return maintenance.action(cfg, "verify", [], health.inspect(cfg))
+    if kind in ("auto", "full", "incremental", "continue"):
         flags = [] if kind == "auto" else ["--" + kind]
-        if maintenance.consent("Read approved sources and update the local index? Unfinished scans resume."):
+        scope = "unfinished sources only" if kind == "continue" else "all approved sources"
+        if maintenance.consent(f"Read {scope} and update the local index? Unfinished scans resume."):
             maintenance.invoke(cfg, "knowledge", "sync", *flags)
         return
     if kind == "folder":

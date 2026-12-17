@@ -781,6 +781,8 @@ def build_parser():
     p_knowledge.add_argument("--product", "-p", help="Filter results by product")
     p_knowledge.add_argument("--workstream", "-w", help="Filter results by workstream")
     refresh_modes = p_knowledge.add_mutually_exclusive_group()
+    refresh_modes.add_argument("--continue", dest="continue_only", action="store_true",
+                               help="Resume only unfinished scans, leaving other sources untouched")
     refresh_modes.add_argument("--full", action="store_true", help="Comprehensive reconciliation")
     refresh_modes.add_argument("--incremental", action="store_true", help="Batch current changes and visibility checks")
     p_knowledge.add_argument("--issue", action="append", help="Read a current Jira issue. Repeat for more.")

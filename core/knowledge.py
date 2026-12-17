@@ -123,48 +123,69 @@ def last_refresh(db):
 
 
 def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full"):
-    """Resume pending work without refreshing completed peers on every continuation."""
+    """Plan each selected source independently. Continuation never starts new work."""
     if not 1 <= pages <= 10000:
         raise InputError("Use --pages from 1 to 10000 per source.")
     states = status(db, cfg, selected)
-    pending = any(v["status"] in ("partial", "interrupted", "unavailable") for v in states.values())
+    activities = {}
     if scheduled:
         with db:
             db.execute("INSERT OR REPLACE INTO maintenance VALUES(1,?,NULL,'running or interrupted')", (now(),))
     try:
         for source, prior in states.items():
-            if not restart:
-                if scheduled and (prior.get("restart_required") or prior["status"] == "restricted"):
-                    note(f"{source}: {prior['reason']}")
-                    continue
-                if scheduled and prior["status"] == "stale" and not prior.get("finished"):
-                    note(f"{source} expired before verification. Check pm knowledge status.")
-                    continue
-                if prior["status"] == "complete" and pending and mode != "incremental":
-                    age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
-                    if age < MAX_AGE / 2:
-                        note(f"{source} already verified. Continuing other sources.")
-                        continue
-            if scheduled and mode == "auto" and source != "jira" and prior["status"] == "complete":
+            unfinished = prior["status"] in ("partial", "interrupted", "unavailable") and not prior.get("finished")
+            decision = recovery(prior)
+            skip = ""
+            if mode == "continue" and not unfinished:
+                skip = "No unfinished scan."
+            elif decision == "wait":
+                skip = "Waiting for the service."
+            elif not restart and (prior.get("restart_required") or prior.get("inventory_changed") and not scheduled
+                                  or scheduled and (decision in ("intervene", "access")
+                                                    or decision == "expired" and not prior.get("finished"))):
+                skip = "Review this source before retrying."
+            elif scheduled and mode == "auto" and source != "jira" and prior["status"] == "complete":
                 age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
-                if 0 <= age < MAX_AGE / 2:
-                    note(f"{source} still verified. Scheduled daytime pass checks Jira only.")
-                    continue
-            (start or note)(f"Collecting {source} evidence and indexing locally")
-            choice = mode
+                if 0 <= age < MAX_AGE / 2 and not prior.get("held"):
+                    skip = "Recent check. Daytime refresh focuses on Jira."
+            if skip:
+                detail = skip + " No new check. Use guided Doctor, then Verify a source."
+                activities[source] = ("skipped", detail)
+                note(f"{source} skipped. {detail}")
+                continue
+            resumed = unfinished and not restart
+            choice = prior.get("mode", "full") if resumed else mode
             if choice == "auto":
-                full = prior.get("last_full") if "last_full" in prior else prior.get("started")
+                full = prior.get("last_full", prior.get("started"))
                 elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(full)).total_seconds() if full else MAX_AGE
                 choice = "incremental" if prior["status"] == "complete" and 0 <= elapsed < MAX_AGE / 2 else "full"
-            states[source] = sync(db, cfg, source, pages, restart, note, scheduled=scheduled, mode=choice)
+            verb = "Resuming" if resumed else "Collecting"
+            (start or note)(f"{verb} {source} evidence and indexing locally")
+            result = sync(db, cfg, source, pages, restart, note, scheduled=scheduled, mode=choice)
+            activity = "resumed" if resumed else "refreshed" if result["status"] == "complete" else "attempted"
+            detail = ""
+            if resumed and mode == "full" and choice == "incremental":
+                remaining = pages - (result.get("pages", 0) - prior.get("pages", 0))
+                if result["status"] == "complete" and remaining > 0:
+                    note(f"{source} batch finished. Starting full verification.")
+                    sync(db, cfg, source, remaining, False, note, scheduled=scheduled, mode="full")
+                    detail = "Finished the batch and started full verification."
+                else:
+                    detail = "Full check still due. Choose Verify all sources in full again."
+            activities[source] = (activity, detail)
     except KeyboardInterrupt:
         if scheduled:
             with db:
                 db.execute("UPDATE maintenance SET finished=?,result='interrupted' WHERE id=1", (now(),))
         raise
     states = status(db, cfg, selected)
+    for source, (activity, detail) in activities.items():
+        states[source].update(activity=activity, detail=detail)
+        if mode == "full" and states[source].get("mode") == "incremental":
+            states[source]["full_due"] = True
     if scheduled:
-        outcome = "complete" if all(s["status"] == "complete" for s in states.values()) else "incomplete"
+        outcome = "complete" if all(s["status"] == "complete" and not s.get("held") and not s.get("full_due")
+                                    for s in states.values()) else "incomplete"
         with db:
             db.execute("UPDATE maintenance SET finished=?,result=? WHERE id=1", (now(), outcome))
     return states
