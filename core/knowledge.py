@@ -120,7 +120,7 @@ def last_refresh(db):
     return dict(row) if row else {}
 
 
-def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None):
+def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full"):
     """Resume pending work without refreshing completed peers on every continuation."""
     if not 1 <= pages <= 10000:
         raise InputError("Use --pages from 1 to 10000 per source.")
@@ -138,13 +138,18 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None):
                 if scheduled and prior["status"] == "stale" and not prior.get("finished"):
                     note(f"{source} expired before verification. Check pm knowledge status.")
                     continue
-                if prior["status"] == "complete" and pending:
+                if prior["status"] == "complete" and pending and mode == "full":
                     age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
                     if age < MAX_AGE / 2:
                         note(f"{source} already verified. Continuing other sources.")
                         continue
             (start or note)(f"Collecting {source} evidence and indexing locally")
-            states[source] = sync(db, cfg, source, pages, restart, note, scheduled=scheduled)
+            choice = mode
+            if choice == "auto":
+                full = prior.get("last_full") or prior.get("started")
+                elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(full)).total_seconds() if full else MAX_AGE
+                choice = "incremental" if prior["status"] == "complete" and 0 <= elapsed < MAX_AGE / 2 else "full"
+            states[source] = sync(db, cfg, source, pages, restart, note, scheduled=scheduled, mode=choice)
     except KeyboardInterrupt:
         if scheduled:
             with db:
@@ -297,7 +302,7 @@ def _new_scan(state, started, prior=None):
                 comparison=previous, baseline=state.get("baseline") or previous,
                 **{k: state[k] for k in ("decline", "incident", "last_counts") if k in state},
                 recovering=state["status"] in ("unavailable", "restricted", "stale"),
-                prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
+                watermark=state.get("watermark"), prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
                 scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
                 duplicates=0, unchanged=0, excluded=0, pages=0, removed=0,
                 status="interrupted", failed=0, uncommitted=0, reason="")
@@ -356,7 +361,7 @@ def recovery(state):
 
 
 @http.bounded_reads
-def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *, scheduled=False):
+def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *, scheduled=False, mode="full"):
     """Commit each inventory page, its children and its continuation as a unit."""
     from core import knowledge_sources, file_sources
     files = file_sources.roots(cfg)
@@ -379,7 +384,9 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
             retry_inventory = restart and state.get("inventory_changed")
+            full = state.get("last_full") or (state.get("started") if state.get("finished") else None)
             state = _new_scan(state, now(), prior)
+            state.update(mode="full" if restart else mode, last_full=full)
             if retry_inventory:
                 state["restarted"] = True
         else:
@@ -411,6 +418,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         factory = file_sources.Feed if source in files else knowledge_sources.Feed
         inventory_start = now()
         feed = factory(cfg, source, progress, previous if state["prior"] else None)
+        feed.incremental = state.get("mode") == "incremental"
         if source == "jira" and state["cursor"]:
             for row in db.execute("""SELECT e.metadata FROM evidence e
                     JOIN discovery_fts_documents d USING(doc_id)
@@ -485,6 +493,9 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     state["removed"] = _remove(db, source, state["generation"])
                     state.update(status="complete", finished=now(), visited=[], prior=None)
                     state["last_complete"] = state["finished"]
+                    state["watermark"] = state["started"]
+                    if state.get("mode", "full") == "full":
+                        state["last_full"] = state["started"]
                     state["recovered"] = state.pop("recovering", False)
                     _compare(state)
                 _save(db, source, signature, state)

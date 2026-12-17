@@ -6,6 +6,7 @@ from core import (discovery_confluence_index, discovery_evidence, discovery_fts,
                   discovery_records, knowledge, queries, registers, sources, workstreams)
 
 from core.diagnostics import Fault
+from core import jira_refresh
 
 PAGE = 25
 
@@ -101,6 +102,7 @@ class Feed:
         if source == "jira":
             # Applies to inherited epic/parent lookups as well as the final JQL.
             cfg = dict(cfg, jira=dict(cfg["jira"], _require_complete_keys=True))
+        self.incremental = False
         self.previous = previous
         self.reused = {}
         self.limitations = []
@@ -171,7 +173,8 @@ class Feed:
         try:
             rows, following = discovery_jira_checkpoint.issue_page(
                 self.block, clause + " ORDER BY key ASC",
-                discovery_jira_inventory.FIELDS if self.previous else fields, token, PAGE)
+                ["key"] if self.incremental else discovery_jira_inventory.FIELDS if self.previous else fields,
+                token, jira_refresh.BATCH if self.incremental else PAGE)
         except ValueError as exc:
             raise Fault("pagination", "Jira inventory") from exc
         for row in rows:
@@ -181,7 +184,7 @@ class Feed:
                 raise Fault("pagination", "Jira identity")
             self.issue_keys.add(key)
             self.issue_ids.add(uid)
-        if not self.previous:
+        if self.incremental or not self.previous:
             return rows, following
         hydrated = {}
         changed = []
@@ -211,7 +214,7 @@ class Feed:
                 raise Fault("pagination", "Jira details")
         return [hydrated[row["key"]] for row in rows], following
 
-    def _issue(self, raw, project):
+    def _issue(self, raw, project, children=None):
         key = raw["key"]
         fields = raw["fields"]
         actual = (fields.get("project") or {}).get("key") or key.rsplit("-", 1)[0]
@@ -232,7 +235,10 @@ class Feed:
         yield self._record("issue", meta["source_id"], raw, title, url, meta, scopes, fields, body)
         for kind in ("comment", "event"):
             self.note(f"Reading {project} {kind} records")
-            for item in _jira_children(self.block, key, kind):
+            rows = (children or {}).get(kind)
+            if rows is None:
+                rows = _jira_children(self.block, key, kind)
+            for item in rows:
                 cid = _id(item)
                 data = dict(project=project, parent=key, source_id=cid, created_at=item.get("created"),
                             updated_at=item.get("updated"))
@@ -496,7 +502,12 @@ class Feed:
         if self.source == "jira":
             self.note(f"Reading Jira project {scope}")
             rows, following = self._issues(scope, token)
-            records = [record for row in rows for record in self._issue(row, scope)]
+            if self.incremental:
+                self.note("Verifying current Jira issues, comments and history in batches")
+                batch = jira_refresh.bulk(self.block, rows)
+                records = [record for row, children in batch for record in self._issue(row, scope, children)]
+            else:
+                records = [record for row in rows for record in self._issue(row, scope)]
         else:
             records, following = self._wiki_page(scope, token)
         next_page = ([index, following] if following is not None else

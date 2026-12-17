@@ -99,3 +99,42 @@ class Incidents(Case):
         with patch.object(maintenance, "consent", return_value=True):
             maintenance.verify(lib.cfg, "files:Plans")
         self.assertTrue(lib.find("Revised"))
+
+
+def expanded(f, row):
+    return dict(row, fields=dict(row["fields"], comment=dict(startAt=0, total=len(f.comments),
+                                                             comments=f.comments)),
+                changelog=dict(startAt=0, total=len(f.events), histories=f.events))
+
+
+class Batched(Case):
+    def read(self, method, url, **kwargs):
+        if url.endswith("/bulkfetch"):
+            return fixtures.Response(dict(issues=[expanded(self.f, r) for r in self.f.issues]))
+        return self.f.send(method, url, **kwargs)
+
+    def test_equal_references_and_visibility(self):
+        self.f.issues = [fixtures.issue(f"APP-{i+1}") for i in range(25)]
+        before = self.f.sync()
+        refs = lambda: set(r[0] for r in self.db.execute("select reference from evidence"))
+        original = refs()
+        with patch("core.sources.send", side_effect=self.read) as calls:
+            after = self.f.sync(mode="incremental")
+            self.assertEqual((after["status"], after["unchanged"], calls.call_count), ("complete", 75, 2))
+            self.assertEqual(original, refs())
+            self.assertEqual(after["last_full"], before["started"])
+            self.f.comments = []
+            self.assertEqual(self.f.sync(mode="incremental")["removed"], 25)
+            self.assertFalse(self.f.hits("comment"))
+
+    def test_incomplete_batch_and_missing_expansion(self):
+        self.f.sync()
+        with patch("core.sources.send", side_effect=self.read):
+            with patch("core.jira_refresh._expanded", return_value=None):
+                self.assertEqual(self.f.sync(mode="incremental")["indexed"], 3)
+        with patch("core.sources.send", side_effect=[fixtures.Response(dict(issues=self.f.issues, isLast=True)),
+                                                     fixtures.Response(dict(issues=[]))]):
+            prior = k.status(self.db, self.cfg)["jira"]["watermark"]
+            state = self.f.sync(mode="incremental")
+            self.assertEqual(state["watermark"], prior)
+            self.assertFalse(self.f.hits())
