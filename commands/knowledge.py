@@ -284,7 +284,9 @@ def _print(data):
             print("  Inventory changed. Restarted once with a fresh scan.")
         if state.get("decline"):
             print("  " + state["decline"])
-        if state.get("recovered"):
+        if state.get("resolved_live"):
+            print(f"  Reconciled {state['resolved_live']} live checks in this scan.")
+        if state.get("recovered") and not state.get("held"):
             print("  Collection verified again.")
         if state.get("retry_at"):
             print("  Earliest retry " + state["retry_at"])

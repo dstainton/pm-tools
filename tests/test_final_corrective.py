@@ -72,3 +72,158 @@ class Independence(Case):
             result = self.run_cli("sync", "--full", "--source", "jira")["coverage"]["jira"]
             self.assertEqual(calls.call_args_list[0].kwargs["json"]["nextPageToken"], "next")
             self.assertEqual((result["activity"], result["mode"]), ("resumed", "full"))
+
+
+class Families(Case):
+    def direct(self, key="APP-1", row=None):
+        def send(method, url, **kwargs):
+            if url.endswith("/" + key):
+                return fixtures.Response(row or fixtures.issue(key))
+            return self.f.send(method, url, **kwargs)
+        with patch("core.sources.send", send):
+            return live.read(self.db, self.cfg, "issue", [key], question="secretQuestion")
+
+    def test_deleted_child_same_parent(self):
+        self.f.sync()
+        comments, self.f.comments = self.f.comments, []
+        self.direct()
+        self.f.comments = comments
+        self.f.sync()
+        self.assertFalse(self.f.hits("comment"))
+
+    def test_lagging_inventory(self):
+        self.f.sync()
+        self.direct("APP-2")
+        self.assertEqual(self.f.sync().get("held"), 1)
+        self.assertTrue(self.f.hits())
+        self.f.issues.append(fixtures.issue("APP-2"))
+        self.assertFalse(self.f.sync().get("held"))
+
+    def test_denied_requires_direct_recheck(self):
+        self.f.sync()
+        with patch("core.sources.send", side_effect=PermissionError), self.assertRaises(PermissionError):
+            live.read(self.db, self.cfg, "issue", ["APP-1"])
+        self.f.sync()
+        self.assertFalse(self.f.hits())
+        self.direct()
+        self.assertFalse(self.f.hits())
+        self.assertFalse(self.f.sync().get("held"))
+        self.assertTrue(self.f.hits())
+
+
+    def test_meeting_saved_reopen_and_reappearance(self):
+        self.f.issues.append(fixtures.issue("APP-2"))
+        self.f.sync()
+        self.run_cli("ask", "Orchid", "--source", "jira", "--save", "daily")
+        ref = next(r["reference"] for r in self.f.hits() if r["source_key"] == "APP-1/4")
+        comments, self.f.comments = self.f.comments, []
+        self.direct()
+        self.assertFalse(self.run_cli("show", ref)["results"])
+        self.assertIn("Live checks", str(self.run_cli("resume", "daily")["warnings"]))
+        self.assertTrue(health.limited(self.cfg, object()))
+        self.f.comments = comments
+        self.f.issues[0]["fields"]["updated"] = "2025-03-01"
+        with patch("core.sources.send", previous.Batched.read.__get__(self)):
+            result = self.f.sync(mode="incremental")
+        self.assertEqual(result["held"], 1)
+        self.assertTrue(all("APP-2" in r["url"] for r in self.f.hits()))
+        self.direct(row=self.f.issues[0])
+        self.assertFalse(self.run_cli("show", ref)["results"])
+        self.assertFalse(self.f.sync().get("held"))
+        self.assertTrue(self.run_cli("show", ref)["results"])
+        self.assertNotIn("Live checks", str(self.run_cli("resume", "daily")))
+        self.assertNotIn("secretQuestion", " ".join(self.db.iterdump()))
+
+    def test_child_versions_and_history(self):
+        self.f.sync()
+        self.f.comments[0].update(updated="2025-01-04", body="Different")
+        self.f.events[0]["items"][0]["toString"] = "Observed"
+        self.direct()
+        self.f.comments[0].update(updated="2025-01-03", body="Older")
+        self.assertEqual(self.f.sync()["held"], 1)
+        self.f.comments[0].update(updated="2025-01-04", body="Conflict")
+        self.assertEqual(self.f.sync()["held"], 1)
+        self.f.comments[0].update(updated="2025-01-05", body="Later")
+        self.f.events, events = [], self.f.events
+        self.assertEqual(self.f.sync()["held"], 1)
+        self.f.events = events
+        self.assertFalse(self.f.sync().get("held"))
+        self.assertTrue(self.f.hits("Later"))
+
+    def test_older_and_overlapping_direct_reads(self):
+        self.f.sync()
+        before = live_checks.sequence(self.db)
+        newer = fixtures.issue(title="Newer")
+        newer["fields"]["updated"] = "2026-01-01"
+        self.direct(row=newer)
+        with patch("core.live_checks.sequence", return_value=before):
+            self.direct()
+        self.assertTrue(self.f.sync()["direct_required"])
+        self.direct(row=newer)
+        self.assertEqual(self.f.sync()["held"], 1)
+        self.f.issues = [newer]
+        self.assertFalse(self.f.sync().get("held"))
+
+    def test_interrupted_before_observation(self):
+        with patch("core.knowledge_sources.Feed.page", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.f.sync(mode="incremental")
+        self.direct()
+        with patch("core.sources.send", previous.Batched.read.__get__(self)):
+            self.assertEqual(self.f.sync()["held"], 1)
+        self.assertFalse(self.f.hits())
+        self.assertFalse(self.f.sync().get("held"))
+
+    def test_wiki_child_and_missing_page(self):
+        self.f.sync("confluence")
+        with patch("core.sources.list_confluence_comments", return_value=([], False)):
+            live.read(self.db, self.cfg, "page", "11")
+        self.assertEqual(self.f.sync("confluence")["held"], 1)
+        live.read(self.db, self.cfg, "page", "11")
+        self.assertFalse(self.f.sync("confluence").get("held"))
+        self.f.pages["18"] = fixtures.page("18", "<p>New</p>")
+        live.read(self.db, self.cfg, "page", "18")
+        del self.f.pages["18"]
+        self.assertEqual(self.f.sync("confluence")["held"], 1)
+
+    def test_identical_file_times(self):
+        lib = test_file_sources.Library()
+        self.addCleanup(lib.doCleanups)
+        lib.setUp()
+        path = lib.folder / "Plan.txt"
+        path.write_text("Before")
+        lib.sync()
+        stamp = path.stat().st_mtime_ns
+        def change(text):
+            path.write_text(text)
+            os.utime(path, ns=(stamp, stamp))
+        change("Newest")
+        live.read(lib.db, lib.cfg, "document", "Plan.txt", root="files:Plans")
+        change("Before")
+        self.assertEqual(lib.sync()["held"], 1)
+        self.assertFalse(lib.find("Before"))
+        change("Newest")
+        self.assertFalse(lib.sync().get("held"))
+        self.assertTrue(lib.find("Newest"))
+
+    def test_indexed_lookup_migration_rollback(self):
+        self.f.issues.extend(fixtures.issue(f"APP-{n}") for n in range(2, 20))
+        self.f.sync()
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE evidence AS SELECT '' AS doc_id,'' AS source,'' AS metadata WHERE 0")
+        with db:
+            db.executemany("INSERT INTO evidence VALUES(?,?,?)", self.db.execute(
+                "SELECT doc_id,source,metadata FROM evidence"))
+        with patch.object(live_checks, "family", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            live_checks.create(db)
+        self.assertNotIn("family", [r[1] for r in db.execute("PRAGMA table_info(evidence)")])
+        live_checks.create(db)
+        live_checks.create(db)
+        self.assertEqual(db.execute("SELECT count(*) FROM evidence WHERE family=?", (k.digest("APP-1"),)).fetchone()[0], 3)
+        plan = db.execute("EXPLAIN QUERY PLAN SELECT doc_id,metadata FROM evidence WHERE source=? AND family=?",
+                          ("jira", k.digest("APP-1"))).fetchone()
+        self.assertIn("by_family", plan[3])
+        with patch.object(live_checks, "_record", wraps=live_checks._record) as checks:
+            self.assertEqual(self.direct()["held"], 0)
+            self.assertEqual(checks.call_count, 6)

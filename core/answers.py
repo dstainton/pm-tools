@@ -389,6 +389,9 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
                   next_action="Give a specific subject or issue key, or narrow the scope.")
     if any(v.get("decline") for v in coverage.values()):
         result["warnings"] = ["Coverage fell. Check removals and access before relying on absence."]
+    if any(v.get("held") for v in coverage.values()):
+        result.setdefault("warnings", []).append(
+            "Live checks unresolved. Read the affected item again and verify this source in guided Doctor.")
     subject = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "", question)
     if not _terms(subject):
         subject = context or ""
@@ -461,7 +464,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     result["citations"] = cites
     # Folder cautions affect overall completeness, independently of facts
     # supported solely by verified Jira and Confluence records.
-    verified = bool(coverage) and all(v["status"] == "complete" for s, v in coverage.items()
+    verified = bool(coverage) and all(v["status"] == "complete" and not v.get("held")
+                                      for s, v in coverage.items()
                                       if not s.startswith("files:"))
     file_warning = any(s.startswith("files:") and (v.get("limitations") or v["status"] != "complete")
                        for s, v in coverage.items())

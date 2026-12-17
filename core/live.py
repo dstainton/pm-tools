@@ -152,6 +152,8 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
     if source not in knowledge_sources.configured(cfg) or not knowledge._unchanged(cfg):
         raise InputError("Check the active settings and approved source before reading.")
     seen = {}
+    before = live_checks.sequence(db)
+    held = 0
     try:
         if source == "jira":
             _jira(cfg, kind, value, seen, note, pages * jira_refresh.BATCH)
@@ -166,7 +168,8 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
             seen[records[0]["key"]] = records
     finally:
         if seen:
-            live_checks.observe(db, cfg, source, seen)
+            direct = source != "jira" or kind == "issue" and len(seen) == 1
+            held = live_checks.observe(db, cfg, source, seen, before=before, direct=direct)
     if not knowledge._unchanged(cfg):
         raise Fault("changed")
     items = [r for rows in seen.values() for r in rows]
@@ -179,6 +182,8 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
     extracts = [dict(title=r["title"], kind=r["kind"], url=r["url"], text=r["text"],
                      revision=r["metadata"].get("revision"), retrieved=r["retrieved"]) for r in matches]
     return dict(mode="targeted", source=source, indexed=False, checked=len(seen), records=len(items),
-                results=extracts, question=question,
+                results=extracts, question=question, held=held,
                 message="Live extracts only. No source writes. Broader coverage unverified. "
-                        "Run sync to reconcile the index. A missing match does not establish absence.")
+                        + (f"{held} selected resources need verification. Conflicting copies withheld. "
+                           "Choose Verify a source in guided Doctor before reopening saved work. " if held else "")
+                        + "A missing match does not establish absence.")

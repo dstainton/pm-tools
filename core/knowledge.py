@@ -259,12 +259,15 @@ def status(db, cfg, sources=None):
                 if k not in ("before_live", "bound_plan", "generation", "cursor", "visited", "plan", "prior")}
             for s in sources}
     for source, state in result.items():
-        if state["status"] == "complete":
-            held = db.execute("SELECT count(*) FROM live_checks WHERE source=?", (source,)).fetchone()[0]
-            if held:
-                state["held"] = held
-                state.setdefault("limitations", []).append(
-                    f"{held} live checks differ. Older indexed records withheld. Verify this source again.")
+        checks = db.execute("""SELECT coalesce(episode,seq),direct FROM live_checks
+                             WHERE source=? AND (boundary IS NULL OR boundary=?) ORDER BY unit""",
+                            (source, boundary(cfg, source))).fetchall()
+        if checks:
+            state.update(held=len(checks), direct_required=sum(row[1] for row in checks),
+                         live_episode=digest([row[0] for row in checks]))
+            state.setdefault("limitations", []).append(
+                f"{len(checks)} live checks unresolved. Missing or conflicting records withheld. "
+                "Read the affected item directly, then choose Verify a source in guided Doctor.")
         if state.get("started"):
             state["recovery"] = recovery(state)
     return result
@@ -453,7 +456,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         def previous(kind, key):
             instance = str(Path(files[source]["path"])) if source in files else cfg[source]["base_url"].rstrip("/")
             identity = digest([source, instance, kind, key])
-            row = db.execute("SELECT raw FROM evidence WHERE doc_id=? AND generation=?",
+            row = db.execute("SELECT raw FROM evidence WHERE doc_id=? AND generation=? AND visibility='organizational'",
                              (identity, state["prior"])).fetchone()
             return json.loads(row[0]) if row else None
 
@@ -539,7 +542,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     if state.get("mode", "full") == "full":
                         state["last_full"] = state["started"]
                     state["recovered"] = state.pop("recovering", False)
-                    live_checks.reconcile(db, source, state)
+                    live_checks.reconcile(db, source, state, signature)
                     _compare(state)
                 _save(db, source, signature, state)
             pending = 0

@@ -118,7 +118,21 @@ def refresh(cfg):
     print("Live read only. Older conflicting copies will be withheld. No changes to the source.")
     question = setup._ask("Question or words to find (Enter for all extracts, q to cancel) ")
     if question.lower() != "q":
-        return maintenance.invoke(cfg, "knowledge", "sync", *flags, "--question=" + question)
+        maintenance.invoke(cfg, "knowledge", "sync", *flags, "--question=" + question)
+        source = ("files:" + name if kind == "folder" else
+                  "confluence" if kind in ("register", "tree") or flags[0].startswith("--page=") else "jira")
+        if flags[0].startswith("--url="):
+            from core import live
+            source = "jira" if live.link(cfg, value)[0] == "issue" else "confluence"
+        state = health.inspect(cfg).get(source, {})
+        if state.get("held"):
+            print("Saved investigations still exclude unverified records.")
+            if state.get("direct_required"):
+                print("Check access and read the affected item individually before verification.")
+            elif state["status"] == "complete":
+                maintenance.verify(cfg, source)
+            else:
+                print("Finish any open check, then choose Verify one source here.")
 
 
 def home(cfg):
