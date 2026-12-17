@@ -243,3 +243,43 @@ class WikiRepair(unittest.TestCase):
             f.pages["11"]["title"] = "Policy 10"
             for restart in (False, True):
                 self.assertEqual(f.sync("confluence", restart=restart)["status"], "unavailable")
+
+
+class Dependencies(unittest.TestCase):
+    def test_unrelated_binding_preserves_continuation(self):
+        f = fixtures.EvidenceTests()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        stream = f.cfg["workstreams"][0]
+        with patch("core.discovery_jira_checkpoint.issue_page",
+                   side_effect=[(f.issues, "next"), ([fixtures.issue("APP-2")], None)]) as read:
+            self.assertEqual(f.sync(pages=1)["status"], "partial")
+            stream["confluence_page_id"] = "12"
+            self.assertEqual(f.sync()["committed"], 6)
+            self.assertEqual(read.call_args.args[3], "next")
+        ref = f.hits()[0]["reference"]
+        stream["confluence_page_id"] = "10"
+        self.assertTrue(f.hits(reference=ref))
+        stream["components"] = ["Different"]
+        self.assertFalse(f.hits(reference=ref))
+
+    def test_file_scope(self):
+        from tests import test_file_sources
+        f = test_file_sources.Library()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        (f.folder / "plain.txt").write_text("Orchid")
+        self.assertEqual(f.sync()["indexed"], 1)
+        f.cfg["products"][0].update(confluence_page_id="80")
+        self.assertTrue(f.find("Orchid"))
+        f.cfg["file_roots"][0]["workstream"] = ""
+        self.assertFalse(f.find("Orchid"))
+
+    def test_legacy_not_restamped(self):
+        f = fixtures.EvidenceTests()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.sync()
+        with f.db:
+            f.db.execute("UPDATE scans SET boundary='old'")
+        self.assertFalse(f.hits())

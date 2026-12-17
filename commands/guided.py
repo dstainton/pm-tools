@@ -56,6 +56,13 @@ def _read(path):
 
 def _save(path, original, text, args, preview):
     config.validate(config.apply_defaults(yaml.safe_load(text)))
+    if original:
+        from core import knowledge, knowledge_sources
+        before, after = [config.apply_defaults(yaml.safe_load(v)) for v in (original, text)]
+        sources = sorted(set(knowledge_sources.configured(before) + knowledge_sources.configured(after)))
+        affected = [s for s in sources if knowledge.boundary(before, s) != knowledge.boundary(after, s)]
+        if affected:
+            preview = [*preview, "Recheck or stop collection for " + ", ".join(affected) + "."]
     if not setup._confirm_write(args, [f"Settings file: {path}", *preview]):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)

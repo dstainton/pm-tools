@@ -29,3 +29,7 @@ Interactive Doctor inspects, defers, continues or verifies scoped work. The sour
 ### M6.7 | F02 F06 F20 F23
 
 Check site, ID, type, current status, space and required parent before saving a reviewed stable link. Keep explicit trees independent and block substitution when a legacy plan changes identity. The first run attempted to refetch a membership-only register outside the explicit inventory. Restored verification through the authorized inventory for those IDs. The 80-test rerun passed. Real folder API availability and site-specific formats remain external.
+
+### M6.8 | F06 F07
+
+Exclude five named documentation fields only where there is no read dependency. Keep unknowns. Existing remote scans require one new verification for stronger inventory checks. No automatic restamping or partial wiki release. Gate passed 86 tests including real SQLite, scoped retrieval, vectors and resumed Jira pages.

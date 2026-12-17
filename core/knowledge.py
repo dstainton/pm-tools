@@ -37,8 +37,19 @@ def _uncached(cfg):
     return clean
 
 
+# Only these entry fields have been proved irrelevant to issue membership and
+# file extraction. Keep new and custom fields in the deny-by-default signature.
+_WIKI_FIELDS = frozenset(("confluence_space", "confluence_page", "confluence_page_id",
+                          "confluence_cql", "confluence_labels"))
+
+
 def boundary(cfg, source):
     cfg = _uncached(cfg)
+    if source == "jira" or source.startswith("files:"):
+        for group in ("products", "workstreams"):
+            if cfg.get(group):
+                cfg[group] = [{k: v for k, v in entry.items() if k not in _WIKI_FIELDS}
+                              for entry in cfg[group]]
     if source.startswith("files:"):
         from core.file_sources import roots
         return digest([1, roots(cfg).get(source), cfg.get("products"), cfg.get("workstreams")])
@@ -46,8 +57,8 @@ def boundary(cfg, source):
     keys = [source, "products", "workstreams", "membership", "queries", "_queries"]
     if source == "confluence":
         keys += ["registers", "jira"]
-    # Pre-review scans lack complete membership and payload verification.
-    return digest([2, {key: cfg.get(key) for key in keys}])
+    # Pre-M6 scans lack inventory identity and hierarchy verification.
+    return digest([3, {key: cfg.get(key) for key in keys}])
 
 
 @contextmanager
