@@ -294,6 +294,13 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         factory = file_sources.Feed if source in files else knowledge_sources.Feed
         inventory_start = now()
         feed = factory(cfg, source, note, previous if state["prior"] else None)
+        if source == "jira" and state["cursor"]:
+            for row in db.execute("SELECT metadata FROM evidence WHERE source=? AND generation=?",
+                                  (source, state["generation"])):
+                meta = json.loads(row[0])
+                if meta["locator"]["kind"] == "issue":
+                    feed.issue_ids.add(str(meta["locator"]["source_key"]))
+                    feed.issue_keys.add(meta["issue_key"].casefold())
         changed = state.get("inventory_changed") or state.get("plan", feed.signature) != feed.signature
         if changed and source in files:
             if not scheduled or state.get("restarted"):
@@ -324,7 +331,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             pending = len(batch)
             note(f"{source}: indexing {len(batch)} retrieved observations, {excluded} excluded")
             if following and digest(following) in state["visited"]:
-                raise ValueError("Repeated source cursor")
+                from core.diagnostics import Fault
+                raise Fault("pagination", "continuation")
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 current = _scan(db, cfg, source)

@@ -6,6 +6,7 @@ script registers Task Scheduler entries; elsewhere a crontab snippet is
 written next to the job list.
 """
 
+from core.diagnostics import explain
 import json
 import os
 import re
@@ -77,7 +78,8 @@ def parse_when(at=None, weekly=None):
 def cron_line(job, pm="pm"):
     hour, minute = job["time"].split(":")
     args = shlex.join(job.get("args") or []).replace("%", r"\%")
-    cmd = f"{pm} {job['command']}" + (f" {args}" if args else "")
+    prefix = shlex.join(["--config", job["config"]]).replace("%", r"\%") + " " if job.get("config") else ""
+    cmd = f"{pm} {prefix}{job['command']}" + (f" {args}" if args else "")
     if job["kind"] == "daily":
         return f"{int(minute)} {int(hour)},{(int(hour)+12)%24} * * * {cmd}"
     elif job["kind"] == "weekdays":
@@ -111,7 +113,7 @@ def _register_windows(job):
     """Return None when registered, else the reason it was not."""
     if not os.path.exists(REGISTER_SCRIPT):
         return f"{REGISTER_SCRIPT} is missing. Reinstall with: pm update"
-    args = [job["command"]] + (job.get("args") or [])
+    args = (["--config", job["config"]] if job.get("config") else []) + [job["command"]] + (job.get("args") or [])
     try:
         result = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
@@ -123,7 +125,7 @@ def _register_windows(job):
              "-Days", ",".join(job["days"])],
             check=False, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
-        return f"PowerShell could not run: {exc}"
+        return f"PowerShell could not run: {explain(exc)}"
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip().splitlines()
         return detail[-1] if detail else f"PowerShell exited with {result.returncode}"
@@ -137,7 +139,7 @@ def _unregister_windows(name):
             ["schtasks", "/Delete", "/TN", f"\\pm\\{name}", "/F"],
             check=False, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
-        return f"schtasks could not run: {exc}"
+        return f"schtasks could not run: {explain(exc)}"
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip().splitlines()
         return detail[-1] if detail else f"schtasks exited with {result.returncode}"
@@ -196,6 +198,10 @@ def _add(cfg, args):
         "args": extra,
         **when,
     }
+    if name != "knowledge" and cfg.get("_config_path"):
+        job["config"] = os.path.abspath(cfg["_config_path"])
+        if any(c in job["config"] for c in "\r\n"):
+            sys.exit("Use a single-line configuration path.")
     store = _store(cfg)
     store["jobs"] = [j for j in store["jobs"] if j.get("name") != name]
     store["jobs"].append(job)

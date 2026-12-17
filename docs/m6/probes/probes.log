@@ -15,9 +15,9 @@ J expiry partial
 jira expired before verification. Check pm knowledge status.
 stale {'started': '2026-01-06T08:00:01+00:00', 'finished': '2026-01-06T08:00:01+00:00', 'result': 'incomplete'}
 C unavailable 0 0 Check source access and scope. Retry sync or use --restart.
-C complete 3 1 
+C complete 3 1
 C unavailable 0 0 Check source access and scope. Retry sync or use --restart.
-C complete 7 0 
+C complete 7 0
 C boundary changes ['jira', 'confluence', 'files:Plans'] {'jira': {'status': 'settings changed'}, 'confluence': {'status': 'settings changed'}, 'files:Plans': {'status': 'not collected'}}
 J tokens after change [None, None]
 Checking knowledge freshness

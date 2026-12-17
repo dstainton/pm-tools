@@ -74,8 +74,6 @@ def _resolve_under(cfg, reg, space):
     ancestor = confluence_tree._search_under(cfg, space, title)
     found = confluence_tree.find_titled(
         cfg, space, title, under_id=ancestor or None, label=label, quiet=bool(ancestor))
-    if not found and ancestor:
-        found = confluence_tree.find_titled(cfg, space, title, label=label)
     if not found:
         return None
     return str(found.get("id") or "")
@@ -131,7 +129,7 @@ def resolve_root(cfg, reg):
     """
     if reg.get("page_id"):
         raw = sources.fetch_confluence_page(cfg, reg["page_id"])
-        if not raw or str(raw.get("id")) != str(reg["page_id"]):
+        if not raw or str(raw.get("id")) != str(reg["page_id"]) or raw.get("status", "current") != "current":
             return None
         root = _normalise_root(cfg, raw)
         if reg.get("space") and root.get("space") != reg["space"]:
@@ -167,7 +165,7 @@ def resolve_root(cfg, reg):
         )
         resp.raise_for_status()
         results = resp.json().get("results") or []
-        return results[0] if results else None
+        return results[0] if len(results) == 1 else None
 
     raw = pages.cache_fetch(cfg, "confluence-title", (space, title), fetch)
     if not raw:

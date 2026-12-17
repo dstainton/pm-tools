@@ -1,3 +1,7 @@
 # M6 programme record
 
 [Accepted assessment](README.md) at 70dec40 and [baseline experiments](probes/README.md). The owner subsequently authorized implementation of D1 to D5, including F23 through F26. Historical assessment recommendations remain as recorded. This branch builds on #127 at ebe6e725025eda0bbe40ec9a517aaba1c5114c7c. No release, merge, production deployment or expanded access is authorized. Independent review pending.
+
+### M6.1 | F01 F02 F03 F13 F14 F22
+
+Pinned paths fail before dispatch. New schedules carry the selected file. Reject contradictory aliases, unproved same-space implicit hierarchy, repeated Jira keys and IDs across committed pages and mismatched hydration. Use process-owned short inbox and decision guards, exclusive filing reservations and strict decision reads. External failures use shared classifications. Linux synthetic gate passed 115 tests across m6, knowledge, confluence_tree, config, inbox_storage, decisions, schedule, update and registers. Stable URL repair, migration, additional output and concurrency checks follow.

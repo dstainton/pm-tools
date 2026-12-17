@@ -1,5 +1,6 @@
 """Chat requests and visible replies for the selected OpenAI-compatible server."""
 
+from core.diagnostics import explain
 import ipaddress
 import json
 import os
@@ -346,7 +347,7 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
             return ""
         if not isinstance(err, requests.RequestException):
             return "_The model returned an invalid reply._"
-        return (f"_Could not reach the model endpoint ({err}). "
+        return (f"_Could not reach the model endpoint ({explain(err)}). "
                 f"Is the local OpenAI-compatible server running?_")
     finally:
         if owned:

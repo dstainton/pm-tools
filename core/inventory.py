@@ -3,6 +3,7 @@
 This module does not generate assessments or modify issues.
 """
 
+from core.diagnostics import explain
 import datetime as dt
 
 from core import queries, sources
@@ -60,7 +61,7 @@ def open_issues(cfg, project, jql_override=None):
         issues = sources.fetch_jira_detailed(jira, jql, raw_issues=unique)
     except (KeyError, TypeError, ValueError) as exc:
         status = "failed"
-        reasons.append(f"normalization failed: {type(exc).__name__}: {exc}")
+        reasons.append(f"normalization failed: {type(exc).__name__}: {explain(exc)}")
         issues = []
 
     return {

@@ -126,11 +126,15 @@ def resolve_config_path(explicit):
 
     Returns the first that exists, or exits with guidance if none do.
     """
+    pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
+    if pin is not None:
+        path = os.path.abspath(os.path.expanduser(pin))
+        if not os.path.isfile(path):
+            source = "--config" if explicit is not None else "PM_CONFIG"
+            sys.exit(f"Cannot open the file selected by {source} at {path}. "
+                     "Check the path and permissions. No other settings were used.")
+        return path
     candidates = []
-    if explicit:
-        candidates.append(explicit)
-    if os.environ.get("PM_CONFIG"):
-        candidates.append(os.environ["PM_CONFIG"])
     candidates.append(os.path.join(os.getcwd(), "config.yaml"))
     candidates.append(os.path.expanduser(config_file()))
     candidates.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -191,14 +195,11 @@ def _optional_role(explicit=None):
 
     Help does not need a valid config. A broken file still shows commands.
     """
+    pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
     candidates = []
-    if explicit:
-        candidates.append(explicit)
-    if os.environ.get("PM_CONFIG"):
-        candidates.append(os.environ["PM_CONFIG"])
     candidates.append(os.path.join(os.getcwd(), "config.yaml"))
     candidates.append(os.path.expanduser(config_file()))
-    for path in candidates:
+    for path in ([os.path.expanduser(pin)] if pin is not None else candidates):
         if not path or not os.path.exists(path):
             continue
         try:
@@ -219,6 +220,8 @@ def selected_config(args):
     """The settings file from `--config`, before or after the command name."""
     local = getattr(args, "config", None)
     global_path = getattr(args, "config_global", None)
+    if local == "" or global_path == "":
+        sys.exit("--config needs a file path.")
     if local and global_path:
         left = os.path.abspath(os.path.expanduser(local))
         right = os.path.abspath(os.path.expanduser(global_path))
@@ -937,6 +940,16 @@ def configure_stdio():
 
 
 def main():
+    from core.diagnostics import explain
+    try:
+        _main()
+    except KeyboardInterrupt:
+        sys.exit("Interrupted. Check status before resuming.")
+    except Exception as error:
+        sys.exit(explain(error))
+
+
+def _main():
     configure_stdio()
     parser = build_parser()
     args = parser.parse_args()
@@ -963,6 +976,13 @@ def main():
         sys.exit(f"pm {command} -h --advanced lists every flag.")
 
     chosen = selected_config(args)
+    if command in ("init", "setup", "update") and (chosen or "PM_CONFIG" in os.environ):
+        pin = resolve_config_path(chosen)
+        update.user_config_path(pin)
+        load_config(pin)
+        if getattr(args, "path", None) and os.path.abspath(os.path.expanduser(args.path)) != pin:
+            sys.exit("The selected configuration conflicts with --path. Choose one file.")
+        args.path = pin
     if command == "update":
         args.config = chosen
 
@@ -973,6 +993,9 @@ def main():
 
     config_path = resolve_config_path(chosen)
     cfg = load_config(config_path)
+    cfg["_selection"] = ("--config" if chosen else "PM_CONFIG" if "PM_CONFIG" in os.environ
+                         else "working folder" if config_path == os.path.abspath("config.yaml")
+                         else "home" if config_path == os.path.expanduser(config_file()) else "installation")
     # Knowledge verifies source permissions without the operational fetch/model caches.
     if command == "knowledge":
         with progress.running():

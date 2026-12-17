@@ -12,6 +12,7 @@ Non-interactive runs (tests, scripts) must pass `--yes` or `--dry-run`.
 A missing TTY without `--yes` is a refused write, not a hang.
 """
 
+from core.diagnostics import explain
 import datetime as dt
 import json
 import os
@@ -102,7 +103,7 @@ def log_write(cfg, action, result=None, error=None):
         "ok": error is None,
     }
     if error:
-        record["error"] = str(error)
+        record["error"] = explain(error) if isinstance(error, BaseException) else "Write unconfirmed"
     if result and isinstance(result, dict):
         if result.get("key"):
             record["created"] = result.get("key")
@@ -153,7 +154,7 @@ def apply_action(cfg, args, action):
                 raise InboxWriteError("Jira creation is uncertain and audit logging failed.") from None
             raise InboxWriteError("Could not confirm Jira creation.") from None
         log_write(cfg, action, error=err)
-        sys.exit(f"Write failed: {err}")
+        sys.exit(f"Write failed: {explain(err)}")
     created = result.get("key") if isinstance(result, dict) else None
     try:
         log_write(cfg, action, result=result)

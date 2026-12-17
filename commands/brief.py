@@ -6,6 +6,7 @@ attention. Debrief asks the local model to turn scribbles into a decision
 list and an action list; `--apply` creates the action tickets after a preview.
 """
 
+from core.diagnostics import explain
 import contextlib
 import datetime as dt
 import json
@@ -800,7 +801,7 @@ def run_debrief(cfg, args):
                 print(f"Created {result['key']}.")
         except Exception as err:                   # noqa: BLE001
             writes.log_write(cfg, action, error=err)
-            sys.exit(f"Write failed: {err}")
+            sys.exit(f"Write failed: {explain(err)}")
 
 
 def _reopen(cfg, args):

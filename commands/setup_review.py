@@ -7,6 +7,7 @@ Enter keeps what the file has. Every answer is checked before it is kept,
 and the file is written once, at the end.
 """
 
+from core.diagnostics import explain
 import getpass
 import os
 import sys
@@ -28,7 +29,7 @@ def _problem(text):
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as err:
-        return f"that is not valid YAML ({err})"
+        return f"that is not valid YAML ({explain(err)})"
     if not isinstance(data, dict):
         return "the config would not be a mapping"
     try:
@@ -36,7 +37,7 @@ def _problem(text):
     except SystemExit as err:
         return err.code if isinstance(err.code, str) else str(err)
     except Exception as err:                                   # noqa: BLE001
-        return f"the config would not load ({err})"
+        return f"the config would not load ({explain(err)})"
     return None
 
 
@@ -174,7 +175,7 @@ class Review:
             try:
                 value = parse_answer(answer, default)
             except ValueError as err:
-                self.say(f"  {err}")
+                self.say(f"  {explain(err)}")
                 continue
             if self._try(ct.set_value(self.text, path, value, self.template_text)):
                 break
@@ -345,7 +346,7 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
         text, fill = update.bring_up_to_date(
             original, template_text, MIGRATIONS, template_version(template_path))
     except Exception as err:                                   # noqa: BLE001
-        sys.exit(f"Could not bring {path} up to date: {err}\n"
+        sys.exit(f"Could not bring {path} up to date: {explain(err)}\n"
                  "The file was not changed. Run:  pm update --config-only")
     report = update.review_report(text, template_text, record, fill)
     every = bool(getattr(args, "all", False))

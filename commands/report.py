@@ -8,6 +8,7 @@ Reads the workstream list from `cfg['_workstreams']`, which pm.py has already
 narrowed if --workstream was given.
 """
 
+from core.diagnostics import explain
 import datetime as dt
 import re
 import sys
@@ -845,7 +846,7 @@ def _append_delivery(cfg, report, profile):
         else:
             return report
     except Exception as exc:                              # noqa: BLE001
-        print(f"Delivery note skipped: {exc}")
+        print(f"Delivery note skipped: {explain(exc)}")
         return report + "\nDelivery metrics unavailable. Check pm metrics.\n"
     return report.rstrip() + "\n\n" + extra
 

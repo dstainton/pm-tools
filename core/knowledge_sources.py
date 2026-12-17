@@ -5,6 +5,8 @@ from core import (discovery_confluence_index, discovery_evidence, discovery_fts,
                   discovery_jira_checkpoint, discovery_jira_history, discovery_jira_inventory,
                   discovery_records, knowledge, queries, registers, sources, workstreams)
 
+from core.diagnostics import Fault
+
 PAGE = 25
 
 
@@ -106,6 +108,8 @@ class Feed:
         self.roots = {}
         self.logs = []
         self.seen = {}
+        self.issue_ids = set()
+        self.issue_keys = set()
         if source == "jira":
             self.limitations.append("History covers configured evidence fields only.")
             self.plan = projects(cfg)
@@ -158,6 +162,13 @@ class Feed:
         rows, following = discovery_jira_checkpoint.issue_page(
             self.block, clause + " ORDER BY key ASC",
             discovery_jira_inventory.FIELDS if self.previous else fields, token, PAGE)
+        for row in rows:
+            key = row["key"].casefold()
+            uid = str(row.get("id") or key)
+            if not key or key in self.issue_keys or uid in self.issue_ids:
+                raise Fault("pagination", "Jira identity")
+            self.issue_keys.add(key)
+            self.issue_ids.add(uid)
         if not self.previous:
             return rows, following
         hydrated = {}
@@ -179,7 +190,13 @@ class Feed:
             result = sources.search_issues(self.block, jql, fields=fields, max_items=0, with_metadata=True)
             if not result["complete"]:
                 raise ValueError("Incomplete issue refresh")
-            hydrated.update({r["key"]: r for r in result["issues"]})
+            expected = {r["key"]: r.get("id") for r in rows if r["key"] not in hydrated}
+            for r in result["issues"]:
+                if r["key"] not in expected or r.get("id") != expected.pop(r["key"]):
+                    raise Fault("pagination", "Jira details")
+                hydrated[r["key"]] = r
+            if expected:
+                raise Fault("pagination", "Jira details")
         return [hydrated[row["key"]] for row in rows], following
 
     def _issue(self, raw, project):
@@ -228,15 +245,24 @@ class Feed:
     def _wiki_plan(self):
         plan = []
         explicit = self.block.get("scopes") is not None
-        for scope in discovery_inventory._scopes(self.cfg):
-            resolved = discovery_inventory._resolve(self.cfg, scope)
+        for number, scope in enumerate(discovery_inventory._scopes(self.cfg), 1):
+            try:
+                resolved = discovery_inventory._resolve(self.cfg, scope)
+            except ValueError as exc:
+                raise Fault("scope", f"Confluence root {number}") from exc
             if isinstance(resolved, tuple):
                 scope, root = resolved
                 if _id(root) != scope["root_id"] or root.get("status", "current") != "current":
                     raise ValueError("Wrong root")
+                if (not (root.get("space") or {}).get("key")
+                        or root.get("type", "page") not in ("page", "folder")
+                        or (scope.get("root_title") and not explicit and root.get("title") != scope["root_title"])):
+                    raise Fault("scope", f"Confluence root {number}")
                 self.roots[_id(root)] = root
                 scope = dict(scope, root_type=root.get("type") or "page")
             plan.append(scope)
+        if not explicit:
+            self._verify_parents(plan)
         for reg in registers.settings(self.cfg):
             if explicit and reg.get("page_id"):
                 self.logs.append((str(reg["page_id"]), reg))
@@ -251,6 +277,30 @@ class Feed:
                 plan.append(dict(type="page_tree", space=root["space"], root_id=pid,
                                  root_type=root.get("type") or "page", depth=reg["depth"]))
         return plan
+
+    def _verify_parents(self, plan):
+        """Independent spaces are intentional. Same-space children must prove lineage."""
+        from core import confluence_tree as tree
+        team = plan[0] if tree.has_team_page(self.cfg) else {}
+        products = {}
+        for entries in (self.products, self.streams):
+            for code, entry in entries.items():
+                pid, title = entry.get("confluence_page_id"), entry.get("confluence_page")
+                if not (pid or title):
+                    continue
+                space = entry.get("confluence_space") or self.block.get("space")
+                matches = [row for row in plan if (not space or row["space"] == space)
+                           and (row.get("root_id") == str(pid) if pid else row.get("root_title") == title)]
+                if len(matches) != 1:
+                    raise Fault("scope", "Confluence hierarchy")
+                row, = matches
+                ancestors = {str(a["id"]) for a in self.roots[row["root_id"]].get("ancestors", [])}
+                for parent in (team, products.get(entry.get("product")) or {}):
+                    if (parent and parent["space"] == row["space"]
+                            and parent["root_id"] != row["root_id"] and parent["root_id"] not in ancestors):
+                        raise Fault("scope", f"Confluence hierarchy at root {plan.index(row)+1}")
+                if entries is self.products:
+                    products[code] = row
 
     def _context(self, raw, meta):
         path = meta["ancestor_ids"] + [_id(raw)]

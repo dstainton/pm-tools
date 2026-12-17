@@ -1,0 +1,60 @@
+"""M6 regressions use only local synthetic data."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pm
+from core import config, decisions, diagnostics, paths
+from tests import test_knowledge as fixtures
+
+
+class Integrity(unittest.TestCase):
+    def test_missing_pin(self):
+        with patch.dict(os.environ, PM_CONFIG="missing.yml"):
+            for pin in ("missing.yml", None, ""):
+                with self.assertRaises(SystemExit):
+                    pm.resolve_config_path(pin)
+
+    def test_conflicting_alias(self):
+        with self.assertRaises(SystemExit):
+            config._validate_confluence_tree({"confluence": {"team_page_id": "1", "root_page_id": "2"}})
+
+    def test_damaged(self):
+        with tempfile.TemporaryDirectory() as root:
+            cfg = {"state": {"local_path": root, "shared_path": root}}
+            p = Path(paths.decisions_path(cfg))
+            for data in (b"{", b'{"decisions":[{}]}', b'{"decisions":[],"decisions":[]}'):
+                p.write_bytes(data)
+                with self.assertRaises(SystemExit):
+                    decisions.record(cfg, "accept", "APP-1", "ok")
+                self.assertEqual(p.read_bytes(), data)
+
+    def test_diagnostics(self):
+        for kind in (ValueError, TimeoutError, OSError):
+            self.assertNotIn("CANARY", diagnostics.explain(kind("CANARY")))
+
+
+class Collection(unittest.TestCase):
+    def setUp(self):
+        self.f = fixtures.EvidenceTests()
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+
+    def test_duplicate_after_resume(self):
+        f = self.f
+        for repeated in [fixtures.issue(), dict(fixtures.issue(), id="other"),
+                         dict(fixtures.issue("APP-2"), id="APP-1")]:
+            with patch("core.discovery_jira_checkpoint.issue_page",
+                       side_effect=[(f.issues, "next"), ([repeated], None)]):
+                self.assertEqual(f.sync(pages=1, restart=True)["status"], "partial")
+                self.assertEqual(f.sync()["status"], "unavailable")
+                self.assertFalse(f.hits())
+
+    def test_outside_team(self):
+        f = self.f
+        del f.cfg["confluence"]["scopes"]
+        f.cfg["confluence"].update(space="DOC", team_page_id="11")
+        self.assertEqual(f.sync("confluence")["status"], "unavailable")
+        self.assertFalse(f.hits())

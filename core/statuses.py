@@ -7,6 +7,7 @@ not serve `/project/{key}/statuses`, or a transition recorded before this
 code kept the id.
 """
 
+from core.diagnostics import explain
 from core import sources
 
 
@@ -38,7 +39,7 @@ def load_index(jira_cfg, project):
     try:
         statuses = sources.fetch_project_statuses(jira_cfg, project)
     except Exception as err:                       # noqa: BLE001
-        return index_statuses([]), f"unavailable ({err})"
+        return index_statuses([]), f"unavailable ({explain(err)})"
     unique = {row.get("id"): row for row in statuses if row.get("id")}
     return index_statuses(statuses), f"{len(unique)} statuses"
 

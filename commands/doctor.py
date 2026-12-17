@@ -14,6 +14,7 @@ date, acceptance criteria or Epic Link, and prints a YAML snippet.
 that is already set.
 """
 
+from core.diagnostics import explain
 import os
 import re
 import sys
@@ -142,7 +143,7 @@ def _check_jira(cfg):
     try:
         me = sources.fetch_myself(cfg["jira"])
     except Exception as err:                       # noqa: BLE001
-        return _fail("jira", f"cannot connect ({err})",
+        return _fail("jira", f"cannot connect ({explain(err)})",
                      fix="pm setup --section jira"), None
     name = me.get("displayName") or me.get("emailAddress") or "connected"
     return _ok("jira", f"connected as {name}"), me
@@ -418,7 +419,7 @@ def _query_report(cfg, only=None):
                 count = sources.approximate_count(cfg["jira"], jql) if jql else 0
                 print(f"  {scope_name} scope          ok   {count} issues")
             except Exception as err:  # noqa: BLE001
-                print(f"  {scope_name} scope          FAIL  {err}")
+                print(f"  {scope_name} scope          FAIL  {explain(err)}")
     return 0
 
 
@@ -679,7 +680,7 @@ def run(cfg, args):
     try:
         fields = sources.fetch_fields(cfg["jira"])
     except Exception as err:                       # noqa: BLE001
-        problems += _fail("custom fields", f"could not list fields ({err})",
+        problems += _fail("custom fields", f"could not list fields ({explain(err)})",
                           fix="pm doctor")
         fields = []
     else:

@@ -5,6 +5,7 @@ shared write path: preview, one confirm, a line in the write log.
 Nothing on this path runs on a schedule.
 """
 
+from core.diagnostics import explain
 import html
 import os
 import re
@@ -272,7 +273,7 @@ def publish_file(cfg, args, path, title=None, labels=None):
                 print(f"Sent ({follow['kind']}).")
         except requests.RequestException as err:
             writes.log_write(cfg, action, error=err)
-            sys.exit(f"Write failed: {err}")
+            sys.exit(f"Write failed: {explain(err)}")
     return results
 
 

@@ -13,6 +13,7 @@ to call, `/rest/api/3/search`, has been removed from Jira Cloud.
 Nothing here reaches the public internet except your own tenants.
 """
 
+from core.diagnostics import explain
 import datetime as dt
 import re
 import time
@@ -181,7 +182,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
             if not with_metadata and report_limits is None:
                 raise
-            reason = f"Jira search failed: {type(exc).__name__}: {exc}"
+            reason = f"Jira search failed: {type(exc).__name__}: {explain(exc)}"
             break
 
         pages += 1

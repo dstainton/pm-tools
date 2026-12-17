@@ -27,6 +27,7 @@ comment (a shared Confluence space, registers, role) are not inserted
 either; `pm setup --section confluence` can write the space.
 """
 
+from core.diagnostics import explain
 import difflib
 import os
 import re
@@ -64,7 +65,7 @@ def user_config_path(explicit=None):
                  "Create one with:  pm init")
     template = os.path.abspath(bundled_template_path())
     package_root = os.path.dirname(template)
-    if os.path.abspath(path) == template or _is_inside(path, package_root):
+    if os.path.islink(path) or _is_inside(os.path.realpath(path), os.path.realpath(package_root)):
         sys.exit(f"Refusing to edit {path}.\n"
                  "That file is part of the pm-tools install. "
                  f"Your config lives at {config_file()}.")
@@ -195,7 +196,7 @@ def upgrade_code(dry_run=False):
     try:
         completed = subprocess.run(command, check=False)
     except OSError as err:
-        print(f"Code upgrade failed: {err}")
+        print(f"Code upgrade failed: {explain(err)}")
         print("The config was not changed.")
         return "stop"
     if completed.returncode != 0:
@@ -226,7 +227,7 @@ def continue_with_new_code(args):
         completed = subprocess.run(command, check=False)
     except OSError as err:
         sys.exit("The program was upgraded, but the config step could not "
-                 f"start: {err}\nRun:  pm update --config-only")
+                 f"start: {explain(err)}\nRun:  pm update --config-only")
     sys.exit(completed.returncode)
 
 
@@ -282,7 +283,7 @@ def upgrade_config(path, dry_run=False, migrations=None, target=None,
     try:
         updated, fill = bring_up_to_date(original, template_text, migrations, target)
     except MigrationError as err:
-        sys.exit(f"Could not upgrade {path}: {err}\n"
+        sys.exit(f"Could not upgrade {path}: {explain(err)}\n"
                  "The file was not changed.")
     changed = updated != original
     report = review_report(updated, template_text, record, fill)
@@ -332,7 +333,7 @@ def _valid(text):
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as err:
-        sys.exit(f"Refusing to write: the upgrade is not valid YAML ({err}).\n"
+        sys.exit(f"Refusing to write: the upgrade is not valid YAML ({explain(err)}).\n"
                  "The file was not changed.")
     if not isinstance(data, dict):
         sys.exit("Refusing to write: the upgrade is not a config mapping.\n"
