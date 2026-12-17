@@ -443,6 +443,7 @@ class SetupTests(unittest.TestCase):
                                    [[server], [installed]], section="model")
             self.assertEqual(yaml.safe_load(text)["model"]["name"], "Qwen3.5-2B-GGUF")
 
+    @patch.dict(os.environ, LOCAL_KEY="super-secret")
     def test_a_choice_writes_the_endpoint_name_and_key(self):
         found = [{
             "name": "Ollama",

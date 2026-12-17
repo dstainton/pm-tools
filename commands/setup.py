@@ -7,7 +7,9 @@ When stdin is not a terminal, this names the flags and stops.
 
 from core import resources
 from core.diagnostics import explain
+import getpass
 import os
+import re
 import sys
 import webbrowser
 
@@ -54,8 +56,15 @@ def _read(path):
         return fh.read()
 
 
+_JIRA_STARTER = {
+    "base_url": "https://<YOUR_ORG>.atlassian.net",
+    "api_token": "<YOUR_JIRA_API_TOKEN>",
+    "email": "<YOUR_LOGIN_EMAIL>",
+}
+
+
 def _set_jira(text, key, value):
-    return config_edit.set_jira_field_if_blank(text, key, value)
+    return config_edit.set_scalar(text, "jira", key, value, replace=(_JIRA_STARTER.get(key),))
 
 
 def _flags_help():
@@ -137,7 +146,7 @@ def apply_known(text, args):
     token = getattr(args, "token", None)
     if env_name:
         text, status = _set_jira(text, "api_token", "${{ENV:{0}}}".format(env_name))
-        notes.append(f"jira.api_token {status} (env {env_name})")
+        notes.append(f"jira.api_token {status}" + (f" (env {env_name})" if status == "written" else ""))
     elif token:
         text, status = _set_jira(text, "api_token", token)
         notes.append(f"jira.api_token {status}")
@@ -889,8 +898,8 @@ def _discover_models(text, interactive):
     print("A provider switch uses only the selected server's key.")
     env = _ask("Optional key environment variable name (Enter uses the server's configured key): ")
     if env:
-        if not env.isidentifier():
-            print("Invalid environment variable name. Settings unchanged.")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) or not os.getenv(env, "").strip():
+            print("Use an existing non-empty environment variable for the key. Settings unchanged.")
             return text
         key = "${ENV:" + env + "}"
     values = {"model.endpoint": endpoint, "model.name": name, "model.api_key": key}
@@ -949,20 +958,40 @@ def run(args):
         return
     ask_jira = section in (None, "jira", "workstreams", "confluence")
     if interactive and ask_jira and getattr(args, "open_browser", True):
-        print(f"Opening the API token page:\n  {TOKEN_PAGE}")
-        try:
-            webbrowser.open(TOKEN_PAGE)
-        except OSError as exc:
-            print(f"Could not open a browser ({explain(exc)}). Open that page yourself.")
-        if not getattr(args, "token_env", None):
+        from core import config_template
+        saved = config_template.load(text).get("jira") or {}
+        needs_site = not saved.get("base_url") or saved["base_url"] == _JIRA_STARTER["base_url"]
+        needs_token = not saved.get("api_token") or saved["api_token"] == _JIRA_STARTER["api_token"]
+        if needs_site and not getattr(args, "site", None):
+            args.site = _ask("Jira site name (such as juniper): ")
+        if needs_site or needs_token:
+            site = (args.site or "") if needs_site else saved["base_url"]
+            if not site:
+                sys.exit("A Jira site is needed. Use pm setup --guided to connect a project.")
+            url = site if site.startswith("http") else f"https://{site}.atlassian.net"
+            from urllib.parse import urlsplit
+            try:
+                origin = urlsplit(url)
+                if (origin.scheme != "https" or not origin.hostname or origin.username is not None
+                        or origin.query or origin.fragment or "\\" in url or not url.isprintable()):
+                    raise ValueError
+            except ValueError:
+                sys.exit("Check the HTTPS Jira site address before entering credentials.")
+            if _ask(f"Use https://{origin.netloc} for Jira sign-in? [y/N] ").lower() not in ("y", "yes"):
+                print("Stopped before sign-in.")
+                return
+        if needs_token and not (getattr(args, "token_env", None) or getattr(args, "token", None)):
+            print(f"Opening the API token page:\n  {TOKEN_PAGE}")
+            try:
+                webbrowser.open(TOKEN_PAGE)
+            except OSError as exc:
+                print(f"Could not open a browser ({explain(exc)}). Open that page yourself.")
             env_name = _ask("Env var for the token (blank to paste it): ")
             if env_name:
                 args.token_env = env_name
             else:
-                args.token = _ask("API token: ")
-        if not getattr(args, "site", None):
-            args.site = _ask("Jira site name (for example dpdd): ")
-        if not getattr(args, "email", None):
+                args.token = getpass.getpass("API token (saved locally in plain text): ").strip()
+        if not _real(saved.get("email")) and not getattr(args, "email", None):
             args.email = _ask("Atlassian email: ")
 
     discover = section == "model" or (interactive and section is None)

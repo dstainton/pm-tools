@@ -156,7 +156,11 @@ def check_issue(issue, lint_cfg, component_inherited=False):
     if lint_cfg.get("require_estimate", True) and itype in estimate_types \
             and not done:
         sp = issue["story_points"]
-        if sp in (None, "", 0, 0.0):
+        if issue.get("estimate_unverified"):
+            add("estimate-unverified", "review",
+                "Cannot verify the estimate. Check Jira field access or choose More options "
+                "in pm setup --guided to connect story points.")
+        elif sp in (None, "", 0, 0.0):
             add("no-estimate", "warn", "No story-point estimate.")
 
     # --- Date sanity -------------------------------------------------------

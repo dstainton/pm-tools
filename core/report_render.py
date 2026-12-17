@@ -734,6 +734,10 @@ def _story_point_totals(rows):
 
 
 def _story_points_line(rows):
+    if any(item.get("estimate_unverified") for row in rows for item in row.get("items") or []
+           if item.get("source") == "Jira" and str(item.get("issuetype")).lower() != "epic"):
+        return ("Story points unavailable. Some estimates could not be verified. "
+                "Check the Jira field and access before using totals.")
     totals = _story_point_totals(rows)
     return (f"Story points (current report scope): {totals['done']:g} Done, "
             f"{totals['open']:g} open; "

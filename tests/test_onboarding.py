@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pm
 from commands import guided
-from core import config
+from core import config, migrations
 from tests.test_cli_end_to_end import CliTestCase
 
 
@@ -107,6 +107,78 @@ class FirstSession(CliTestCase):
                 self.assertRaisesRegex(SystemExit, "changed"):
             pm._main(["setup", "--guided"])
         run.assert_not_called()
+
+    def test_template_with_windows_line_endings(self):
+        template = Path(migrations.bundled_template_path()).read_text(encoding="utf-8")
+        self.path.parent.mkdir()
+        self.path.write_bytes(template.replace("\n", "\r\n").encode())
+        before = self.path.read_bytes()
+        self.guide(self.login[0], "n")
+        self.assertEqual(before, self.path.read_bytes())
+        self.guide(*self.login, "", "")
+        self.assertEqual(config.load_config(self.path)["workstreams"], [])
+
+    def test_missing_model_key_cannot_break_a_working_profile(self):
+        self.guide(*self.login, "", "")
+        before = self.path.read_bytes()
+        found = [dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["qwen3.5:4b"])]
+        with patch("core.local_models.probe", return_value=found):
+            self.guide("6", "1", "1", "1", "MISSING_KEY_M7", "")
+        self.assertIn("non-empty environment variable", self.output.getvalue())
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_legacy_jira_section_skips_saved_login_and_hides_paste(self):
+        with patch("webbrowser.open") as browser, patch("getpass.getpass", return_value="private-fixture") as paste, \
+                patch("commands.setup._ask", side_effect=["juniper", "y", "", "test@example.org"]), \
+                patch("core.sources.fetch_myself", return_value={"displayName": "Test"}):
+            pm._main(["setup", "--section", "jira"])
+            self.assertEqual(config.load_config(self.path)["jira"]["base_url"], "https://juniper.atlassian.net")
+            pm._main(["setup", "--section", "jira"])
+            browser.assert_called_once()
+            paste.assert_called_once()
+        self.assertNotIn("private-fixture", self.output.getvalue())
+
+    def test_optional_menu_returns_and_timeout_preserves_credentials(self):
+        import requests
+        self.guide(*self.login, "", "6", "", "5", "y", "")
+        self.assertIn("Backlog assessment", self.output.getvalue())
+        before = self.path.read_bytes()
+        with patch("core.sources.fetch_myself", side_effect=requests.ConnectTimeout()), \
+                self.assertRaises(SystemExit):
+            pm._main(["--config", str(self.path), "doctor"])
+        self.assertIn("Check network access", self.output.getvalue())
+        self.assertNotIn("fix Jira credentials", self.output.getvalue())
+        self.assertNotIn("pm setup --section jira", self.output.getvalue())
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_estimates_need_an_approved_mapping(self):
+        self.guide(*self.login, "", "2", "Routing", "rt", "1", "y", "y")
+        pm._main(["--config", str(self.path), "lint"])
+        pm._main(["--config", str(self.path), "ready", "--plan"])
+        pm._main(["--config", str(self.path), "report", "--facts"])
+        self.assertIn("Story points unavailable", self.output.getvalue())
+        self.assertIn("estimate-unverified", self.output.getvalue())
+        self.assertIn("Point totals unverified", self.output.getvalue())
+        self.assertNotIn("No story-point estimate", self.output.getvalue())
+        before = self.path.read_bytes()
+        self.guide("6", "6", "1", "")
+        self.assertEqual(self.path.read_bytes(), before)
+        self.guide("6", "6", "1", "y", "")
+        self.assertEqual(config.load_config(self.path)["jira"]["story_points_field"], "customfield_10016")
+        self.output.seek(0)
+        self.output.truncate()
+        pm._main(["--config", str(self.path), "lint", "--refresh"])
+        self.assertNotIn("estimate-unverified", self.output.getvalue())
+        self.assertNotIn("no-estimate", self.output.getvalue())
+
+    def test_developer_opens_assigned_work_from_today(self):
+        from tests import fake_jira
+        self.guide(*self.login, "", "2", "Routing", "rt", "1", "y", "")
+        issue = next(i for i in fake_jira._Handler.backlog if i["key"] == "APS-10")
+        with patch.dict(issue, assignee="Test PM"), patch("commands.setup._ask", side_effect=["m", "m", "4", ""]):
+            pm._main(["--config", str(self.path), "today", "--guided"])
+        self.assertIn("APS-10", self.output.getvalue())
+        self.assertNotIn("APS-11", self.output.getvalue())
 
     def test_optional_tools_are_separate(self):
         self.guide(*self.login, "", "6", "4", "2", "y", "")

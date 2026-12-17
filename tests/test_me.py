@@ -96,7 +96,7 @@ class MeTests(unittest.TestCase):
             path = os.path.join(folder, "me_snapshot_2026-09-28.md")
             with open(path, encoding="utf-8") as fh:
                 text = fh.read()
-        self.assertIn("Outside your workstreams", text)
+        self.assertIn("No direct component match", text)
         self.assertIn("APS-3", text)
         self.assertIn("APS-2", text)
         self.assertIn("Sprint 139", text)

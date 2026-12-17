@@ -28,6 +28,8 @@ Short menus, visible progress, and saved steps help everyone spend less effort r
 
 ## Install
 
+Reviewing M7 before it merges? [Install the review checkout](docs/M7-REVIEW.md). The commands below install the main branch.
+
 Already using pm-tools? [Update your installation](INSTALL.md#update-an-existing-installation) or [start your day](#everyday-work).
 
 For a first install, you need **Python 3.9 or newer with pip**, **Git**, and permission to install software.
@@ -98,6 +100,9 @@ If neither fits, keep using the project assessment and [investigate a decision](
 
 Check the preview, approve the save, and review the number of matching open issues.
 Choose **y** to open Today. If interrupted, run `pm setup --guided` again. Saved steps stay in place.
+
+If your team estimates stories, reopen setup and choose **More options**, then **Connect Jira story points**.
+[Check the field](docs/START.md#check-story-points) before relying on planning totals.
 
 ## Everyday work
 

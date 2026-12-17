@@ -1,5 +1,7 @@
 # Upgrade to pm-tools 0.17.0 on Windows
 
+This guide covers the 0.17.0 release. Its tag predates the [M7 setup menu](M7-REVIEW.md).
+
 Use a private PowerShell window outside any checkout. This path assumes an existing **pipx** installation from `dstainton/pm-tools` and the standard local profile. Follow your organization's software, storage, and backup rules. Use your usual account. No administrator session, new AI model, or scheduled task is required.
 
 ## 1. Check your installation

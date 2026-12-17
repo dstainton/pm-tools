@@ -12,7 +12,7 @@ from core import blocked, citations, comments, output, queries, render, sources,
 from core import window as window_core
 
 
-_OUTSIDE = "Outside your workstreams"
+_OUTSIDE = "No direct component match"
 
 
 def _projects(cfg):

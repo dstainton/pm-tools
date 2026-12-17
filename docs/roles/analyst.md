@@ -11,6 +11,8 @@ do not need a report that names who on the team holds each ticket.
 
 [Resume an investigation](../EVERYDAY.md#return-to-an-investigation) before refinement. Compare the acceptance criteria with cited decisions. Record missing evidence as a question. Keep any [dated follow-up](../EVERYDAY.md#current-matters) private unless sharing is authorized.
 
+If you use estimates, [check the Jira story point field](../START.md#check-story-points) before relying on readiness or totals.
+
 ## The refinement session
 
 For drafting with `pm refine`, use [approved local chat](../../INSTALL.md#local-model). The assessment, lint, and basic readiness checks work without it.

@@ -320,6 +320,7 @@ def gather(cfg):
                       if lint_jql else [])
             inherited = workstreams.uses_component_scope(cfg, ws)
             not_ready = 0
+            unverified = False
             for issue in issues:
                 tagged = _tag_issue(issue, ws, product)
                 open_items.append(tagged)
@@ -327,12 +328,16 @@ def gather(cfg):
                     issue, lint_cfg, blocking, None, inherited)
                 if not verdict["ready"]:
                     not_ready += 1
+                    if issue.get("estimate_unverified") and any(
+                            f["criterion"] == "has-estimate" for f in verdict["failed"]):
+                        unverified = True
             product_ready["ready"] += len(issues) - not_ready
             product_ready["total"] += len(issues)
             product_ready["streams"].append({
                 "abbrev": ws.get("abbrev"),
                 "name": ws.get("name"),
                 "not_ready": not_ready,
+                "unverified": unverified,
                 "total": len(issues),
             })
 
@@ -664,6 +669,11 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             if not stream["not_ready"]:
                 continue
             any_gaps = True
+            if stream.get("unverified"):
+                lines.append(f"  {stream['abbrev']} readiness unconfirmed for {stream['not_ready']} of "
+                             f"{stream['total']} items. Some estimates could not be checked. "
+                             "Check Jira field access or use pm setup --guided, More options.")
+                continue
             lines.append(
                 f"  {stream['abbrev']:<6} {stream['not_ready']} of "
                 f"{stream['total']} items still fail the team's ready "

@@ -16,7 +16,7 @@ pm knowledge sync --issue APP-17 --question "routing"
 ```
 
 Check the returned wording and link. This reads the current issue. It can withhold an older
-conflicting local copy. A live read alone does not rebuild your searchable collection.
+conflicting local copy. Decline any follow-up verification unless you have approval for a wider collection. A live read alone does not rebuild your searchable collection.
 
 ## Include the evidence you need
 

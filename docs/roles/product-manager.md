@@ -8,6 +8,8 @@ You run pm-tools for the team. The morning screen, the backlog checks, and
 the files other people read all start here. With no `role` set, this is the
 report you get.
 
+If you use estimates, [check the Jira story point field](../START.md#check-story-points) before relying on readiness or totals.
+
 ## A typical morning
 
 ```text

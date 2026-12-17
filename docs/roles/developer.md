@@ -11,6 +11,8 @@ assigned to you.
 
 "Developer" here means someone on the team building the product. To work on pm-tools itself, see [Contributing](../CONTRIBUTING.md).
 
+The assigned list groups issues by direct component matches. A label or inherited match can still belong to your workstream even if it appears under **No direct component match**.
+
 ## Daily Scrum
 
 ```text

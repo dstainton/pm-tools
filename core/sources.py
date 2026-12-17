@@ -847,6 +847,7 @@ def fetch_jira(cfg, jql, tag_prefix, start_index):
         item["status_category"] = category
         sp_field = cfg.get("story_points_field") or ""
         item["story_points"] = f.get(sp_field) if sp_field else None
+        item["estimate_unverified"] = not sp_field or sp_field not in f
         item["assignee"] = assignee
         item["issuetype"] = (f.get("issuetype") or {}).get("name") or ""
         item.update(audience.restriction_flag(iss, f))
@@ -955,6 +956,7 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             "labels": f.get("labels") or [],
             "epic": epic_key,
             "story_points": f.get(sp) if sp else None,
+            "estimate_unverified": not sp or sp not in f,
             "start_date": f.get(sd) if sd else None,
             "due_date": f.get("duedate"),
             "updated": f.get("updated"),

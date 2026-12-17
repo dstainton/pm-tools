@@ -8,7 +8,7 @@ This change starts at [0.17.0](https://github.com/dstainton/pm-tools/commit/25d5
 
 | Indicator | 0.17.0 walkthrough | M7 walkthrough |
 |---|---|---|
-| Introduction | 546 lines | 150 lines before branding |
+| Introduction | 546 lines | 155 lines before branding |
 | Commands after installation to see the assessment | 4 including init and Doctor | 1 guided session |
 | Commands through product, workstream, check, and daily view | 8 | 1 |
 | Questions through first assessment with an existing token variable | 4 | 6 including explicit destination and local report approval |

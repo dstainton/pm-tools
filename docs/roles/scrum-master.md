@@ -5,6 +5,8 @@
 Start with a workstream such as Routing in the Juniper product. These tasks use Jira and work without AI.
 There is no dedicated Scrum Master configuration or report. Leave your existing role in place.
 
+If you use estimates, [check the Jira story point field](../START.md#check-story-points) before relying on readiness or totals.
+
 ## Before Daily Scrum
 
 Choose **Prepare for Daily Scrum** from Today or run `pm daily`.

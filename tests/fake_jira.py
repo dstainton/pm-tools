@@ -161,6 +161,10 @@ class Parser:
             return ("empty", field, None, negate)
         if kind == "punct" and value in ("=", "!=", ">=", "<=", ">", "<"):
             _kind, operand = self.next()
+            if field == "assignee" and _kind == "ident" and operand.lower() == "currentuser":
+                self.expect("(")
+                self.expect(")")
+                operand = "Test PM"  # The account returned by /myself.
             return ("cmp", field, (value, operand), negate)
         raise ValueError(f"unsupported JQL operator {value!r} on {field!r}")
 

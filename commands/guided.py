@@ -119,9 +119,11 @@ def _start(args, path, original):
         found = sources.fetch_project(jira, project)
         if not user or found.get("key") != project:
             raise ValueError
-    except Exception:
-        sys.exit("Cannot verify Jira access. Check the link, login, token and project permissions. "
-                 "Nothing saved.")
+    except Exception as err:
+        hint = (" Check the site and project permissions." if diagnostics.classify(err)
+                in ("denied", "missing", "unknown", "record") else "")
+        sys.exit(f"Cannot verify Jira access. {diagnostics.explain(err)}{hint} "
+                 "Nothing saved. Retry with pm setup --guided.")
     finally:
         progress.finish()
     if env:
@@ -192,13 +194,13 @@ def _portfolio(text, cfg, kind):
     if kind == "product":
         updated = products.add_entry_to_text(text, entry)
     else:
-        mode = membership.membership_settings(cfg)["by"]
+        settings = membership.membership_settings(cfg)
+        mode = settings["by"]
         _, product = _scope(cfg, product_only=True)
         if product:
             entry["product"] = product
             preview.append(f"Product: {product}")
         project = membership.project_of(cfg, entry)
-        settings = membership.membership_settings(cfg)
         can_switch = not cfg.get("workstreams") and not settings["child_component_wins"]
         if mode == "component":
             progress.start(f"Reading Jira components for {project}")
@@ -355,6 +357,37 @@ def _documentation(text, cfg, kind):
     return text, preview
 
 
+def _points(text, cfg):
+    """Allow a verified field selection without guessing from another Jira site."""
+    from commands import doctor
+    current = cfg["jira"].get("story_points_field")
+    if current:
+        print("Story points already use", _safe(current), "Check access with pm doctor --guided.")
+        return
+    progress.start("Looking for numeric story point fields in Jira")
+    try:
+        fields = sources.fetch_fields(cfg["jira"])
+    except Exception:
+        sys.exit("Cannot read Jira fields. Check access with pm doctor --guided. Nothing saved.")
+    finally:
+        progress.finish()
+    pattern = dict(doctor.FIELD_HINTS)["story_points_field"]
+    choices = [(f"{field['name']} ({field['id']})", field["id"]) for field in fields
+               if pattern.search(field.get("name") or "")
+               and (field.get("schema") or {}).get("type") == "number"
+               and re.fullmatch("customfield_[0-9]+", field.get("id") or "")]
+    if not choices:
+        print("No matching numeric field. Confirm the field name and ID with your Jira administrator.")
+        return
+    field = _choose("Choose the field your team uses. If unsure, press Enter to stop.", choices)
+    updated, status = config_edit.set_jira_field_if_blank(text, "story_points_field", field)
+    expected = yaml.safe_load(text)
+    expected["jira"]["story_points_field"] = field
+    if status != "written" or yaml.safe_load(updated) != expected:
+        sys.exit("Cannot safely change the field. Nothing saved.")
+    return updated, [f"Read estimates from {field} across all configured Jira projects."]
+
+
 def _role(text, cfg):
     from core import config_template as ct
     role = _choose("Choose the default for help and reports. Current: " + (cfg.get("role") or "automatic"), [
@@ -385,6 +418,8 @@ def _daily(cfg):
         progress.finish()
         print(diagnostics.explain(error), "Membership incomplete. Check access with pm doctor --guided.")
         return
+    if not cfg["jira"].get("story_points_field"):
+        print("Estimates are unverified. Choose More options in setup to connect Jira story points.")
     if maintenance.consent("Open Today for these workstreams and save a new daily list?"):
         resources.check(cfg["_config_path"], cfg["_revision"])
         maintenance.invoke(cfg, "today", "--plain")
@@ -410,6 +445,7 @@ def _more():
                ("Collect or verify one approved source for search", "verify"),
                ("Choose default help and report style", "role"),
                ("Review optional automation", "timer"),
+               ("Connect Jira story points", "points"),
                ("Assess the Jira project", "assess")]
     return maintenance.choose("Optional setup", options)
 
@@ -443,21 +479,29 @@ def _refine(args, path, original, first=False):
                        ("Connect a Confluence page", "page"), ("Add a decision or risk register", "register"),
                        ("Check membership and open Today", "daily") if streams else
                        ("Assess the Jira project", "assess"),
-                       ("More options: AI, folders, search, reports, and automation", "more")]
+                       ("More options: AI, folders, search, reports, automation, and estimates", "more")]
             try:
                 kind = maintenance.choose("Continue setup or press Enter to finish", choices)
                 if kind == "more":
-                    kind = _more()
+                    try:
+                        kind = _more()
+                    except maintenance.Back:
+                        continue
             except maintenance.Back:
                 print("Setup closed. Use pm today for tasks or pm setup --guided to continue.")
                 return
         resources.check(path, cfg["_revision"])
-        if kind in ("product", "workstream", "page", "register", "role"):
+        if kind in ("product", "workstream", "page", "register", "role", "points"):
             text = original.decode("utf-8")
             if kind in ("product", "workstream"):
                 updated, preview = _portfolio(text, cfg, kind)
             elif kind == "role":
                 updated, preview = _role(text, cfg)
+            elif kind == "points":
+                result = _points(text, cfg)
+                if not result:
+                    return
+                updated, preview = result
             else:
                 updated, preview = _documentation(text, cfg, kind)
             if not _save(path, original, updated, args, preview):
@@ -503,7 +547,9 @@ def run(args, dest):
         template = Path(migrations.bundled_template_path())
         if path.resolve() == template.resolve():
             sys.exit("Choose a personal path. The bundled template cannot be edited.")
-        if original is not None and original != template.read_bytes():
+        # A Windows copy from pm init may use CRLF even when the wheel ships LF.
+        # Compare only for recognition. Atomic save still checks the original bytes.
+        if original is not None and original.replace(b"\r\n", b"\n") != template.read_bytes().replace(b"\r\n", b"\n"):
             return _refine(args, path, original)
         saved = _start(args, path, original)
         if saved:

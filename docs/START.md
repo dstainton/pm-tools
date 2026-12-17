@@ -18,8 +18,19 @@ Without a workstream, Today offers project assessment, setup, notes, recovery, a
 If the project has no suitable components, use an existing Jira label for the first workstream or stay with the project view.
 If you already use a custom grouping field, guided setup can take an exact field value. [Check membership settings](REFERENCE.md#products-and-workstreams).
 
+## Check story points
+
+If your team uses estimates, choose **More options** in `pm setup --guided`, then **Connect Jira story points**.
+Confirm the numeric field name and ID with your Jira administrator. The choice applies to all configured projects.
+Approve the preview only if they use the same field. If unsure, leave it blank.
+When estimates are required, unverified stories cannot pass that check. You can still review other gaps.
+After a change, run `pm lint --refresh` with a workstream to check the latest values.
+
 ## Something went wrong
 
+For a timeout, check network access and Jira service status before retrying. Keep your credentials in place.
+If a variable is missing, restore it under the same name in this terminal using your approved secret manager.
+For an expired token, renew it in that variable or in the private settings file where you originally saved it.
 For a denied sign-in, check the approved site, project, account, and token. Resolve access before trying again.
 After saving a project, use `pm doctor --guided` and choose **Check live access**. Press **m** to look through the menu.
 If an explicit file is missing, restore its path. [Check the settings location](REFERENCE.md#where-your-files-are) before making another copy.

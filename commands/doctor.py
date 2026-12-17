@@ -15,7 +15,7 @@ that is already set.
 """
 
 from core import resources
-from core.diagnostics import explain
+from core.diagnostics import classify, explain
 import os
 import re
 import sys
@@ -147,8 +147,14 @@ def _check_jira(cfg):
     try:
         me = sources.fetch_myself(cfg["jira"])
     except Exception as err:                       # noqa: BLE001
-        return _fail("jira", f"cannot connect ({explain(err)})",
-                     fix="pm setup --section jira"), None
+        cause = classify(err)
+        if cause == "login":
+            advice = "Check the account and renew the token in its original variable or private settings file."
+        elif cause in ("denied", "missing"):
+            advice = "Confirm the site and your permissions with the Jira administrator."
+        else:
+            advice = "Check network access and Jira service status, then retry."
+        return _fail("jira", f"cannot connect ({explain(err)})", note=advice), None
     name = me.get("displayName") or me.get("emailAddress") or "connected"
     return _ok("jira", f"connected as {name}"), me
 
@@ -161,12 +167,11 @@ def _check_projects(cfg):
             sources.fetch_project(cfg["jira"], project)
             bits.append(f"{project} ok")
         except Exception as err:                   # noqa: BLE001
-            bits.append(f"{project} MISSING")
+            bits.append(f"{project} unchecked. {explain(err)}")
             problems += 1
-            _ = err
     detail = " · ".join(bits) if bits else "(no project configured)"
     if problems:
-        return _fail("projects", detail, fix="pm setup --section jira")
+        return _fail("projects", detail, note="Check the project key and access, then retry pm doctor --guided.")
     return _ok("projects", detail)
 
 
@@ -679,7 +684,7 @@ def run(cfg, args):
     if getattr(args, "queries", None) is not None:
         status, _me = _check_jira(cfg)
         if status:
-            print("\nStopped here — fix Jira credentials and run again.")
+            print("\nStopped before further checks. Run pm doctor --guided to try again.")
             _print_fixes()
             sys.exit(1)
         sys.exit(_query_report(cfg, args.queries))
@@ -687,7 +692,7 @@ def run(cfg, args):
     status, _me = _check_jira(cfg)
     problems += status
     if status:
-        print("\nStopped here — fix Jira credentials and run again.")
+        print("\nStopped before further checks. Run pm doctor --guided to try again.")
         _print_fixes()
         sys.exit(1)
 

@@ -1,6 +1,6 @@
 # Install or update pm-tools
 
-**Already using pm-tools?** Go to [Update an existing installation](#update-an-existing-installation). For a pre-merge trial, follow the [adoption checklist](docs/ADOPTION.md).
+**Already using pm-tools?** Go to [Update an existing installation](#update-an-existing-installation). For a pre-merge trial, use the [M7 review checkout](docs/M7-REVIEW.md) and [adoption checklist](docs/ADOPTION.md).
 
 ## What you need
 
