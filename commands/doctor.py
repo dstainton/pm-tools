@@ -14,6 +14,7 @@ date, acceptance criteria or Epic Link, and prints a YAML snippet.
 that is already set.
 """
 
+from core import resources
 from core.diagnostics import explain
 import os
 import re
@@ -360,11 +361,7 @@ def _discover_fields(cfg, fields, write):
     if preview == text:
         print("\n  No blank field IDs to write.")
         return
-    folder = os.path.dirname(path) or "."
-    tmp = os.path.join(folder, f".{os.path.basename(path)}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(preview)
-    os.replace(tmp, path)
+    resources.save_settings(path, preview, text, cfg.get("_revision"))
     print(f"\n  Wrote blank field IDs in {path}.")
 
 

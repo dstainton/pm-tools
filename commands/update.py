@@ -27,6 +27,7 @@ comment (a shared Confluence space, registers, role) are not inserted
 either; `pm setup --section confluence` can write the space.
 """
 
+from core import resources
 from core.diagnostics import explain
 import difflib
 import os
@@ -273,45 +274,47 @@ def upgrade_config(path, dry_run=False, migrations=None, target=None,
         target = template_version(template_path)
     with open(template_path, "r", encoding="utf-8") as fh:
         template_text = fh.read()
-    with open(path, "r", encoding="utf-8") as fh:
-        original = fh.read()
-    version = read_version(original)
-    record = config_template.read_record(path)
-    first_record = record is None
-    if first_record:
-        record = config_template.assumed_record(original, template_text)
-    try:
-        updated, fill = bring_up_to_date(original, template_text, migrations, target)
-    except MigrationError as err:
-        sys.exit(f"Could not upgrade {path}: {explain(err)}\n"
-                 "The file was not changed.")
-    changed = updated != original
-    report = review_report(updated, template_text, record, fill)
+    with resources.guard(path):
+        resources.editable(path)
+        with open(path, "r", encoding="utf-8") as fh:
+            original = fh.read()
+        version = read_version(original)
+        record = config_template.read_record(path)
+        first_record = record is None
+        if first_record:
+            record = config_template.assumed_record(original, template_text)
+        try:
+            updated, fill = bring_up_to_date(original, template_text, migrations, target)
+        except MigrationError as err:
+            sys.exit(f"Could not upgrade {path}: {explain(err)}\n"
+                     "The file was not changed.")
+        changed = updated != original
+        report = review_report(updated, template_text, record, fill)
 
-    if dry_run:
-        if changed:
-            print(f"Would update {path}:")
-            diff = difflib.unified_diff(
-                redact(original).splitlines(), redact(updated).splitlines(),
-                fromfile=path, tofile=path, lineterm="")
-            print("\n".join(diff))
-        else:
-            print(f"Would not change {path}.")
-        _tell(report, template_text, updated, args, would=True)
-        return False
-
-    if changed:
-        if not _valid(updated):
+        if dry_run:
+            if changed:
+                print(f"Would update {path}:")
+                diff = difflib.unified_diff(
+                    redact(original).splitlines(), redact(updated).splitlines(),
+                    fromfile=path, tofile=path, lineterm="")
+                print("\n".join(diff))
+            else:
+                print(f"Would not change {path}.")
+            _tell(report, template_text, updated, args, would=True)
             return False
-        _atomic_write(path, updated)
-    if version < target:
-        print(f"Upgraded {path} to config_version {target}.")
-    elif changed:
-        print(f"Updated {path} (config_version {version}).")
-    else:
-        print(f"Config is current (config_version {version}).")
-    if first_record:
-        config_template.write_record(path, record)
+
+        if changed:
+            if not _valid(updated):
+                return False
+            _atomic_write(path, updated)
+        if version < target:
+            print(f"Upgraded {path} to config_version {target}.")
+        elif changed:
+            print(f"Updated {path} (config_version {version}).")
+        else:
+            print(f"Config is current (config_version {version}).")
+        if first_record:
+            config_template.write_record(path, record)
     _tell(report, template_text, updated, args)
     return changed
 
@@ -348,10 +351,8 @@ def _valid(text):
 
 def _atomic_write(path, text):
     folder = os.path.dirname(path) or "."
-    tmp = os.path.join(folder, f".{os.path.basename(path)}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with resources.replacement(path) as fh:
         fh.write(text)
-    os.replace(tmp, path)
 
 
 def run(args):
@@ -362,7 +363,8 @@ def run(args):
         sys.exit("Choose one of --code-only or --config-only.")
 
     if not config_only:
-        outcome = upgrade_code(dry_run=dry_run)
+        with resources.guard(sys.executable, "installation"):
+            outcome = upgrade_code(dry_run=dry_run)
         if outcome == "stop":
             sys.exit(1)
         if code_only or outcome == "preview":

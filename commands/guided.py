@@ -1,5 +1,6 @@
 """Guided setup keeps the proposed configuration in memory through approval."""
 
+from core import resources
 import getpass
 import os
 from pathlib import Path
@@ -63,9 +64,13 @@ def _save(path, original, text, args, preview):
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fh:
             temp = Path(fh.name)
             fh.write(text.encode("utf-8"))
-        if _read(path) != original:
-            sys.exit("Settings changed during setup. Nothing saved. Review the file and try again.")
-        os.replace(temp, path)
+            fh.flush()
+            os.fsync(fh.fileno())
+        with resources.guard(path):
+            resources.editable(path)
+            if _read(path) != original:
+                sys.exit("Settings changed during setup. Nothing saved. Review the file and try again.")
+            os.replace(temp, path)
         temp = None
     finally:
         if temp:

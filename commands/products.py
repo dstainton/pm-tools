@@ -18,6 +18,7 @@ would not load. Removing a product that workstreams still name is refused.
 (`jira.project`), not a one-project-per-product mapping.
 """
 
+from core import resources
 from core.diagnostics import explain
 import sys
 
@@ -63,7 +64,7 @@ def remove_entry_from_text(text, abbrev):
     return config_edit.remove_list_entry(text, "products", abbrev)
 
 
-def _write_checked(path, text):
+def _write_checked(path, text, original, cfg):
     try:
         parsed = yaml.safe_load(text)
     except yaml.YAMLError as err:
@@ -71,8 +72,7 @@ def _write_checked(path, text):
     if not isinstance(parsed, dict):
         sys.exit("Refusing to write: the edit would not be a config mapping.")
     config_core.validate(parsed)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    resources.save_settings(path, text, original, cfg.get("_revision"))
 
 
 def _list(cfg):
@@ -134,7 +134,7 @@ def _add(cfg, args):
         updated = add_entry_to_text(text, entry)
     except ValueError as err:
         sys.exit(f"Could not add the product: {explain(err)}.")
-    _write_checked(path, updated)
+    _write_checked(path, updated, text, cfg)
 
     print(f"Added {entry['abbrev']} ({entry['name']}) to {path}:\n")
     print("\n".join(_entry_lines(entry)))
@@ -165,7 +165,7 @@ def _remove(cfg, args):
         updated = remove_entry_from_text(text, abbrev)
     except ValueError as err:
         sys.exit(f"Could not remove the product: {explain(err)}.")
-    _write_checked(path, updated)
+    _write_checked(path, updated, text, cfg)
     print(f"Removed {abbrev} from {path}.")
 
 

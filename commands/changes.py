@@ -8,6 +8,7 @@ The first run uses `comments.report_days` and does not treat the open
 sprint, or the whole backlog, as new.
 """
 
+from core import resources
 from core.diagnostics import explain
 import datetime as dt
 import hashlib
@@ -664,6 +665,8 @@ def _checkpoint(cfg):
 
 
 def run(cfg, args):
+    path, _ = _checkpoint(cfg)
+    expected = resources.revision(path)
     path, previous = _checkpoint(cfg)
     if not isinstance(previous, dict):
         previous = {}
@@ -689,10 +692,11 @@ def run(cfg, args):
     out_path = output.place(
         cfg, f"changes_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with output.required_file(out_path, path) as fh:
-        fh.write(text)
-    terminal.show(text, args)
-    sys.stdout.flush()
-    if not resolved.get("explicit") and not payload.get("errors"):
-        state.save_state(path, _memory(payload, previous))
+    with resources.publishing(path, expected, out_path):
+        with output.required_file(out_path, path) as fh:
+            fh.write(text)
+        terminal.show(text, args)
+        sys.stdout.flush()
+        if not resolved.get("explicit") and not payload.get("errors"):
+            state.save_state(path, _memory(payload, previous))
     print(f"\nDone. Changes written to: {out_path}")

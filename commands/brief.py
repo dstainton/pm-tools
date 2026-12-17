@@ -6,6 +6,7 @@ attention. Debrief asks the local model to turn scribbles into a decision
 list and an action list; `--apply` creates the action tickets after a preview.
 """
 
+from core import resources
 from core.diagnostics import explain
 import contextlib
 import datetime as dt
@@ -614,6 +615,7 @@ def run_prep(cfg, args):
     checkpoint = _meeting_path(cfg, audience)
     cfg["_meeting_path"] = checkpoint
     cfg["_separate_scope"] = checkpoint != _state_path(cfg, audience)
+    expected = resources.revision(checkpoint)
     previous = state.load_checkpoint(checkpoint)
     level = prep_level(cfg, args, previous)
     from core import report_profiles
@@ -652,34 +654,35 @@ def run_prep(cfg, args):
     path = output.place(
         cfg, f"brief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with output.required_file(path, checkpoint) as fh:
-        fh.write(text)
-    terminal.show(text, args)
-    evidence = awareness.snapshot(evidence_cfg, args) if getattr(args, "topic", None) else None
-    _private_prep(cfg, args, sections, privacy, evidence)
-    if getattr(args, "save_private", None):
-        from core import private_context
-        private_context.save(cfg, args.save_private, "meeting", audience=audience, profile=level,
-                             product=args.product, workstream=args.workstream, topic=args.topic,
-                             note=args.note, since=str(window["start"]) if window.get("start") else None,
-                             streams=sorted(w["abbrev"] for w in cfg["_workstreams"]))
-        print("Private selection saved. Recheck with pm brief --reopen NAME.", file=sys.stderr, flush=True)
-    sys.stdout.flush()
-    if window and window.get("explicit"):
-        print(f"Window: {window['label']} (this run does not move the "
-              f"memory of when you last met {audience}).")
-    elif cfg.get("_brief_scope_changed"):
-        print("Different meeting scope. Meeting memory unchanged.")
-    elif cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"):
-        print("Incomplete source coverage. Meeting memory unchanged.")
-    else:
-        state.save_state(checkpoint, snapshot)
+    with resources.publishing(checkpoint, expected, path):
+        with output.required_file(path, checkpoint) as fh:
+            fh.write(text)
+        terminal.show(text, args)
+        evidence = awareness.snapshot(evidence_cfg, args) if getattr(args, "topic", None) else None
+        _private_prep(cfg, args, sections, privacy, evidence)
+        if getattr(args, "save_private", None):
+            from core import private_context
+            private_context.save(cfg, args.save_private, "meeting", audience=audience, profile=level,
+                                 product=args.product, workstream=args.workstream, topic=args.topic,
+                                 note=args.note, since=str(window["start"]) if window.get("start") else None,
+                                 streams=sorted(w["abbrev"] for w in cfg["_workstreams"]))
+            print("Private selection saved. Recheck with pm brief --reopen NAME.", file=sys.stderr, flush=True)
+        sys.stdout.flush()
+        if window and window.get("explicit"):
+            print(f"Window: {window['label']} (this run does not move the "
+                  f"memory of when you last met {audience}).")
+        elif cfg.get("_brief_scope_changed"):
+            print("Different meeting scope. Meeting memory unchanged.")
+        elif cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"):
+            print("Incomplete source coverage. Meeting memory unchanged.")
+        else:
+            state.save_state(checkpoint, snapshot)
     print(f"\nBrief written to: {path}")
     if getattr(args, "publish", False):
         from commands import publish as pub
         public_args = type(args)(**{k: v for k, v in vars(args).items()
                                    if k not in ("topic", "note", "retrieval", "documents", "save_private", "reopen")})
-        pub.publish_file(cfg, public_args, path, title=f"{audience} — {dt.date.today().isoformat()}",
+        pub.publish_file(cfg, public_args, path, prepared=text, title=f"{audience} — {dt.date.today().isoformat()}",
                          labels=["pm-report", "pm-brief"])
     return path
 
@@ -776,7 +779,7 @@ def run_debrief(cfg, args):
         cfg, f"debrief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
     body = render_debrief(audience, notes, extracted)
-    with open(out, "w", encoding="utf-8") as fh:
+    with resources.replacement(out) as fh:
         fh.write(body)
     terminal.show(body, args)
     print(f"\nDone. Debrief written to: {out}")

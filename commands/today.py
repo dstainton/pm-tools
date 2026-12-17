@@ -9,6 +9,7 @@ actions are written to `today.state_file` (default `~/.pm-tools/today.json`) so
 writes to Jira, and appends a line to the write log.
 """
 
+from core import resources
 import contextlib
 import datetime as dt
 import json
@@ -66,7 +67,11 @@ def save_actions(path, payload):
         return
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        state.save_state(path, payload, default=str)
+        with resources.guard(path, "daily actions"):
+            prior = state.load_checkpoint(path)
+            if prior.get("generated_at", "") > payload.get("generated_at", ""):
+                sys.exit("A newer daily list has been saved.")
+            state.save_state(path, payload, default=str)
     except (OSError, SystemExit):
         sys.exit(f"Could not save numbered actions to {path}. Previous selections unchanged. "
                  "Do not use the new numbers with pm do. Check permissions and free space, "
@@ -705,6 +710,7 @@ def _reserve_numbers(path, actions):
 
 
 def run_today(cfg, args):
+    started = dt.datetime.now(dt.timezone.utc).isoformat()
     machine = getattr(args, "json", False)
     if machine:
         # Progress and warnings go to stderr so stdout is only the JSON.
@@ -728,7 +734,7 @@ def run_today(cfg, args):
     save_actions(path, {
         "date": dt.date.today().isoformat(),
         "jira_site": cfg["jira"].get("base_url"),
-        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "generated_at": started,
         "actions": actions,
     })
     if not machine:

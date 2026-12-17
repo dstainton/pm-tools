@@ -5,6 +5,7 @@ answer, never to change them. Switching an existing model needs approval.
 When stdin is not a terminal, this names the flags and stops.
 """
 
+from core import resources
 from core.diagnostics import explain
 import os
 import sys
@@ -51,11 +52,6 @@ def _dest(args):
 def _read(path):
     with open(path, "r", encoding="utf-8") as fh:
         return fh.read()
-
-
-def _write(path, text):
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
 
 
 def _set_jira(text, key, value):
@@ -481,7 +477,7 @@ def _run_folder(args, dest, text):
         return
     if not _confirm_write(args, preview):
         return
-    _write(dest, updated)
+    resources.save_settings(dest, updated, text)
     print(f"Updated {dest}")
     for note in notes:
         print(f"  {note}")
@@ -507,7 +503,7 @@ def _run_drop_type(args, dest, text):
     preview = [f"confluence.{key}: drop {name}"]
     if not _confirm_write(args, preview):
         return True
-    _write(dest, updated)
+    resources.save_settings(dest, updated, text)
     print(f"Updated {dest}")
     print(f"  confluence.{key} removed {name}")
     return True
@@ -676,7 +672,7 @@ def _run_registers(args, dest, text):
         return
     if not _confirm_write(args, preview):
         return
-    _write(dest, updated)
+    resources.save_settings(dest, updated, text)
     print(f"Updated {dest}")
     for note in notes:
         print(f"  {note}")
@@ -987,7 +983,7 @@ def run(args):
         if os.path.exists(dest):
             sys.exit("A config appeared during setup. Check it and repeat setup.")
         init_cmd.run(type("A", (), {"path": dest, "force": False})())
-    _write(dest, text)
+    resources.save_settings(dest, text, original)
     print(f"Updated {dest}")
     for note in notes:
         print(f"  {note}")

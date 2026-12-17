@@ -7,6 +7,7 @@ Enter keeps what the file has. Every answer is checked before it is kept,
 and the file is written once, at the end.
 """
 
+from core import resources
 from core.diagnostics import explain
 import getpass
 import os
@@ -322,10 +323,8 @@ class Review:
 
 def _write(path, text):
     folder = os.path.dirname(path) or "."
-    tmp = os.path.join(folder, f".{os.path.basename(path)}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with resources.replacement(path) as fh:
         fh.write(text)
-    os.replace(tmp, path)
 
 
 def run(args, path, interactive, ask=None, secret=None, out=None):
@@ -339,6 +338,8 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
         sys.exit(f"No config at {path}.\nCreate one with:  pm setup")
     with open(template_path, "r", encoding="utf-8") as fh:
         template_text = fh.read()
+    expected = resources.revision(path)
+    reviewed = resources.revision(ct.record_path(path))
     with open(path, "r", encoding="utf-8") as fh:
         original = fh.read()
     record = ct.read_record(path) or ct.assumed_record(original, template_text)
@@ -389,16 +390,20 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
     problem = _problem(review.text)
     if problem and problem != _problem(original):
         sys.exit(f"Refusing to write: {problem}\nThe file was not changed.")
-    if review.text != original:
-        _write(path, review.text)
-        parts = []
-        if text != original:
-            parts.append("the upgrade and missing settings")
-        if review.changes:
-            parts.append(f"{review.changes} change{'s' if review.changes != 1 else ''} "
-                         "you made")
-        review.say(f"Saved {path}: " + " and ".join(parts) + ".")
-    else:
-        review.say(f"No change to {path}.")
-    ct.write_record(path, review.new_record(finished))
+    with resources.guard(path):
+        resources.editable(path)
+        resources.check(path, expected)
+        resources.check(ct.record_path(path), reviewed)
+        if review.text != original:
+            _write(path, review.text)
+            parts = []
+            if text != original:
+                parts.append("the upgrade and missing settings")
+            if review.changes:
+                parts.append(f"{review.changes} change{'s' if review.changes != 1 else ''} "
+                             "you made")
+            review.say(f"Saved {path}: " + " and ".join(parts) + ".")
+        else:
+            review.say(f"No change to {path}.")
+        ct.write_record(path, review.new_record(finished))
     review.say("Next: pm doctor")

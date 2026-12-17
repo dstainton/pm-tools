@@ -12,6 +12,7 @@ Non-interactive runs (tests, scripts) must pass `--yes` or `--dry-run`.
 A missing TTY without `--yes` is a refused write, not a hang.
 """
 
+from core import resources
 from core.diagnostics import explain
 import datetime as dt
 import json
@@ -109,7 +110,7 @@ def log_write(cfg, action, result=None, error=None):
             record["created"] = result.get("key")
         if result.get("id") and action.get("kind", "").startswith("publish"):
             record["published"] = result.get("id")
-    with open(path, "a", encoding="utf-8") as fh:
+    with resources.guard(path, "audit log"), open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record) + "\n")
 
 

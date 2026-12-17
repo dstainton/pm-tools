@@ -6,6 +6,7 @@ script registers Task Scheduler entries; elsewhere a crontab snippet is
 written next to the job list.
 """
 
+from core import resources
 from core.diagnostics import explain
 import json
 import os
@@ -100,7 +101,7 @@ def _write_cron(cfg, store):
     for job in store.get("jobs") or []:
         lines.append(f"# {job['name']}")
         lines.append(cron_line(job))
-    with open(path, "w", encoding="utf-8") as fh:
+    with resources.replacement(path) as fh:
         fh.write("\n".join(lines) + "\n")
     return path
 
@@ -146,6 +147,7 @@ def _unregister_windows(name):
     return None
 
 
+@resources.serialized(paths.schedule_path, "schedule")
 def _add(cfg, args):
     command = getattr(args, "target", None)
     if not command:
@@ -245,6 +247,7 @@ def _list(cfg, args):
               + (f" {extra}" if extra else ""))
 
 
+@resources.serialized(paths.schedule_path, "schedule")
 def _remove(cfg, args):
     name = getattr(args, "target", None)
     if not name:

@@ -101,3 +101,43 @@ class Collection(unittest.TestCase):
                 with self.assertRaises(requests.Timeout):
                     http.bounded_reads(http.send)(method, "https://example.test/issue")
                 self.assertEqual(call.call_count, count)
+
+
+class Concurrency(unittest.TestCase):
+    def test_processes(self):
+        import json
+        import subprocess
+        import sys
+        code = """
+import sys
+from types import SimpleNamespace
+from commands import inbox
+from core import decisions, model_cache
+root, n = sys.argv[1:]
+cfg = {"state": {"local_path": root}}
+inbox.run_note(cfg, SimpleNamespace(text=[n]))
+decisions.record(cfg, "accept", "APP-" + n, "ok")
+for i in range(10):
+    model_cache.store({"_model_cache_path": root}, "same", "", 0, n)
+"""
+        with tempfile.TemporaryDirectory() as root:
+            jobs = [subprocess.Popen([sys.executable, "-c", code, root, str(i)],
+                                     stdout=subprocess.DEVNULL) for i in range(4)]
+            self.assertEqual([job.wait(timeout=60) for job in jobs], [0]*4)
+            notes = json.loads(Path(root, "inbox.json").read_text())["notes"]
+            self.assertEqual([n["n"] for n in notes], [1, 2, 3, 4])
+            self.assertEqual(len(decisions.load({"state": {"local_path": root}})["decisions"]), 4)
+            self.assertEqual(len(list(Path(root).glob("*.json"))), 3)
+
+    def test_conflict(self):
+        from core import resources
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root, "settings")
+            path.write_text("external")
+            with self.assertRaises(SystemExit):
+                resources.save_settings(path, "overwrite", "original")
+            with self.assertRaises(OSError):
+                with resources.replacement(path) as file:
+                    file.write("partial")
+                    raise OSError
+            self.assertEqual(path.read_text(), "external")

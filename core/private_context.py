@@ -1,4 +1,5 @@
 """Local, user-named questions and selections. Never store retrieved passages."""
+from core import resources
 import json
 import re
 from pathlib import Path
@@ -19,9 +20,10 @@ def _path(cfg, name):
 def save(cfg, name, kind, **data):
     path = _path(cfg, name)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if path.exists():
-        raise ValueError("Name already saved. Choose a different name or use pm knowledge forget NAME --yes.")
-    state.save_state(str(path), dict(kind=kind, saved=knowledge.now(), **data))
+    with resources.guard(path, "private selection"):
+        if path.exists():
+            raise ValueError("Name already saved. Choose a different name or use pm knowledge forget NAME --yes.")
+        state.save_state(str(path), dict(kind=kind, saved=knowledge.now(), **data))
 
 
 def load(cfg, name, kind):
@@ -36,7 +38,9 @@ def load(cfg, name, kind):
 
 
 def forget(cfg, name):
-    _path(cfg, name).unlink()
+    path = _path(cfg, name)
+    with resources.guard(path, "private selection"):
+        path.unlink()
 
 
 def references(cfg, name, numbers):

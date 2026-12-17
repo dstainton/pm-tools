@@ -82,3 +82,33 @@ def replacement(path):
         if temp:
             with contextlib.suppress(OSError):
                 os.unlink(temp)
+
+
+def editable(path):
+    from core.migrations import bundled_template_path
+    if os.path.islink(path) or canonical(path) == canonical(bundled_template_path()):
+        sys.exit("Choose your personal settings file. Links and the installation template cannot be edited.")
+
+
+def save_settings(path, text, original, expected=None):
+    with guard(path):
+        editable(path)
+        if expected:
+            check(path, expected)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                if fh.read() != original:
+                    sys.exit("Settings changed. Review the current file before trying again.")
+        except OSError:
+            sys.exit("Settings unavailable. Check access before trying again.")
+        with replacement(path) as fh:
+            fh.write(text)
+
+
+@contextlib.contextmanager
+def publishing(checkpoint, expected, output):
+    if canonical(checkpoint) == canonical(output):
+        sys.exit("Output and checkpoint need different file names.")
+    with guard(checkpoint, "comparison memory"), guard(output, "report output"):
+        check(checkpoint, expected)
+        yield

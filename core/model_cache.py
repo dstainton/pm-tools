@@ -10,6 +10,7 @@ Lives under `cache.path/model`. `--cached` reuses a hit past the TTL.
 stored: the next run should try again.
 """
 
+from core import resources
 import json
 import os
 import time
@@ -85,10 +86,8 @@ def store(model_cfg, system_prompt, user_content, temperature, text):
     key = make_key(model_cfg, system_prompt, user_content, temperature)
     path = _file(model_cfg, key)
     record = {"key": key, "stored_at": time.time(), "text": text}
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with resources.replacement(path) as fh:
         json.dump(record, fh)
-    os.replace(tmp, path)
 
 
 def status_line(model_cfg):

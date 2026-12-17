@@ -8,6 +8,7 @@ Reads the workstream list from `cfg['_workstreams']`, which pm.py has already
 narrowed if --workstream was given.
 """
 
+from core import resources
 from core.diagnostics import explain
 import datetime as dt
 import re
@@ -914,6 +915,7 @@ def run(cfg, args):
     cfg = model.optional_drafting(_report_config(cfg, privacy), args)
     cfg["_products"] = [p for p, _ in product_core.group_workstreams(cfg, selected)]
     state_path = audience.state_path(cfg, who, args)
+    expected = resources.revision(state_path)
     previous = state.load_checkpoint(state_path)
     new_state = dict(previous)   # keep untouched workstreams' memory intact
 
@@ -1091,56 +1093,57 @@ def run(cfg, args):
     out_path = output.place(
         cfg, audience.output_name(cfg, who, dt.date.today().isoformat()),
         getattr(args, "out", None))
-    with output.required_file(out_path, state_path) as fh:
-        fh.write(report)
+    with resources.publishing(state_path, expected, out_path):
+        with output.required_file(out_path, state_path) as fh:
+            fh.write(report)
 
-    if getattr(args, "json", False):
-        import json
-        if privacy != "pm":
-            payload = _shared_export(who, window, report)
-        else:
-            payload = {"audience": who, "window": window, "products": [],
-                       "team_pages": team}
-            for product, streams in groups:
-                block = {"abbrev": product.get("abbrev") or "", "workstreams": [],
-                         "pages": _product_pages(prepared, streams)}
-                for ws in streams:
-                    row = next(r for w, r in prepared if w["abbrev"] == ws["abbrev"])
-                    section = next((body for w, body in sections if w["abbrev"] == ws["abbrev"]), "")
-                    block["workstreams"].append({
-                        "abbrev": ws["abbrev"],
-                        "epics": row.get("epics") or [],
-                        "pages": [it for it in row["items"] if it.get("source") != "Jira"
-                                  and not it.get("product_only")],
-                        "section": section,
-                    })
-                payload["products"].append(block)
-        if privacy == "pm" and (notice or limited or cfg.get("_register_incomplete")):
-            payload["warnings"] = ([notice] if notice else []) + (
-                ["Source coverage incomplete."] if limited or cfg.get("_register_incomplete") else [])
-        json_path = out_path.replace(".md", ".json")
-        if json_path == out_path:
-            json_path = out_path + ".json"
-        with output.required_file(json_path, state_path) as fh:
-            json.dump(payload, fh, default=str, indent=2)
-    if cfg.get("_register_incomplete"):
-        print("Register coverage incomplete. Previous report memory unchanged.")
-    elif limited:
-        print("Source coverage incomplete. Previous report memory unchanged.")
-    calls = int((cfg.get("model") or {}).get("_calls") or 0)
-    hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
-    print(f"{calls} model call(s), {hits} already cached.")
-    print(f"\nDone. Report written to: {out_path}")
-    shown, rest = terminal.preview(report)
-    print()
-    terminal.show(shown, args)
-    if rest:
-        print(f"\n({rest} more lines in the file.)")
-    sys.stdout.flush()
-    if not (window.get("explicit") or limited or cfg.get("_register_incomplete")):
-        state.save_state(state_path, new_state)
+        if getattr(args, "json", False):
+            import json
+            if privacy != "pm":
+                payload = _shared_export(who, window, report)
+            else:
+                payload = {"audience": who, "window": window, "products": [],
+                           "team_pages": team}
+                for product, streams in groups:
+                    block = {"abbrev": product.get("abbrev") or "", "workstreams": [],
+                             "pages": _product_pages(prepared, streams)}
+                    for ws in streams:
+                        row = next(r for w, r in prepared if w["abbrev"] == ws["abbrev"])
+                        section = next((body for w, body in sections if w["abbrev"] == ws["abbrev"]), "")
+                        block["workstreams"].append({
+                            "abbrev": ws["abbrev"],
+                            "epics": row.get("epics") or [],
+                            "pages": [it for it in row["items"] if it.get("source") != "Jira"
+                                      and not it.get("product_only")],
+                            "section": section,
+                        })
+                    payload["products"].append(block)
+            if privacy == "pm" and (notice or limited or cfg.get("_register_incomplete")):
+                payload["warnings"] = ([notice] if notice else []) + (
+                    ["Source coverage incomplete."] if limited or cfg.get("_register_incomplete") else [])
+            json_path = out_path.replace(".md", ".json")
+            if json_path == out_path:
+                json_path = out_path + ".json"
+            with output.required_file(json_path, state_path) as fh:
+                json.dump(payload, fh, default=str, indent=2)
+        if cfg.get("_register_incomplete"):
+            print("Register coverage incomplete. Previous report memory unchanged.")
+        elif limited:
+            print("Source coverage incomplete. Previous report memory unchanged.")
+        calls = int((cfg.get("model") or {}).get("_calls") or 0)
+        hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
+        print(f"{calls} model call(s), {hits} already cached.")
+        print(f"\nDone. Report written to: {out_path}")
+        shown, rest = terminal.preview(report)
+        print()
+        terminal.show(shown, args)
+        if rest:
+            print(f"\n({rest} more lines in the file.)")
+        sys.stdout.flush()
+        if not (window.get("explicit") or limited or cfg.get("_register_incomplete")):
+            state.save_state(state_path, new_state)
     if getattr(args, "publish", False):
         from commands import publish as pub
         print("Local report complete. Starting external publishing.")
-        pub.publish_file(cfg, args, out_path,
+        pub.publish_file(cfg, args, out_path, prepared=report,
                          labels=["pm-report", f"pm-audience-{who}"])

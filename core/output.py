@@ -5,6 +5,7 @@ in `output.directory` (default `~/.pm-tools/out`). An absolute path is used as
 given. `--out DIR` overrides the directory for one run.
 """
 
+from core import resources
 import os
 import sys
 from contextlib import contextmanager
@@ -48,7 +49,7 @@ def required_file(path, checkpoint):
             sys.exit("Output would overwrite the checkpoint. Choose another output file.")
         if os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(checkpoint)):
             sys.exit("Output and checkpoint need different file names.")
-        with open(path, "w", encoding="utf-8") as fh:
+        with resources.replacement(path) as fh:
             yield fh
     except (OSError, ValueError, TypeError):
         sys.exit(f"Could not write {path}. Check the output folder and available space. "

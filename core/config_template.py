@@ -11,6 +11,7 @@ config older than the record keeps working: the defaults of earlier releases
 in EARLIER_DEFAULTS stand in for it.
 """
 
+from core import resources
 import json
 import os
 import re
@@ -555,11 +556,9 @@ def write_record(config_path, record):
         "defaults": record.get("defaults", {}),
         "kept": sorted(set(record.get("kept", []))),
     }
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with resources.replacement(path) as fh:
         json.dump(body, fh, indent=2, sort_keys=True, default=str)
         fh.write("\n")
-    os.replace(tmp, path)
 
 
 def full_record(template_text, kept=()):

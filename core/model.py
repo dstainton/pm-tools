@@ -1,5 +1,6 @@
 """Chat requests and visible replies for the selected OpenAI-compatible server."""
 
+from core import resources
 from core.diagnostics import explain
 import ipaddress
 import json
@@ -241,10 +242,8 @@ def _remember_rate(model_cfg, elapsed):
         "measured": dt.date.today().isoformat(),
         "model": model_cfg.get("name") or "",
     }
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with resources.replacement(path) as fh:
         json.dump(record, fh)
-    os.replace(tmp, path)
 
 
 def optional_drafting(cfg, args):

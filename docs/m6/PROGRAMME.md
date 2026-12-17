@@ -13,3 +13,7 @@ Surface deadlines, stage, classified causes, committed progress, per-folder omis
 ### M6.3 | F04 F05 F10
 
 One transport retry layer for GET and the Jira search read. At most one retry per request and three per knowledge sync, persist long server waits, pause after repeated stalls. One final Jira reconciliation. Gate passed 51 tests. All 18 measured reference and membership digests match. See [raw baseline](performance/before.jsonl), [candidate](performance/after.jsonl) and [reproduction](../../scripts/measure_m6.py). Do not assume faster network collection.
+
+### M6.4 | F13 F14 F15 F16
+
+Per-path commit ownership, original-content checks, atomic replacement, private selection reservation, guarded schedule and comparison memory. The publish path compares rendered bytes before constructing an action. Gate passed 99 tests including four competing processes. These locks coordinate cooperating local processes. A synchronized replica on another machine is outside that guarantee.
