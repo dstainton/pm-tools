@@ -1,5 +1,7 @@
 # Search approved folders
 
+Direct SharePoint integration reads operational material through Microsoft Graph. This guide covers documents presented by the file system, including authorized local copies of synchronized libraries. Validate the provider before routine use.
+
 Check permission for **local copying, retention, indexing and any local embeddings** first. Access in Explorer alone is insufficient. Keep your private settings, inbox, state, exports and backups outside approved roots. Use a protected, encrypted device.
 
 1. Run `pm knowledge add-folder` in a private terminal. Give a specific absolute path such as `D:\Plans\Pilot` or `\\team\plans\Pilot`. For a synchronized library, use a folder already available offline. Choose a short, unique name.
@@ -21,7 +23,7 @@ Legacy Office, images, plugins and macros are outside extraction. A completed sc
 
 If disconnected, restore the approved connection or account and sync again. [Scheduled refresh](AUTOMATION.md#knowledge-refresh) can start over once if files change during an unfinished scan. For repeated changes, wait for a stable folder. For a reported limit, reduce the collection. Then run `pm knowledge sync --source files --restart` to recheck all approved folders. Unverified scans remain withheld. A renamed file gets a distinct reference. A missing file says nothing about why it disappeared.
 
-**Stop collection** by removing the relevant entry under `file_roots` in your private config before the next refresh. Pause scheduling while changing access. Use `pm knowledge purge --source files --yes` to clear **all** retained file evidence and its indexes. Sync again for remaining approved folders. Remove private selections separately. Review copies in logs and backups under local policy. No file evidence is eligible for a shared report.
+**Stop collection** by removing the relevant entry under `file_roots` in your private config before the next refresh. Pause scheduling while changing access. Use `pm knowledge purge --source files --yes` to clear **all** retained file evidence and its indexes. Sync again for remaining approved folders. Remove private selections separately. Review copies in logs and backups under local policy. No file evidence is eligible for a shared report. For [saved investigations](EVERYDAY.md#return-to-an-investigation), keep questions, inspection results, and private meeting output separate from distribution.
 
 ## Windows folder validation
 

@@ -5,9 +5,9 @@
 - `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
 - View stored notes with `pm inbox` without using a model. For drafts on active notes, request `pm inbox --suggest`. Filing with `pm inbox create` still requests a suggestion. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
-Once `pm setup` has run, these are the commands that fill a week.
+After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` for a workstream or `pm assess` for a project.
 
-- `pm today` each morning. `pm do N` for the number on the screen. `pm changes` shows changes since your last catch-up for that selection. A new product or workstream subset starts from the existing full comparison if available, then keeps its own date. It leaves the full comparison unchanged. If an older filtered run may have moved the shared date, use `pm changes --since YYYY-MM-DD` from the last known full review. `--since` and `--sprint` do not move comparison memory.
+- `pm today` each morning. Use `pm do 17` only if 17 is the action on your latest list. `pm changes` shows changes since your last catch-up for that selection. A new product or workstream subset starts from the existing full comparison if available, then keeps its own date. It leaves the full comparison unchanged. If an older filtered run may have moved the shared date, use `pm changes --since YYYY-MM-DD` from the last known full review. `--since` and `--sprint` do not move comparison memory.
 - `pm lint` prints the findings, then writes the file. Severity is a word (`Error`, `Warn`, `Review`).
 - `pm ready` is the team's working agreement, as a pass or a fail.
 - `pm refine` is the queue for titles, criteria, and estimates.
@@ -23,9 +23,9 @@ A Sprint is both the issues in it and the fortnight it covers. `--sprint 138` us
 
 ## Current matters
 
-Start with `pm today`. Use `pm do N` only for numbered actions. Check the separate current matters before reading recent movement. A Jira target on a numbered action is the recorded date. The proposed change still needs review. A blocking link identifies both tickets even when neither has a Blocked label. An unconfirmed link records the relationship. Check the named tickets in Jira before treating it as an outstanding blocker. Either endpoint can need verification. The view uses the configured workstream queries and accessible links. It cannot establish that every commitment is recorded.
+Start with `pm today`. Use the number shown beside an action. Check the separate current matters before reading recent movement. A Jira target on a numbered action is the recorded date. The proposed change still needs review. A blocking link identifies both tickets even when neither has a Blocked label. An unconfirmed link records the relationship. Check the named tickets in Jira before treating it as an outstanding blocker. Either endpoint can need verification. The view uses the configured workstream queries and accessible links. It cannot establish that every commitment is recorded.
 
-Wait for the daily list to finish before using its numbers. Each run reserves new numbers, so gaps are normal. If another run replaces your list, review the new list before acting. Never substitute the same position in a new list. The screen or JSON must print successfully before pm-tools replaces the selections used by `pm do`. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
+Wait for the daily list to finish before using its numbers. Each run reserves new numbers, so gaps are normal. If another run replaces your list, review the new list before acting. Never substitute the same position in a new list. The screen or JSON must print successfully before pm-tools replaces the action list. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
 
 The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The catalogue limit still applies. Leadership requests and urgent deadlines appear ahead of lower priority entries within their groups. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. Today never synchronizes or searches knowledge. `--json` stays actions only.
 
@@ -43,6 +43,18 @@ pm inbox list 7
 Use your actual note number. Either date also works on capture. Review defers attention until that local date. A deadline due within three days or already overdue always brings the reminder back. Clearing completes the reminder and removes both dates. The original text stays searchable.
 
 Protect the screen and logs. Default redirected daily output hides reminder text. **The expanded view includes private text even when redirected.** Check who can read your inbox folder before enabling shared state.
+
+## Return to an investigation
+
+Check `pm knowledge status` after a [manual or scheduled refresh](AUTOMATION.md#knowledge-refresh). Search Jira, Confluence, and [approved files](FILES.md) together. Use a distinctive issue key or subject.
+
+```text
+pm knowledge ask "What did the board approve for Juniper?" --lexical --save juniper
+pm knowledge resume juniper
+pm knowledge resume juniper --inspect 1
+```
+
+Resume checks current access and searches again. Inspect uses the original citation number. If the revision has changed, check the new evidence. A file may provide a lead while a cited decision or calculation remains useful in a partial answer. Check the original wording, effective date, and authority. Use `pm knowledge forget juniper --yes` to remove the selection.
 
 ## Private meeting preparation
 
@@ -65,7 +77,7 @@ Leadership and partner briefs use the corresponding report audience rules before
 
 A shorter document list alone does not stop the comparison date advancing. The brief considers the first five collected pages per product for its regular document section and applies audience filters. Internal views count omitted documents separately from register entries. Use `--documents` for all collected non-register document details privately. Truncated bodies, title-only reads and inaccessible pages still require checking the original. Use `--since YYYY-MM-DD` to revisit a period without moving meeting memory.
 
-A missing or stale snapshot leaves operational preparation available. Failed required output and detected incomplete register, page read or Jira limit checks leave comparison memory unchanged. Explicit windows leave memory unchanged too. Jira status comparisons use the previous meeting snapshot. A missing issue needs verification.
+For deliberate factual output, run `pm report --facts` or `pm brief --for Planning --facts`. A drafting failure stops further optional calls and labels the fallback. Check any earlier generated text. A missing or stale snapshot leaves operational preparation available. Failed required output and detected incomplete register, page read or Jira limit checks leave comparison memory unchanged. Explicit windows leave memory unchanged too. Jira status comparisons use the previous meeting snapshot. A missing issue needs verification.
 
 ### Synthetic walkthrough
 
@@ -113,7 +125,7 @@ With the M2.1 fix, only a missing `inbox.json` starts an empty inbox. If reading
 
 **If filing stops, check Jira before retrying.** An empty `inbox-N.pending` file beside the inbox protects note N from another submission. Check the reported issue key and Jira description against the note. The local `write-log.jsonl` may help, but a missing entry does not prove creation failed.
 
-- If the issue exists, record its key. After fixing local storage, use `pm inbox drop N` with the note number. This retires the note locally and clears the marker without changing Jira. It does not recreate a missing audit entry or attach the key to the note.
+- If the issue exists, record its key. After fixing local storage, use `pm inbox drop 7` with your note number with the note number. This retires the note locally and clears the marker without changing Jira. It does not recreate a missing audit entry or attach the key to the note.
 - If the outcome is unclear, leave the marker in place and ask the Jira administrator to verify. Only if no issue was created and no filing is running, remove that note's marker and retry.
 
 The inbox uses `state.shared_path` when configured. The write log stays local. Use one writer at a time and let shared folders finish syncing before switching devices.

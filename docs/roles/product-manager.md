@@ -8,12 +8,11 @@ report you get.
 
 ```text
 pm today
-pm do 2
 ```
 
-`pm today` is the Sprint Goal and a numbered list of what needs a decision.
-`pm do 2` carries out item 2 after showing you the change. It asks before
-it writes to Jira.
+Only act on a number from the latest successful screen. If the number is 17, use `pm do 17` and review the preview. Numbers can skip. Current risks, dependencies, and personal reminders are separate. [Find and complete a dated follow-up](../EVERYDAY.md#current-matters) without filing a ticket.
+
+Filtered catch-ups keep independent histories. [Save private meeting preparation](../EVERYDAY.md#private-meeting-preparation) for later and review `pm report --facts` before sharing.
 
 What changed since you last looked:
 

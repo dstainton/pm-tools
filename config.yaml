@@ -4,9 +4,9 @@
 #  Fill in the placeholders marked <LIKE_THIS>. One config drives every command.
 #  Keep this file private — it holds API tokens.
 #
-#  New here? Run `pm init` to copy this template to ~/.pm-tools/config.yaml, then edit
-#  that copy. Tip: instead of pasting tokens, set them as environment variables
-#  and reference them with ${ENV:VAR_NAME}. See the README.
+#  New here? Run `pm init` and leave this template untouched for
+#  `pm setup --guided`. Use ${ENV:VAR_NAME} to reference a token
+#  stored in an environment variable. See the installation guide.
 #
 #  config_version is the shape of this file. `pm update` adds every setting
 #  a newer template has and your file lacks, and lists defaults that changed.
@@ -17,30 +17,15 @@
 config_version: 7
 
 # ----------------------------------------------------------------------------
-#  1. The local model — Ollama, Qwen3 4B
-# ----------------------------------------------------------------------------
-#  The shipped default is the easy path: Ollama, and `qwen3:4b` (about
-#  2.5 GB). That fits a low-end laptop, including `pm warm`. Install
-#  Ollama, then `ollama pull qwen3:4b`.
-#
-#  Prompts and these sampling values assume Qwen in instruct (non-thinking)
-#  mode. A 27B model follows them more closely. On a 32 GB machine,
-#  Qwen3.8-27B works well — Ollama tag `qwen3.8:27b`, Lemonade's
-#  Qwen3.8-27B-GSQ-RCO-GGUF-IQ3_S, or setup-windows-qwen-large.ps1 — and
-#  `pm warm` uses a lot of that memory.
-#
-#  Thinking is off: a run that is allowed to think will spend its token
-#  budget inside <think> and return empty or half-cut JSON.
-#
-#  Official Qwen instruct profile, with a cooler temperature so a small
-#  quant stays on the schema. json_temperature is used by `pm refine`,
-#  `pm review`, `pm ready --deep`, and the Confluence page summaries and
-#  Epic matching in `pm report`, `pm brief`, and `pm warm --pages`.
-#  The Windows llama.cpp scripts still publish the alias qwen-local on
-#  port 8080. Point endpoint and name at that server if you use them.
+#  1. Optional local chat. Run pm setup --section model to select a server.
+#  Leave both fields blank for factual work without chat. An existing approved
+#  configuration can stay in place. Do not use a cloud-backed model or relay.
 model:
-  endpoint: "http://127.0.0.1:11434/v1/chat/completions"
-  name: "qwen3:4b"
+  endpoint: ""
+  name: ""
+  # Server sampling omits the sampling controls below, including JSON temperature.
+  # Use it with the runtime's own model profile. Existing tuning stays on disk.
+  server_sampling: false
   # Optional bearer token. Blank when the server does not check a key
   # (llama.cpp and Ollama by default). ${ENV:NAME} keeps the key out of
   # this file. Sent on chat and on GET /v1/models.
@@ -56,9 +41,8 @@ model:
   # The per-call timeout above still applies to each request.
   total_timeout: 3600
   enable_thinking: false
-  # While thinking is off, each prompt starts with /no_think so a Qwen3
-  # hybrid template skips its think block. Set false for a server that
-  # shows the token to the model as text.
+  # Legacy prompt prefix. Qwen4 and Qwen3.5 use structured controls instead.
+  # Set false for other models that display the prefix.
   no_think_suffix: true
 
 # Set true only after approving the local embedding server below to receive
@@ -67,7 +51,7 @@ knowledge:
   allow_embeddings: false
 
 # Shared embedding settings. Knowledge uses endpoint and model only.
-# Choose a private, batch-capable loopback server. Use a distinct model ID
+# Use a numeric loopback URL ending in /v1/embeddings. FLM uses single inputs. Use a distinct model ID
 # for new weights. The remaining fields belong to experimental discovery.
 classification:
   endpoint: "http://127.0.0.1:13305/v1/embeddings"
@@ -78,8 +62,7 @@ classification:
   timeout: 240
 
 # ----------------------------------------------------------------------------
-#  1b. Local servers `pm setup` probes, and which model size fits this machine
-# ----------------------------------------------------------------------------
+#  1b. Local discovery and approximate memory guidance
 local_models:
   # Servers `pm setup` probes. `endpoint` is the OpenAI-compatible
   # base, ending in /v1. Chat is that base plus /chat/completions.
@@ -88,6 +71,8 @@ local_models:
   # inserts the block only when it is missing. Delete `local_models:`
   # and run `pm update` to take the catalog shipped with the new program.
   endpoints:
+    - name: "Lemonade"
+      endpoint: "http://127.0.0.1:13305/v1"
     - name: "Ollama"
       endpoint: "http://127.0.0.1:11434/v1"
     - name: "llama.cpp"
@@ -98,32 +83,26 @@ local_models:
       endpoint: "http://127.0.0.1:8000/v1"
     - name: "Jan"
       endpoint: "http://127.0.0.1:1337/v1"
-    - name: "Lemonade"
+    - name: "Lemonade (legacy)"
       endpoint: "http://127.0.0.1:13305/api/v1"
     - name: "GPT4All"
       endpoint: "http://127.0.0.1:4891/v1"
   recommendations:
     # First row whose min_gib is <= installed RAM wins.
     # `models` are hints. A served id matches when the hint
-    # appears in it, ignoring case and - : _ / .
-    - min_gib: 48
-      models: ["qwen3-30b", "qwen3-32b", "qwen2.5-32b"]
-      note: "About 48 GB of RAM. A 30B-class model fits."
-    - min_gib: 32
-      models: ["qwen3.8-27b", "qwen3-27b", "qwen3-30b", "qwen3-32b"]
-      note: "About 32 GB of RAM. A 27B model fits, and pm warm will use a lot of that memory."
-    - min_gib: 24
-      models: ["qwen3-14b", "qwen2.5-14b"]
-      note: "About 24 GB of RAM. A 14B-class model fits."
-    - min_gib: 16
-      models: ["qwen3-8b", "qwen2.5-7b", "llama3.1-8b"]
-      note: "About 16 GB of RAM. An 8B-class model fits."
-    - min_gib: 8
-      models: ["qwen3-4b", "qwen2.5-3b", "llama3.2-3b"]
-      note: "About 8 GB of RAM. A 3B or 4B model fits."
+    # appears in it, ignoring case and - : _ / . Qwen4 requires a known build.
+    - min_gib: 60
+      models: ["Qwen4-35B-A3B-GGUF", "qwen4:35b-a3b", "qwen4:35b-a3b-q4_K_M", "qwen4:latest", "Qwen3.5-4B", "Qwen3.5-2B"]
+      note: "Check free memory and disk before Qwen4. Allow for context and other apps."
+    - min_gib: 14
+      models: ["Qwen3.5-4B", "Qwen3.5-2B"]
+      note: "Start with a quantized 4B or 2B model. Check available memory."
+    - min_gib: 7
+      models: ["Qwen3.5-2B"]
+      note: "Try a small 2B model or stay factual."
     - min_gib: 0
-      models: ["qwen3-1.7b", "qwen3-0.6b", "qwen2.5-1.5b"]
-      note: "Under 8 GB of RAM. Stay with a small model."
+      models: []
+      note: "Stay factual on a low-memory computer."
 
 # ----------------------------------------------------------------------------
 #  2. Jira (Cloud)
@@ -269,8 +248,7 @@ lint:
 #  5b. Review (used by `pm review`) — model-based judgement checks
 # ----------------------------------------------------------------------------
 review:
-  # How many issues to send to the model per call. Qwen3.8 Q3_K_M keeps to
-  # the JSON schema more reliably on small batches; 6-8 is the sweet spot.
+  # Issues per model request. Reduce this if structured replies are cut short.
   batch_size: 8
 
 # ----------------------------------------------------------------------------

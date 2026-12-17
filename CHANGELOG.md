@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Getting started and everyday work
+
+- M0 through M5 established a local-first direction, guided Jira Cloud setup, project assessment, and more reliable personal workflows. Add workstreams, Confluence pages, and registers progressively. M1.3 independent adoption and workplace validation remain pending.
+- Search authorized Jira and Confluence evidence with citations, exact revision checks, and explicit gaps. Hybrid ranking is opt-in. [ADR 0003](docs/decisions/0003-hybrid-knowledge.md) keeps conclusions deterministic.
+- Prepare private meetings and audience-specific team and leadership reports. Keep reviewed excerpts, permissions, and publication decisions separate from private notes.
+- [PR #126](https://github.com/dstainton/pm-tools/pull/126) added approved file collection, optional knowledge refresh, saved investigations and meetings, dated reminders, and factual preparation. Daily numbers survive interruptions without reuse. Filtered catch-ups preserve the full comparison. Briefs filter leadership material before drafting. Scheduled file scans can recover once from a changed inventory. Improved citations preserve more applicable wording.
+
+### Local inference and upgrades
+
+- New installations start with chat off. `pm setup --section model` checks local servers, offers platform and memory guidance, and separates chat from authorized embedding search. Qwen4 is an option on suitable hardware. Smaller models remain useful. FLM embedding requests use one input at a time.
+- Guided setup offers Qwen4 on suitable Lemonade and Ollama installations and excludes BF16 builds from recommendations. Loopback chat ignores environment proxies and automatic credentials. Doctor reports the requested thinking setting. Verify the effective behaviour in the server. Qwen4 drafts and page summaries are cached separately from earlier requests.
+- Updates preserve existing choices. Review changed defaults before switching. The chat and page caches now distinguish server and request settings, so the first run may need new calls. Legacy Windows Qwen scripts are historical. See [installation and recovery](INSTALL.md) and [first session](docs/START.md).
+
+### Other command changes
+
 - `pm changes` is the catch-up since you last ran it: decisions still open,
   issues added to or removed from the sprint, new Epics and backlog demand,
   and new or status-changed risks, decision notes, and ADRs. It writes a
@@ -54,19 +69,18 @@
   approximate counts. Statuses are grouped by Jira category by default;
   `assessment.dispositions` overrides that per status or per project. It
   makes no Jira writes and no model calls.
-- New `pm discover` (experimental) explores configured products and
-  workstreams, collects Jira and Confluence evidence into a local SQLite
-  index, and offers opt-in local-model reviews. Its candidates are
-  unconfirmed and are not a basis for configuration or ownership
-  decisions. See `docs/DISCOVER.md` and `docs/DISCOVERY-QUALITY.md`.
-- A separate `classification:` settings block configures a loopback-only
-  embedding endpoint for the experimental classifier prototype, run with
-  `python -m core.discovery_embedding_classifier`. No `pm` command reads
-  it yet.
-- Governance documents: `NORTH_STAR.md`, `ROADMAP.md`, `AGENTS.md`,
-  `docs/ARCHITECTURE.md`, decision records, and the CLI progress rules.
-  Phase 1 is recorded as complete, Phase 2 as active by owner-assigned
-  slice, and ADR 0001 as accepted for the strategic direction only.
+- The experimental `pm discover` command collected Jira and Confluence
+  evidence for configuration proposals. Semantic discovery remains frozen.
+  Its candidates cannot establish configuration or ownership.
+- With explicit authorization through `knowledge.allow_embeddings`,
+  `pm knowledge ask` uses `classification.endpoint` and `classification.model`
+  for local passage ranking. Those settings originated in the experimental
+  classifier. Use `--lexical` to skip embeddings.
+- The earlier Phase 1 and Phase 2 plan and ADR 0001 are historical.
+  [ADR 0002](docs/decisions/0002-evidence-first-knowledge.md) superseded
+  ADR 0001. [ADR 0003](docs/decisions/0003-hybrid-knowledge.md) governs
+  hybrid retrieval and deterministic reasoning. The [roadmap](ROADMAP.md)
+  records M0 through M5 acceptance and outstanding validation.
 - `docs/CUSTOMISING.md` explains how to override a prompt or query, and
   lists each query's placeholders. The guides, settings comments, and
   help text were corrected against the current commands.

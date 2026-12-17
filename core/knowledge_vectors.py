@@ -1,5 +1,6 @@
 """Opt-in ranking of authorized M3 passages with revision-bound SQLite vectors."""
 import json
+import math
 import re
 import sqlite3
 import struct
@@ -21,17 +22,29 @@ def encode(cfg, texts):
         raise ValueError("Unsupported local endpoint")
     with requests.Session() as client:
         client.trust_env = False
-        payload = dict(model=settings["model"], input=texts, encoding_format="float")
-        with client.post(url, json=payload, allow_redirects=False, stream=True, timeout=(2, 15)) as reply:
-            if reply.status_code != 200:
-                raise ValueError("Embedding request failed")
-            data = reply.raw.read(2097153)
-            if len(data) > 2097152:
-                raise ValueError("Embedding response too large")
-            rows = sorted(json.loads(data)["data"], key=lambda r: r["index"])
-            if [r["index"] for r in rows] != list(range(len(texts))):
-                raise ValueError("Incomplete embedding batch")
-            return [r["embedding"] for r in rows]
+        # FLM has historically timed out on lists, even for a one-item list.
+        single = settings["model"].lower().endswith("-flm") or settings["model"] == "embed-gemma:300m"
+        if single:
+            return [_request(client, settings["model"], url, text, 1)[0] for text in texts]
+        return _request(client, settings["model"], url, texts, len(texts))
+
+
+def _request(client, name, url, texts, count):
+    payload = dict(model=name, input=texts, encoding_format="float")
+    with client.post(url, json=payload, allow_redirects=False, stream=True, timeout=(2, 15)) as reply:
+        if reply.status_code != 200:
+            raise ValueError("Embedding request failed")
+        data = reply.raw.read(2097153)
+        if len(data) > 2097152:
+            raise ValueError("Embedding response too large")
+        rows = sorted(json.loads(data)["data"], key=lambda r: r["index"])
+        if any(type(r["index"]) is not int for r in rows) or [r["index"] for r in rows] != list(range(count)):
+            raise ValueError("Incomplete embedding batch")
+        vectors = [r["embedding"] for r in rows]
+        if any(not isinstance(v, list) or not v or any(type(n) not in (int, float)
+               or not math.isfinite(n) for n in v) for v in vectors):
+            raise ValueError("Invalid embedding")
+        return vectors
 
 
 def _windows(rows):

@@ -168,24 +168,24 @@ class FillTests(unittest.TestCase):
 class ReportTests(unittest.TestCase):
     def test_an_old_default_is_reported_and_a_chosen_value_is_not(self):
         with Folder() as f:
-            f.write(_filled_template().replace('name: "qwen3:4b"', 'name: "qwen-local"'))
+            f.write(_filled_template().replace('name: ""', 'name: "qwen-local"'))
             shown = _update(f.path)
             self.assertIn("model.name", shown)
             self.assertIn("still has the old default", shown)
             self.assertIn('name: "qwen-local"', f.read())
         with Folder() as f:
-            f.write(_filled_template().replace('name: "qwen3:4b"', 'name: "llama3.1:8b"'))
+            f.write(_filled_template().replace('name: ""', 'name: "llama3.1:8b"'))
             shown = _update(f.path)
             self.assertNotIn("model.name", shown)
 
     def test_the_record_tells_a_changed_default_from_a_chosen_value(self):
         with Folder() as f:
-            f.write(_filled_template().replace('name: "qwen3:4b"', 'name: "mine"'))
+            f.write(_filled_template().replace('name: ""', 'name: "mine"'))
             record = ct.full_record(_template())
             record["defaults"]["model.name"] = "older"
             ct.write_record(f.path, record)
             shown = _update(f.path)
-            self.assertIn('was "older", now "qwen3:4b"', shown)
+            self.assertIn('was "older", now ""', shown)
             self.assertIn('your own value, "mine"', shown)
 
     def test_old_names_and_retired_settings_are_listed(self):
@@ -255,12 +255,12 @@ class ReviewTests(unittest.TestCase):
     def test_review_sets_a_new_value_takes_a_new_default_and_records_it(self):
         with Folder() as f:
             text = _without(_filled_template(), WORK).replace(
-                'name: "qwen3:4b"', 'name: "qwen-local"')
+                'name: ""', 'name: "qwen-local"')
             f.write(text)
             shown, prompts, left = _review(f.path, ["d", "Engineering"])
             self.assertEqual(left, [])
             data = yaml.safe_load(f.read())
-            self.assertEqual(data["model"]["name"], "qwen3:4b")
+            self.assertEqual(data["model"]["name"], "")
             self.assertEqual(data["audiences"]["work"]["name"], "Engineering")
             self.assertIn("model.name", shown)
             self.assertIn("default changed", shown)
@@ -271,7 +271,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_enter_keeps_everything_and_the_file_is_unchanged(self):
         with Folder() as f:
-            f.write(_filled_template().replace('name: "qwen3:4b"', 'name: "qwen-local"'))
+            f.write(_filled_template().replace('name: ""', 'name: "qwen-local"'))
             before = f.read()
             shown, _prompts, _left = _review(f.path, [""])
             self.assertEqual(f.read(), before)

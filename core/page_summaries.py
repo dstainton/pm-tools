@@ -6,7 +6,7 @@ import json
 import os
 
 from core import cache as cache_core
-from core import model, pages, progress, prompts
+from core import model, model_cache, pages, progress, prompts
 
 
 PAGE_KINDS = ("decision", "risk", "dependency", "requirement", "design",
@@ -21,7 +21,10 @@ def store_path(cfg):
 
 def _record_path(cfg, page):
     account = cfg.get("confluence") or {}
-    key = cache_core.cache_key("page-summary", account.get("base_url"), account.get("email"),
+    settings = cfg.get("model") or {}
+    identity = model_cache.make_key(settings, prompts.get(cfg, "pages.summary"), "",
+                                    settings.get("json_temperature", 0.2))
+    key = cache_core.cache_key("page-summary", identity, account.get("base_url"), account.get("email"),
                                account.get("api_token"), page.get("page_id"), page.get("version"),
                                page.get("title"), page.get("body_text"))
     return os.path.join(store_path(cfg), key + ".json")

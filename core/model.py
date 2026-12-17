@@ -1,26 +1,11 @@
-"""The local-model call, shared by any command that needs inference.
+"""Chat requests and visible replies for the selected OpenAI-compatible server."""
 
-Talks to an OpenAI-compatible local endpoint (llama.cpp). Nothing leaves the
-machine beyond that server.
-
-Prompts and sampling are tuned for **Qwen3.8-27B Q3_K_M** in instruct
-(non-thinking) mode:
-
-* Qwen3.8 thinks by default. A Q3_K_M run that is allowed to think will spend
-  its token budget inside ``<think>`` and return empty or half-cut JSON. Every
-  request therefore turns thinking off, and any leftover think block is stripped.
-* Q3_K_M follows short, numbered instructions and a fill-in skeleton much more
-  reliably than a long essay of rules. Format goes last; one example is worth
-  a paragraph of description.
-* Official Qwen instruct sampling is temperature 0.7 / top_p 0.8 / top_k 20 /
-  presence_penalty 1.5. JSON calls drop the temperature further so a 3-bit
-  quant is less likely to invent keys or wrap the array in prose.
-"""
-
+import ipaddress
 import json
 import os
 import re
 import time
+from urllib.parse import urlsplit
 
 import requests
 
@@ -73,6 +58,10 @@ def message_text(payload):
             else:
                 parts.append(str(part))
         content = "".join(parts)
+    if not isinstance(content, str) or payload["choices"][0].get("finish_reason") == "length":
+        return ""
+    if re.search(r"<think>", _THINK_BLOCK.sub("", content), re.I):
+        return ""
     return strip_thinking(content)
 
 
@@ -92,7 +81,7 @@ def _with_no_think(model_cfg, user_content):
 
 
 def build_payload(model_cfg, system_prompt, user_content, temperature=None):
-    """OpenAI-compatible body, with Qwen3.8 instruct-mode knobs filled in."""
+    """Respect existing tuning. Newer Qwen templates use structured controls."""
     thinking = bool(model_cfg.get("enable_thinking", False))
     payload = {
         "model": model_cfg["name"],
@@ -113,6 +102,29 @@ def build_payload(model_cfg, system_prompt, user_content, temperature=None):
     top_k = model_cfg.get("top_k", 20)
     if top_k is not None:
         payload["top_k"] = top_k
+    name = str(model_cfg["name"]).lower()
+    if model_cfg.get("server_sampling"):
+        for field in ("temperature", "top_p", "top_k", "presence_penalty"):
+            payload.pop(field, None)
+    if "qwen4" in name or "qwen3.5" in name:
+        payload["messages"][1]["content"] = user_content
+        payload.pop("chat_template_kwargs")
+        try:
+            port = urlsplit(model_cfg.get("endpoint", "")).port
+        except ValueError:
+            port = None
+        if port == 13305:
+            payload["enable_thinking"] = thinking
+        elif port == 11434:
+            # Ollama resolves Qwen4's named levels literally. "none" only
+            # disables thinking for Boolean models such as Qwen3.5.
+            off = "off" if "qwen4" in name else "none"
+            payload["reasoning_effort"] = "high" if thinking else off
+        elif port == 52625:
+            if "qwen4" in name or not thinking:
+                payload["reasoning_effort"] = "high" if thinking else "none"
+        else:
+            payload["chat_template_kwargs"] = {"enable_thinking": thinking}
     return payload
 
 
@@ -238,7 +250,8 @@ def optional_drafting(cfg, args):
     """Keep failure state local to one report or meeting preparation."""
     model_cfg = dict(cfg.get("model") or {})
     model_cfg["_optional"] = True
-    model_cfg["_facts"] = bool(getattr(args, "facts", False))
+    model_cfg["_facts"] = bool(getattr(args, "facts", False) or model_cfg.get("endpoint") == ""
+                               or model_cfg.get("name") == "")
     model_cfg["_unavailable"] = False
     return dict(cfg, model=model_cfg)
 
@@ -260,6 +273,19 @@ def drafting_notice(cfg):
     return ""
 
 
+def _loopback(endpoint):
+    """Recognize local destinations without resolving configured server names."""
+    host = urlsplit(endpoint).hostname or ""
+    if host.rstrip(".") == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    return (mapped or address).is_loopback
+
+
 def call_model(model_cfg, system_prompt, user_content, temperature=None,
                use_cache=True):
     """Send one system+user turn and return the visible assistant text.
@@ -269,6 +295,8 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
     `pm doctor` passes use_cache=False so a ping times the model itself.
     """
     optional = model_cfg.get("_optional")
+    if not model_cfg.get("endpoint") or not model_cfg.get("name"):
+        return "" if optional else "_The model is off. Run pm setup --section model to enable local chat._"
     if optional and not all(k in model_cfg for k in ("name", "temperature", "max_tokens", "timeout", "endpoint")):
         model_cfg["_unavailable"] = True
         return ""
@@ -300,10 +328,14 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
             timeout = min(float(timeout), 30)
             if model_cfg.get("_deadline"):
                 timeout = min(timeout, max(0.1, model_cfg["_deadline"] - time.monotonic()))
-        resp = requests.post(model_cfg["endpoint"], json=payload,
-                             headers=headers, timeout=timeout)
-        resp.raise_for_status()
-        text = message_text(resp.json())
+        endpoint = model_cfg["endpoint"]
+        with requests.Session() as client:
+            if _loopback(endpoint):
+                client.trust_env = False
+            resp = client.post(endpoint, json=payload, headers=headers,
+                               timeout=timeout, allow_redirects=False)
+            resp.raise_for_status()
+            text = message_text(resp.json())
         if optional and not text:
             model_cfg["_unavailable"] = True
             return ""
@@ -313,7 +345,7 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
             model_cfg["_unavailable"] = True
             return ""
         if not isinstance(err, requests.RequestException):
-            raise
+            return "_The model returned an invalid reply._"
         return (f"_Could not reach the model endpoint ({err}). "
                 f"Is the local OpenAI-compatible server running?_")
     finally:
@@ -457,13 +489,13 @@ def ping(model_cfg):
     finally:
         progress.finish()
     elapsed = time.monotonic() - start
-    thinking = "thinking on" if model_cfg.get("enable_thinking") else "thinking off"
+    thinking = "on" if model_cfg.get("enable_thinking") else "off"
     if text.startswith("_Could not reach"):
         return False, f"{text} ({elapsed:.1f}s)"
-    if text.startswith("_The model returned an empty"):
-        return False, f"empty reply in {elapsed:.1f}s, {thinking}"
+    if text.startswith("_The model"):
+        return False, f"{text} ({elapsed:.1f}s)"
     _remember_rate(model_cfg, elapsed)
-    return True, f"answered in {elapsed:.1f}s, {thinking}"
+    return True, f"answered in {elapsed:.1f}s, thinking requested {thinking} (unverified)"
 
 
 def infer_leadership(model_cfg, product, facts, cfg=None):

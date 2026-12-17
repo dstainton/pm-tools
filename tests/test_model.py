@@ -1,8 +1,11 @@
+import io
+import os
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from core import model
-from commands import review
+from commands import doctor, review
 
 
 class FakeResponse:
@@ -77,21 +80,21 @@ class PayloadTests(unittest.TestCase):
 
     def test_json_calls_use_the_cooler_temperature(self):
         reply = {"choices": [{"message": {"content": "[]"}}]}
-        with patch("core.model.requests.post",
+        with patch("core.model.requests.Session.post",
                    return_value=FakeResponse(reply)) as post:
             model.call_model_json(cfg(), "sys", "[]")
         self.assertEqual(post.call_args.kwargs["json"]["temperature"], 0.2)
 
     def test_a_blank_api_key_sends_no_authorization_header(self):
         reply = {"choices": [{"message": {"content": "hello"}}]}
-        with patch("core.model.requests.post",
+        with patch("core.model.requests.Session.post",
                    return_value=FakeResponse(reply)) as post:
             model.call_model(cfg(api_key=""), "sys", "user", use_cache=False)
         self.assertNotIn("Authorization", post.call_args.kwargs["headers"])
 
     def test_api_key_is_sent_as_a_bearer_token(self):
         reply = {"choices": [{"message": {"content": "hello"}}]}
-        with patch("core.model.requests.post",
+        with patch("core.model.requests.Session.post",
                    return_value=FakeResponse(reply)) as post:
             model.call_model(cfg(api_key="secret"), "sys", "user", use_cache=False)
         self.assertEqual(
@@ -101,7 +104,7 @@ class PayloadTests(unittest.TestCase):
 class JsonParseTests(unittest.TestCase):
     def _parse(self, content):
         reply = {"choices": [{"message": {"content": content}}]}
-        with patch("core.model.requests.post", return_value=FakeResponse(reply)):
+        with patch("core.model.requests.Session.post", return_value=FakeResponse(reply)):
             return model.call_model_json(cfg(), "sys", "body")
 
     def test_plain_array(self):
@@ -190,6 +193,125 @@ class ReviewPromptTests(unittest.TestCase):
                  "acceptance_criteria": "", "description": "word " * 200}]
         trimmed = review.build_criteria_input(long)
         self.assertLess(len(trimmed), 800)
+
+
+class LocalCompatibilityTests(unittest.TestCase):
+    def test_qwen4_chat_and_structured_pm_tasks(self):
+        for port, option, value in [(13305, "enable_thinking", False), (11434, "reasoning_effort", "off"),
+                                    (8080, "chat_template_kwargs", {"enable_thinking": False})]:
+            settings = cfg(name="Qwen4-35B-A3B-GGUF", server_sampling=True,
+                           endpoint=f"http://127.0.0.1:{port}/v1/chat/completions")
+            response = FakeResponse({"choices": [{"message": {
+                "reasoning_content": "private", "content": '[{"summary":"Pilot approved"}]'}}]})
+            with patch("core.model.requests.Session.post", return_value=response) as post:
+                data, error = model.call_model_json(settings, "Summarize this decision", "Pilot approved")
+                self.assertIsNone(error)
+                self.assertEqual(data[0]["summary"], "Pilot approved")
+                body = post.call_args.kwargs["json"]
+                self.assertEqual(body[option], value)
+                self.assertEqual(body["messages"][1]["content"], "Pilot approved")
+                for field in ("temperature", "top_k", "top_p", "presence_penalty"):
+                    self.assertNotIn(field, body)
+                self.assertEqual(body["max_tokens"], 2048)
+
+    def test_thinking_requests_by_provider_and_family(self):
+        for port, name, field, off, on in (
+                (11434, "qwen4:35b-a3b", "reasoning_effort", "off", "high"),
+                (11434, "qwen3.5:2b", "reasoning_effort", "none", "high"),
+                (13305, "Qwen4-35B-A3B-GGUF", "enable_thinking", False, True),
+                (13305, "Qwen3.5-4B-FLM", "enable_thinking", False, True),
+                (52625, "qwen4-lowmem:35b-a3b", "reasoning_effort", "none", "high"),
+                (8080, "Qwen4-35B-A3B-GGUF", "chat_template_kwargs",
+                 {"enable_thinking": False}, {"enable_thinking": True})):
+            for enabled, value in [(True, on), (False, off)]:
+                with self.subTest(port=port, name=name, enabled=enabled):
+                    settings = cfg(endpoint=f"http://127.0.0.1:{port}/v1/chat/completions",
+                                   name=name, enable_thinking=enabled)
+                    body = model.build_payload(settings, "system", "Pilot approved")
+                    controls = {"enable_thinking", "reasoning_effort", "chat_template_kwargs"}
+                    self.assertEqual(controls.intersection(body), {field})
+                    self.assertEqual(body[field], value)
+                    self.assertEqual(body["messages"][1]["content"], "Pilot approved")
+                    self.assertEqual(body["temperature"], settings["temperature"])
+
+    def test_loopback_chat_and_doctor_ignore_proxies_and_netrc(self):
+        proxy = "http://proxy.invalid:8181"
+        env = dict(http_proxy=proxy, HTTP_PROXY=proxy, https_proxy=proxy, HTTPS_PROXY=proxy,
+                   ALL_PROXY=proxy, no_proxy="", NO_PROXY="")
+        reply = model.requests.Response()
+        reply.status_code = 200
+        reply._content = b'{"choices":[{"message":{"content":"pong","reasoning_content":"hidden"}}]}'
+        with patch.dict(os.environ, env), patch("requests.sessions.get_netrc_auth",
+                                                return_value=("unrelated", "password")) as netrc, \
+                patch("requests.adapters.HTTPAdapter.send", return_value=reply) as send:
+            for host in ("127.0.0.1", "localhost", "[::1]", "127.0.0.2", "[::ffff:127.0.0.1]"):
+                endpoint = f"http://{host}:11434/v1/chat/completions"
+                settings = cfg(name="qwen4:35b-a3b", endpoint=endpoint, timeout=60)
+                with redirect_stdout(io.StringIO()) as output:
+                    doctor._check_model(dict(model=settings))
+                self.assertIn("thinking requested off (unverified)", output.getvalue())
+                self.assertFalse(send.call_args.kwargs["proxies"])
+                self.assertEqual(send.call_args.kwargs["timeout"], 30)
+                request = send.call_args.args[0]
+                self.assertEqual(request.url, endpoint)
+                self.assertNotIn("Authorization", request.headers)
+                self.assertIn(b'"off"', request.body)
+                settings["api_key"] = "approved-key"
+                self.assertEqual(model.call_model(settings, "system", "user"), "pong")
+                self.assertEqual(send.call_args.args[0].headers["Authorization"], "Bearer approved-key")
+                self.assertFalse(send.call_args.kwargs["proxies"])
+                self.assertEqual(send.call_args.kwargs["timeout"], 60)
+            netrc.assert_not_called()
+            self.assertFalse(model._loopback("https://127.0.0.1.example/v1/chat/completions"))
+
+    def test_loopback_redirect_and_timeout_leave_drafting_factual(self):
+        for response in (model.requests.Timeout(), model.requests.Response()):
+            if isinstance(response, model.requests.Response):
+                response.status_code = 307
+                response.headers["Location"] = "https://other.invalid/chat"
+                response._content = b""
+            settings = cfg(_optional=True)
+            with patch("requests.adapters.HTTPAdapter.send", side_effect=[response]) as send:
+                self.assertEqual(model.call_model(settings, "system", "user"), "")
+                self.assertTrue(settings["_unavailable"])
+                self.assertEqual(send.call_count, 1)
+
+    def test_disabled_chat_and_incomplete_replies(self):
+        settings = cfg(endpoint="", name="")
+        with patch("core.model.requests.Session.post") as post:
+            self.assertTrue(model.facts_only(model.optional_drafting(dict(model=settings), None)))
+            self.assertIn("model is off", model.call_model(settings, "Summary", "Pilot"))
+            post.assert_not_called()
+        for reason, text in [("length", "partial"), ("stop", "<think>unfinished")]:
+            self.assertFalse(model.message_text(dict(choices=[dict(finish_reason=reason, message=dict(content=text))])))
+
+    def test_cache_separates_server_and_request_controls(self):
+        from core import model_cache
+        def key(**kwargs):
+            return model_cache.make_key(cfg(**kwargs), "system", "body", 0.4)
+        self.assertEqual(len({key(), key(endpoint="other"), key(api_key="a"),
+                              key(server_sampling=True), key(no_think_suffix=False)}), 5)
+
+    def test_qwen4_does_not_reuse_replies_from_older_thinking_controls(self):
+        from core import model_cache
+        with patch.object(model_cache, "cache_key") as key:
+            for name, version in [("qwen4:35b-a3b", "model-v3"), ("Qwen3.5-4B-FLM", "model-v2")]:
+                model_cache.make_key(cfg(name=name), "system", "body", 0.4)
+                self.assertEqual(key.call_args.args[0], version)
+
+    def test_flm_single_input_and_batch_contract(self):
+        from core import knowledge_vectors
+        settings = dict(model="embed-gemma-300m-FLM", endpoint="http://127.0.0.1:13305/v1/embeddings")
+        with patch("requests.Session") as session:
+            client = session.return_value.__enter__.return_value
+            reply = client.post.return_value.__enter__.return_value
+            reply.status_code = 200
+            reply.raw.read.return_value = b'{"data":[{"index":0,"embedding":[0.1,0.2]}]}'
+            self.assertEqual(knowledge_vectors.encode(dict(classification=settings), ["a", "b"]), [[0.1, 0.2]] * 2)
+            self.assertEqual([c.kwargs["json"]["input"] for c in client.post.call_args_list], ["a", "b"])
+            reply.raw.read.return_value = b'{"data":[{"index":0,"embedding":[NaN]}]}'
+            with self.assertRaises(ValueError):
+                knowledge_vectors.encode(dict(classification=settings), ["a"])
 
 
 if __name__ == "__main__":
