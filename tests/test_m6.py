@@ -202,3 +202,44 @@ class GuidedMaintenance(unittest.TestCase):
         from commands import maintenance
         with patch("commands.setup._tty", return_value=False), self.assertRaises(SystemExit):
             maintenance.run({}, object())
+
+
+class WikiRepair(unittest.TestCase):
+    def test_scope_link(self):
+        from commands import wiki_setup
+        base = "https://site.atlassian.net/wiki"
+        cfg = {"confluence": {"base_url": base}}
+        with patch("core.sources.fetch_confluence_page", return_value=fixtures.page("11", "")) as read:
+            with self.assertRaises(SystemExit):
+                wiki_setup.resolve(cfg, "https://other.atlassian.net/wiki/spaces/DOC/pages/11")
+            read.assert_not_called()
+            url = base + "/spaces/DOC/pages/11/old-title"
+            self.assertEqual(wiki_setup.resolve(cfg, url, "10")[1], "11")
+            for change in [dict(status="archived"), dict(id="22"), dict(ancestors=[])]:
+                read.return_value = dict(fixtures.page("11", ""), **change)
+                with self.assertRaises(SystemExit):
+                    wiki_setup.resolve(cfg, url, "10")
+            read.return_value = fixtures.page("11", "", type="folder")
+            self.assertEqual(wiki_setup.resolve(cfg, url.replace("/pages/", "/folders/"))[1], "11")
+
+    def test_redirect(self):
+        import requests
+        from core import sources
+        with patch("core.sources.requests.get") as get:
+            get.return_value.status_code = 302
+            with self.assertRaises(requests.HTTPError):
+                sources.send("GET", "https://example.test", auth=("test","test"))
+            self.assertFalse(get.call_args.kwargs["allow_redirects"])
+
+    def test_replacement_same_title(self):
+        f = fixtures.EvidenceTests()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.cfg["confluence"]["scopes"] = [dict(type="page_tree", title="Policy 10", space="DOC")]
+        with patch("core.sources.search_confluence_by_title", return_value=[{"id":"10"}]) as search, \
+                patch("core.sources.list_confluence_page_descendants", return_value=([], None)):
+            self.assertEqual(f.sync("confluence")["status"], "complete")
+            search.return_value = [{"id":"11"}]
+            f.pages["11"]["title"] = "Policy 10"
+            for restart in (False, True):
+                self.assertEqual(f.sync("confluence", restart=restart)["status"], "unavailable")

@@ -130,6 +130,10 @@ def resolve_root(cfg, reg):
         raw = sources.fetch_confluence_page(cfg, reg["page_id"])
         if not raw or str(raw.get("id")) != str(reg["page_id"]) or raw.get("status", "current") != "current":
             return None
+        if reg.get("under") or reg.get("under_id"):
+            ancestor = _resolve_under(cfg, reg, _register_space(cfg, reg))
+            if not ancestor or ancestor not in [str(a["id"]) for a in raw.get("ancestors", [])]:
+                return None
         root = _normalise_root(cfg, raw)
         if reg.get("space") and root.get("space") != reg["space"]:
             return None

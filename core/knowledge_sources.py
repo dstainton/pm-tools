@@ -263,19 +263,28 @@ class Feed:
             plan.append(scope)
         if not explicit:
             self._verify_parents(plan)
-        for reg in registers.settings(self.cfg):
-            if explicit and reg.get("page_id"):
+        for number, reg in enumerate(registers.settings(self.cfg), 1):
+            if explicit and reg.get("page_id") and not (reg.get("under_id") or reg.get("under")):
+                # Membership only. The independent inventory must itself prove
+                # current identity, space and ancestry. Never add a register root.
                 self.logs.append((str(reg["page_id"]), reg))
                 continue
             root = registers.resolve_root(self.cfg, reg)
             if not root:
-                raise ValueError("Unavailable register")
+                raise Fault("scope", f"Confluence register {number}")
             pid = str(root["page_id"])
             self.logs.append((pid, reg))
             if not explicit and not any(s.get("root_id") == pid or (
                     s["type"] == "space" and s["space"] == root["space"]) for s in plan):
                 plan.append(dict(type="page_tree", space=root["space"], root_id=pid,
                                  root_type=root.get("type") or "page", depth=reg["depth"]))
+        if explicit:
+            from core import confluence_tree as tree
+            if tree.has_team_page(self.cfg):
+                for rows, locate in ((self.products, tree.locate_product), (self.streams, tree.locate_workstream)):
+                    for row in rows.values():
+                        if row.get("confluence_page_id") and locate(self.cfg, row)["missing"]:
+                            raise Fault("scope", "Confluence membership")
         return plan
 
     def _verify_parents(self, plan):
@@ -340,6 +349,11 @@ class Feed:
     def _document(self, raw, scope, recovered=False):
         pid = _id(raw)
         meta = discovery_records.confluence_page(raw)
+        from core import confluence_tree as tree
+        if tree.skipped(self.cfg, raw.get("title"), pid,
+                        [a.get("title") for a in raw.get("ancestors", [])], meta["ancestor_ids"]):
+            yield None
+            return
         if (raw.get("status", "current") != "current" or
                 not meta["space"] or (scope.get("space") and meta["space"] != scope["space"])):
             yield None

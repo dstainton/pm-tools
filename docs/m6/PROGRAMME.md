@@ -25,3 +25,7 @@ Keep one comparable prior measurement on the scan, report observed declines with
 ### M6.6 | F18 F19 F20 F21 F23 F25
 
 Interactive Doctor inspects, defers, continues or verifies scoped work. The source boundary itself records pending verification even after a crash immediately following a settings replacement. Keep stopping, purging and forgetting distinct. Preserve the existing review ledger and record a paused review. Gate passed 87 tests. The first broader run exposed six compatibility regressions in editor calls, independent register roots and overly generic diagnostics, corrected and rerun across 111 tests. The link menu depends on M6.7.
+
+### M6.7 | F02 F06 F20 F23
+
+Check site, ID, type, current status, space and required parent before saving a reviewed stable link. Keep explicit trees independent and block substitution when a legacy plan changes identity. The first run attempted to refetch a membership-only register outside the explicit inventory. Restored verification through the authorized inventory for those IDs. The 80-test rerun passed. Real folder API availability and site-specific formats remain external.

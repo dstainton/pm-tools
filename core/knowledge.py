@@ -198,7 +198,7 @@ def status(db, cfg, sources=None):
     if sources is None:
         sources = available(db, cfg)
     return {s: {k: v for k, v in _scan(db, cfg, s).items()
-                if k not in ("generation", "cursor", "visited", "plan", "prior")}
+                if k not in ("bound_plan", "generation", "cursor", "visited", "plan", "prior")}
             for s in sources}
 
 
@@ -265,6 +265,7 @@ def _new_scan(state, started, prior=None):
     if state.get("finished"):
         previous = [state["indexed"], (state.get("files") or {}).get("unreadable", 0)]
     return dict(generation=uuid.uuid4().hex, started=started, cursor=None, visited=[],
+                bound_plan=state.get("bound_plan") or state.get("plan"),
                 comparison=previous, recovering=state["status"] in ("unavailable", "restricted", "stale"),
                 prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
                 scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
@@ -328,6 +329,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 if meta["locator"]["kind"] == "issue":
                     feed.issue_ids.add(str(meta["locator"]["source_key"]))
                     feed.issue_keys.add(meta["issue_key"].casefold())
+        if source == "confluence" and state.get("bound_plan") not in (None, feed.signature):
+            raise Fault("scope", "Confluence identity changed. Confirm a stable link")
         changed = state.get("inventory_changed") or state.get("plan", feed.signature) != feed.signature
         if changed and source in files:
             if not scheduled or state.get("restarted"):

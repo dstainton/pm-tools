@@ -221,7 +221,7 @@ def _check_append(text, updated, key, entry):
 def _documentation(text, cfg, kind):
     url = _field("Paste the Confluence page link: ")
     site, path = cloud_url(url)
-    match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/pages/([0-9]+)(?:/.*)?", path)
+    match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/(?:pages|folders)/([0-9]+)(?:/.*)?", path)
     if not match or site != cfg["jira"]["base_url"].rstrip("/").lower():
         sys.exit("Use a /wiki/spaces/SPACE/pages/123 link on the configured Jira Cloud site.")
     space, page_id = match.groups()
@@ -245,7 +245,9 @@ def _documentation(text, cfg, kind):
     try:
         probe = dict(cfg, confluence=block)
         page = sources.fetch_confluence_page(probe, page_id)
-        if (not page or str(page.get("id")) != page_id
+        if (not page or page.get("status", "current") != "current"
+                or page.get("type", "page") != ("folder" if "/folders/" in path else "page")
+                or str(page.get("id")) != page_id
                 or (page.get("space") or {}).get("key") != space):
             raise ValueError
     except Exception:
@@ -253,7 +255,12 @@ def _documentation(text, cfg, kind):
     finally:
         progress.finish()
     scope, code = _scope(cfg)
-    preview = [f"Confluence page: {wiki}/spaces/{space}/pages/{page_id}",
+    if scope and kind != "register":
+        from commands.wiki_setup import _parent
+        parent = _parent(probe, scope+"s", setup._row(cfg, scope, code))
+        if parent and parent not in [str(a.get("id")) for a in page.get("ancestors", [])]:
+            sys.exit("Page outside the expected hierarchy. Nothing saved.")
+    preview = [f"Confluence page: {site}{path}",
                f"Scope: {scope or 'team'} {code or ''}", "Login: [hidden]"]
     if kind == "register":
         category = _choose("Register type", [("Risks", "risk"), ("Decisions", "decision"),
