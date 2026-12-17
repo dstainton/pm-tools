@@ -79,3 +79,25 @@ class Collection(unittest.TestCase):
         with patch("shutil.get_terminal_size", return_value=os.terminal_size((11, 10))), \
                 patch.dict(progress._state, raw=None, width=100):
             self.assertLessEqual(len(progress._line("very long " * 10, " 2s")), 10)
+
+    def test_rate_limit_survives_invocation(self):
+        import requests
+        response = requests.Response()
+        response.status_code = 429
+        response.headers["Retry-After"] = "300"
+        with patch("core.sources.send", side_effect=requests.HTTPError(response=response)) as send:
+            state = self.f.sync()
+            self.assertIn("retry_at", state)
+            self.f.sync(restart=True)
+            self.assertEqual(send.call_count, 1)
+
+    def test_bounded_read_only(self):
+        from core import http
+        import requests
+        with patch("core.http.requests.request", side_effect=requests.Timeout) as call, \
+                patch("core.http.time.sleep"):
+            for method, count in [("PUT", 1), ("POST", 1), ("GET", 2)]:
+                call.reset_mock()
+                with self.assertRaises(requests.Timeout):
+                    http.bounded_reads(http.send)(method, "https://example.test/issue")
+                self.assertEqual(call.call_count, count)

@@ -23,7 +23,7 @@ import requests
 
 from core import audience, queries
 from core.cache import cache_key
-from core.http import retry_after_seconds
+from core import http
 
 
 def send(method, url, **kwargs):
@@ -35,17 +35,7 @@ def send(method, url, **kwargs):
     kwargs.setdefault("timeout", 60)
     func = {"GET": requests.get, "POST": requests.post,
             "PUT": requests.put}[method.upper()]
-    response = func(url, **kwargs)
-    if getattr(response, "status_code", None) != 429:
-        return response
-    wait = retry_after_seconds(response)
-    time.sleep(wait)
-    response = func(url, **kwargs)
-    if getattr(response, "status_code", None) == 429:
-        raise requests.HTTPError(
-            f"Rate limit (429) after waiting {wait}s. Try again shortly.",
-            response=response)
-    return response
+    return http.request(func, method.upper(), url, **kwargs)
 
 
 # ---------------------------------------------------------------------------

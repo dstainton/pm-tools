@@ -246,6 +246,10 @@ def _print(data):
             print("  " + limitation)
         if state.get("restarted"):
             print("  Inventory changed. Restarted once with a fresh scan.")
+        if state.get("retry_at"):
+            print("  Earliest retry " + state["retry_at"])
+        if state.get("automatic"):
+            print("  " + state["automatic"])
         if state.get("reason"):
             print("  " + state["reason"])
     if not coverage or any(s["status"] != "complete" for s in coverage.values()):

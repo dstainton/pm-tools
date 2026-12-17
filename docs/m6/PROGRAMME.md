@@ -9,3 +9,7 @@ Pinned paths fail before dispatch. New schedules carry the selected file. Reject
 ### M6.2 | F04 F06 F08 F10 F12 F17 F18 F22
 
 Surface deadlines, stage, classified causes, committed progress, per-folder omissions and unknown descendants. Count distinct Jira memberships, fail on project enumeration errors and keep unused registers out of repairs. Fit live progress to current terminal columns. Linux gate passed 49 tests plus nine focused checks. PowerShell resize and assistive technology observation remain open.
+
+### M6.3 | F04 F05 F10
+
+One transport retry layer for GET and the Jira search read. At most one retry per request and three per knowledge sync, persist long server waits, pause after repeated stalls. One final Jira reconciliation. Gate passed 51 tests. All 18 measured reference and membership digests match. See [raw baseline](performance/before.jsonl), [candidate](performance/after.jsonl) and [reproduction](../../scripts/measure_m6.py). Do not assume faster network collection.

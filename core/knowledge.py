@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from core.diagnostics import Fault, classify, explain
 from pathlib import Path
 
-from core import discovery_fts as fts, paths, sources
+from core import discovery_fts as fts, paths, sources, http
 
 SOURCES = ("jira", "confluence")
 MAX_AGE = 86400
@@ -120,7 +120,7 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None):
     try:
         for source, prior in states.items():
             if not restart:
-                if scheduled and prior.get("restart_required"):
+                if scheduled and (prior.get("restart_required") or prior["status"] == "restricted"):
                     note(f"{source}: {prior['reason']}")
                     continue
                 if scheduled and prior["status"] == "stale" and not prior.get("finished"):
@@ -268,6 +268,7 @@ def _new_scan(state, started, prior=None):
                 status="interrupted", failed=0, uncommitted=0, reason="")
 
 
+@http.bounded_reads
 def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *, scheduled=False):
     """Commit each inventory page, its children and its continuation as a unit."""
     from core import knowledge_sources, file_sources
@@ -279,13 +280,18 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
     with db:
         db.execute("BEGIN IMMEDIATE")
         state = _scan(db, cfg, source)
+        if state.get("retry_at") and now() < state["retry_at"]:
+            return status(db, cfg, [source])[source]
+        if scheduled and not restart and state.get("stalls", 0) >= 3:
+            return status(db, cfg, [source])[source]
         if not restart and state.get("restart_required"):
             return status(db, cfg, [source])[source]
         if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
             state = _new_scan(state, now(), prior)
         else:
-            state.update(status="interrupted", failed=0, uncommitted=0, reason="")
+            state.pop("retry_at", None)
+            state.update(status="interrupted", automatic="", failed=0, uncommitted=0, reason="")
         _save(db, source, signature, state)
     pending = 0
     recovery = {}
@@ -363,10 +369,16 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                                           skipped_files=feed.coverage["skipped_files"] + state["excluded"])
                 state["pages"] += 1
                 state["duration_seconds"] = _elapsed(state)
-                state.update(stage="saved", cause=None)
+                state.update(stage="saved", cause=None, stalls=0)
                 state["cursor"] = following
                 state["visited"].append(digest(following))
-                _counts(db, state)
+                if following is None or source != "jira":
+                    _counts(db, state)
+                else:
+                    # Each issue and child has a unique verified identity and a title.
+                    # Reconcile with FTS before making anything readable.
+                    state.update(committed=state["retrieved"], indexed=state["retrieved"],
+                                 metadata_only=state["empty"])
                 if following is None:
                     state["removed"] = _remove(db, source, state["generation"])
                     state.update(status="complete", finished=now(), visited=[], prior=None)
@@ -389,6 +401,13 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
     except Exception as exc:
         recovery.update(cause=classify(exc), stage=getattr(exc, "stage", None) or stage)
         code = getattr(getattr(exc, "response", None), "status_code", None)
+        if code in (429, 503):
+            seconds = http.retry_after_seconds(exc.response)
+            try:
+                deadline = datetime.now(timezone.utc) + timedelta(seconds=seconds)
+            except OverflowError:
+                deadline = datetime.max.replace(tzinfo=timezone.utc)
+            recovery["retry_at"] = deadline.isoformat()
         if isinstance(exc, file_sources.InventoryChanged):
             outcome = "unavailable"
             if state.get("restarted"):
@@ -419,6 +438,13 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         db.execute("BEGIN IMMEDIATE")
         saved = _scan(db, cfg, source)
         if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
+            if outcome != "partial":
+                stalls = saved.get("stalls", 0) + 1
+                recovery["stalls"] = stalls
+                if stalls >= 3 or outcome == "restricted" or recovery.get("restart_required"):
+                    recovery["automatic"] = "Automatic continuation paused. Review access and retry manually."
+                else:
+                    recovery["automatic"] = "A configured refresh can retry at its next eligible run."
             saved.update(status=outcome, duration_seconds=_elapsed(saved), reason=reason, uncommitted=pending, failed=int(outcome != "partial"),
                          **recovery)
             _save(db, source, signature, saved)
