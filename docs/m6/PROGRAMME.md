@@ -21,3 +21,7 @@ Per-path commit ownership, original-content checks, atomic replacement, private 
 ### M6.5 | F08 F10 F11 F17 F18 F19 F23
 
 Keep one comparable prior measurement on the scan, report observed declines without projecting missing populations, distinguish timer starts from manual refresh, and qualify empty answers. Deferral suppresses the repeated suggestion only. Linux gate passed 49 tests including controlled timer, repeated failure, recovery and coverage change. Actual scheduler starts remain unobserved.
+
+### M6.6 | F18 F19 F20 F21 F23 F25
+
+Interactive Doctor inspects, defers, continues or verifies scoped work. The source boundary itself records pending verification even after a crash immediately following a settings replacement. Keep stopping, purging and forgetting distinct. Preserve the existing review ledger and record a paused review. Gate passed 87 tests. The first broader run exposed six compatibility regressions in editor calls, independent register roots and overly generic diagnostics, corrected and rerun across 111 tests. The link menu depends on M6.7.

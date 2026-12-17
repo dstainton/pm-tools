@@ -365,6 +365,7 @@ def build_parser():
 
     p_doctor = sub.add_parser("doctor", parents=[help_opts, common],
                               help="Verify config, Jira, statuses, fields, model, cache")
+    p_doctor.add_argument("--guided", action="store_true", help="Review and repair collection in a private terminal")
     p_doctor.add_argument("--discover-fields", action="store_true",
                           help="List custom-field IDs that look like story "
                                "points, start date, or acceptance criteria")
@@ -950,10 +951,10 @@ def main():
         sys.exit(explain(error))
 
 
-def _main():
+def _main(argv=None):
     configure_stdio()
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     command = getattr(args, "command", None)
     advanced = "--advanced" in sys.argv[1:]
@@ -980,7 +981,10 @@ def _main():
     if command in ("init", "setup", "update") and (chosen or "PM_CONFIG" in os.environ):
         pin = resolve_config_path(chosen)
         update.user_config_path(pin)
-        load_config(pin)
+        if command == "update":
+            update.preflight(pin)
+        else:
+            load_config(pin)
         if getattr(args, "path", None) and os.path.abspath(os.path.expanduser(args.path)) != pin:
             sys.exit("The selected configuration conflicts with --path. Choose one file.")
         args.path = pin

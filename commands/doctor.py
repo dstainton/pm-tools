@@ -637,6 +637,9 @@ def _check_registers(cfg):
 
 
 def run(cfg, args):
+    if getattr(args, "guided", False):
+        from commands import maintenance
+        return maintenance.run(cfg, args)
     prompt_id = getattr(args, "prompts", None)
     if prompt_id is not None:
         sys.exit(_prompt_report(cfg, prompt_id))

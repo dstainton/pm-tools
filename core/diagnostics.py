@@ -32,6 +32,9 @@ def classify(exc):
     if isinstance(exc, Fault):
         return exc.code
     code = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(exc, requests.HTTPError) and code is None:
+        first = str(exc).split(" ", 1)[0]
+        code = int(first) if first in ("401", "403", "404", "429") else None
     if code in (401, 403, 404, 429):
         return {401: "login", 403: "denied", 404: "missing", 429: "rate"}[code]
     if code in (500, 502, 503, 504):
@@ -50,4 +53,6 @@ def classify(exc):
 
 
 def explain(exc):
-    return MESSAGES[classify(exc)]
+    cause = classify(exc)
+    prefix = "HTTP 403. " if cause == "denied" and isinstance(exc, requests.HTTPError) else ""
+    return prefix + MESSAGES[cause]

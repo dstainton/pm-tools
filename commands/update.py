@@ -355,6 +355,16 @@ def _atomic_write(path, text):
         fh.write(text)
 
 
+def preflight(path):
+    """Older settings may only validate after their documented migrations."""
+    from core.migrations import MIGRATIONS
+    with open(path, encoding="utf-8") as fh:
+        original = fh.read()
+    with open(bundled_template_path(), encoding="utf-8") as fh:
+        updated, _ = bring_up_to_date(original, fh.read(), MIGRATIONS, template_version(bundled_template_path()))
+    _valid(updated)
+
+
 def run(args):
     code_only = getattr(args, "code_only", False)
     config_only = getattr(args, "config_only", False)
@@ -375,4 +385,15 @@ def run(args):
         return
 
     path = user_config_path(getattr(args, "config", None))
-    upgrade_config(path, dry_run=dry_run, args=args)
+    changed = upgrade_config(path, dry_run=dry_run, args=args)
+    if not dry_run:
+        from core import health
+        if not os.path.isfile(path):
+            return
+        current = config_core.load_config(path)
+        print("Configuration migrated." if changed else "Configuration unchanged.")
+        print("Existing settings retained. Optional local inference and embeddings require your choice.")
+        print("Review optional settings and verification with pm doctor --guided.")
+        warning = health.summary(current)
+        if warning:
+            print(warning)

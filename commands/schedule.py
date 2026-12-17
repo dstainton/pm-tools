@@ -128,8 +128,9 @@ def _register_windows(job):
     except (OSError, subprocess.SubprocessError) as exc:
         return f"PowerShell could not run: {explain(exc)}"
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip().splitlines()
-        return detail[-1] if detail else f"PowerShell exited with {result.returncode}"
+        if (result.stderr or "").strip() == "Access is denied.":
+            return "Access is denied."
+        return f"PowerShell exited with {result.returncode}"
     return None
 
 
@@ -142,8 +143,9 @@ def _unregister_windows(name):
     except (OSError, subprocess.SubprocessError) as exc:
         return f"schtasks could not run: {explain(exc)}"
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip().splitlines()
-        return detail[-1] if detail else f"schtasks exited with {result.returncode}"
+        if (result.stderr or "").strip() == "Access is denied.":
+            return "Access is denied."
+        return f"schtasks exited with {result.returncode}"
     return None
 
 

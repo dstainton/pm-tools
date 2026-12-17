@@ -174,3 +174,31 @@ class Stewardship(unittest.TestCase):
             self.assertIn("unconfirmed", health.automation(cfg, datetime(2025,1,2,tzinfo=timezone.utc)))
             schedule._save(cfg, dict(jobs=[dict(job, registration="failed")]))
             self.assertIn("failed", health.automation(cfg))
+
+
+class GuidedMaintenance(unittest.TestCase):
+    def test_approval_and_cancellation(self):
+        from commands import maintenance
+        f = fixtures.EvidenceTests()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        with patch.object(maintenance, "consent", return_value=False):
+            maintenance.verify(f.cfg, "jira")
+        self.assertEqual(maintenance.health.inspect(f.cfg)["jira"]["status"], "not collected")
+        with patch.object(maintenance, "consent", return_value=True):
+            maintenance.verify(f.cfg, "jira")
+        self.assertEqual(maintenance.health.inspect(f.cfg)["jira"]["status"], "complete")
+
+    def test_patch_preserves_login_and_comments(self):
+        from core import config_patch
+        import yaml
+        original = "jira:\n  api_token: ${ENV:SECRET} # keep\nfile_roots: [] # user\n"
+        changed = config_patch.change(original, ["file_roots"], [dict(name="Test")])
+        self.assertIn("api_token: ${ENV:SECRET} # keep", changed)
+        self.assertIn("# user", changed)
+        self.assertEqual(yaml.safe_load(changed)["file_roots"][0]["name"], "Test")
+
+    def test_no_unattended_prompts(self):
+        from commands import maintenance
+        with patch("commands.setup._tty", return_value=False), self.assertRaises(SystemExit):
+            maintenance.run({}, object())

@@ -406,4 +406,11 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
         else:
             review.say(f"No change to {path}.")
         ct.write_record(path, review.new_record(finished))
-    review.say("Next: pm doctor")
+    from core import health, config
+    try:
+        cfg = config.load_config(path)
+        if health.read(cfg).get("review") or not finished:
+            health.remember(cfg, review=not finished)
+    except (OSError, SystemExit, ValueError):
+        review.say("Check the saved configuration before verification.")
+    review.say("Next: pm doctor --guided")

@@ -118,7 +118,7 @@ def remove_entry_from_text(text, abbrev):
     return config_edit.remove_list_entry(text, "workstreams", abbrev)
 
 
-def _write_checked(path, text, original, cfg):
+def _write_checked(path, text, original=None, cfg=None):
     """Validate the edited config before it replaces the file on disk."""
     try:
         parsed = yaml.safe_load(text)
@@ -129,7 +129,10 @@ def _write_checked(path, text, original, cfg):
                  "Add another one before removing the last.")
     config_core.validate(parsed)
 
-    resources.save_settings(path, text, original, cfg.get("_revision"))
+    if original is None:
+        with open(path, encoding="utf-8") as fh:
+            original = fh.read()
+    resources.save_settings(path, text, original, (cfg or {}).get("_revision"))
 
 
 def _add(cfg, args):
@@ -169,6 +172,8 @@ def _add(cfg, args):
     try:
         updated = add_entry_to_text(text, entry)
     except ValueError as err:
+        if "already exists" in str(err):
+            sys.exit("That abbreviation already exists. Choose another one.")
         sys.exit(f"Could not add the workstream: {explain(err)}.")
     _write_checked(path, updated, text, cfg)
 
