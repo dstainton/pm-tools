@@ -64,8 +64,26 @@ def _unsafe(info):
                 or getattr(info, "st_file_attributes", 0) & _WITHHOLD)
 
 
+def availability(info):
+    """Describe exclusion evidence. Attributes cannot prove hydrated byte ranges."""
+    flags = getattr(info, "st_file_attributes", 0)
+    if flags & (_RECALL_ON_DATA_ACCESS | _RECALL_ON_OPEN | stat.FILE_ATTRIBUTE_OFFLINE):
+        return "recall or offline"
+    if flags & _UNPINNED:
+        return "unpinned"
+    if flags & stat.FILE_ATTRIBUTE_REPARSE_POINT or getattr(info, "st_reparse_tag", 0):
+        return "pinned reparse unverified" if flags & 0x80000 else "unverified reparse"
+    if stat.S_ISLNK(info.st_mode):
+        return "link"
+    return "ordinary metadata"
+
+
 def _check(path):
     for part in (*reversed(path.parents), path):
+        if os.name == "nt" and part.name:
+            from core.windows_files import attributes
+            if attributes(part) & _WITHHOLD:
+                raise PermissionError
         info = part.lstat()
         if _unsafe(info):
             raise PermissionError
@@ -81,7 +99,7 @@ def _matches(fd, path, stamp):
     # Check identity on the open handle and compare the full path stamp as well.
     handle = os.fstat(fd)
     current = _check(path)
-    return (os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
+    return (not _unsafe(handle) and handle.st_ino and os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
             and handle.st_size == stamp[2] and handle.st_nlink <= 1
             and _stamp(current) == stamp)
 
@@ -102,6 +120,9 @@ def _read(path, stamp, limit):
             fd = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=directory)
         finally:
             os.close(directory)
+    elif os.name == "nt":
+        from core.windows_files import open_local
+        fd = open_local(path, _WITHHOLD)
     else:
         fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as handle:
@@ -165,9 +186,9 @@ class Feed:
                     first = entry.stat(follow_symlinks=False)
                     if _unsafe(first):
                         self.omitted(stat.S_ISDIR(first.st_mode), uncertain=True)
-                        self.skip("link, mount, reparse point or uncertain local availability")
+                        self.skip(availability(first) + ", uncertain local availability")
                         continue
-                    info = path.lstat()
+                    info = _check(path) if os.name == "nt" else path.lstat()
                     if _unsafe(info) or info.st_dev != device or (stat.S_ISDIR(info.st_mode) and os.path.ismount(path)):
                         self.omitted(stat.S_ISDIR(info.st_mode), uncertain=True)
                         self.skip("link, mount, reparse point or uncertain local availability")

@@ -33,3 +33,7 @@ Check site, ID, type, current status, space and required parent before saving a 
 ### M6.8 | F06 F07
 
 Exclude five named documentation fields only where there is no read dependency. Keep unknowns. Existing remote scans require one new verification for stronger inventory checks. No automatic restamping or partial wiki release. Gate passed 86 tests including real SQLite, scoped retrieval, vectors and resumed Jira pages.
+
+### M6.9 | F08 F09
+
+Keep all unverified reparse points excluded. Inspect Windows ancestors by directory entry, use a no-recall, open-reparse-point read handle and reject uncertain attributes before reading. Check identity, stamps and content on retrieval. Gate ran 38 tests on Linux, native Win32 handle case skipped. No provider certification.

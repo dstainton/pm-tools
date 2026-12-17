@@ -283,3 +283,27 @@ class Dependencies(unittest.TestCase):
         with f.db:
             f.db.execute("UPDATE scans SET boundary='old'")
         self.assertFalse(f.hits())
+
+
+class WindowsSafety(unittest.TestCase):
+    def test_ambiguous_states(self):
+        import stat
+        from types import SimpleNamespace
+        from core import file_sources as files
+        for flags, reason in [(0x40000, "recall or offline"), (0x80400, "pinned reparse unverified"),
+                              (0x100000, "unpinned"), (0x400, "unverified reparse")]:
+            info = SimpleNamespace(st_file_attributes=flags, st_mode=stat.S_IFDIR)
+            self.assertTrue(files._unsafe(info))
+            self.assertEqual(files.availability(info), reason)
+
+    @unittest.skipUnless(os.name == "nt", "native Win32 only")
+    def test_handle(self):
+        from core import file_sources as files
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root, "Test.txt")
+            path.write_bytes(b"Local")
+            stamp = files._stamp(files._check(path))
+            self.assertEqual(files._read(path, stamp, 128), b"Local")
+            path.write_bytes(b"Other bytes")
+            with self.assertRaises(files.InventoryChanged):
+                files._read(path, stamp, 128)
