@@ -87,8 +87,7 @@ def _days_since(issue, today):
     updated = sources.parse_timestamp(issue.get("updated"))
     if updated is None:
         return None
-    return (dt.datetime(today.year, today.month, today.day, tzinfo=dt.timezone.utc)
-            - updated.astimezone(dt.timezone.utc)).days
+    return max(0, (today - updated.astimezone().date()).days)
 
 
 def _overdue(issue, today):

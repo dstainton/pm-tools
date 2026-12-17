@@ -1163,6 +1163,7 @@ def fetch_jira_history(cfg, jql, max_results=None):
             "assignee": (f.get("assignee") or {}).get("displayName", "Unassigned"),
             "issuetype": (f.get("issuetype") or {}).get("name", ""),
             "story_points": f.get(sp) if sp else None,
+            "estimate_unverified": not sp or sp not in f,
             "updated": f.get("updated"),
             "created": f.get("created"),
             "due_date": f.get("duedate"),

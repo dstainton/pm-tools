@@ -36,6 +36,19 @@ def settings(cfg, args=None):
     return {"weeks": max(1, int(weeks or 8)), "year_end": year_end_of(cfg)}
 
 
+def _mark_estimates(row, issues):
+    # Keep numeric fields for existing JSON readers. Report whether the sums
+    # can be interpreted as totals instead of just observed values.
+    if any(issue.get("estimate_unverified") for issue in issues):
+        row["estimate_unverified"] = True
+
+
+def _points(row, value, places=0):
+    if row.get("estimate_unverified"):
+        return "Unverified"
+    return f"{value or 0:.{places}f}"
+
+
 def gather(cfg, weeks, today=None):
     today = today or dt.date.today()
     streams = cfg.get("_workstreams") or []
@@ -61,6 +74,7 @@ def gather(cfg, weeks, today=None):
                 issues, weeks, sprints=seen_projects.get(project) or [],
                 today=today,
                 epic_types=workstreams.membership_settings(cfg)["epic_types"])
+            _mark_estimates(bundle, issues)
             bundle["workstream"] = ws.get("abbrev")
             bundle["workstream_name"] = ws.get("name")
             product_rows.append(bundle)
@@ -210,14 +224,15 @@ def render(groups, weeks, year_end="03-31", today=None):
             cycle_txt = ("—" if not cycle["n"]
                          else f"{cycle['median']} / {cycle['p85']}")
             rate = f"{row['weekly_rate']:.1f}"
-            points = f"{row.get('weekly_points') or 0:.1f}"
+            points = _points(row, row.get("weekly_points"), 1)
             landing = _landing_cell(row, year_end, today)
             added = row["scope_change"]["added"]
             acc = row["accuracy"]
-            forecast = f"{acc['done']:.0f} / {acc['forecast']:.0f}"
+            forecast = ("Unverified" if row.get("estimate_unverified")
+                        else f"{acc['done']:.0f} / {acc['forecast']:.0f}")
             lines.append(
                 f"| {row['workstream']} | {rate} | {points} | {cycle_txt} | "
-                f"{row['open']} | {row.get('open_points') or 0:.0f} | "
+                f"{row['open']} | {_points(row, row.get('open_points'))} | "
                 f"{landing} | {added} | {forecast} |")
         lines.append("")
         for row in rows:
@@ -248,7 +263,7 @@ def render(groups, weeks, year_end="03-31", today=None):
                     fiscal.period_containing(day, year_end))]
                 for row in rows:
                     cells.append(str(row["throughput"][i]["done"]))
-                    cells.append(f"{row['throughput'][i].get('points') or 0:.0f}")
+                    cells.append(_points(row, row["throughput"][i].get("points")))
                 lines.append("| " + " | ".join(cells) + " |")
             lines.append("")
     return "\n".join(lines)
@@ -277,8 +292,8 @@ def render_headline(groups, weeks, year_end="03-31", today=None):
             landing = _landing_cell(row, year_end, today)
             lines.append(
                 f"| {row['workstream']} | {row['weekly_rate']:.1f} | "
-                f"{row.get('weekly_points') or 0:.1f} | {cycle_txt} | "
-                f"{row['open']} | {row.get('open_points') or 0:.0f} | {landing} |")
+                f"{_points(row, row.get('weekly_points'), 1)} | {cycle_txt} | "
+                f"{row['open']} | {_points(row, row.get('open_points'))} | {landing} |")
         lines.append("")
     return "\n".join(lines)
 
@@ -309,8 +324,8 @@ def render_pulse(groups, weeks, year_end="03-31", today=None):
             landing = _landing_cell(row, year_end, today)
             lines.append(
                 f"| {row['workstream']} | {row['weekly_rate']:.1f} | "
-                f"{row.get('weekly_points') or 0:.1f} | {cycle_txt} | "
-                f"{row['open']} | {row.get('open_points') or 0:.0f} | {landing} |")
+                f"{_points(row, row.get('weekly_points'), 1)} | {cycle_txt} | "
+                f"{row['open']} | {_points(row, row.get('open_points'))} | {landing} |")
     lines.append("")
     return "\n".join(lines)
 
@@ -355,8 +370,8 @@ def render_sprint_context(sprint_name, groups, year_end="03-31"):
             any_sprint = True
             unfinished = len(row.get("unfinished") or [])
             lines.append(
-                f"| {row.get('workstream')} | {row['forecast']:.0f} | "
-                f"{row['done']:.0f} | {row['added_points']:.0f} | "
+                f"| {row.get('workstream')} | {_points(row, row['forecast'])} | "
+                f"{_points(row, row['done'])} | {_points(row, row['added_points'])} | "
                 f"{row['carried']} | {unfinished} |")
     lines.append("")
     if not any_sprint:
@@ -408,6 +423,7 @@ def gather_sprint(cfg):
                 overrides={"status": "any", "sprint": "open"})
             issues = _history(cfg, project, jql)
             snap = core.sprint_snapshot(issues, sprint)
+            _mark_estimates(snap, issues)
             snap["goal"] = (sprint.get("goal") or "").strip()
             snap["workstream"] = ws.get("abbrev")
             rows.append(snap)
@@ -472,8 +488,8 @@ def render_sprint(sprint_name, groups, cfg=None, year_end=None):
                 continue
             any_sprint = True
             lines.append(
-                f"| {row['workstream']} | {row['forecast']:.0f} | "
-                f"{row['done']:.0f} | {row['added_points']:.0f} | "
+                f"| {row['workstream']} | {_points(row, row['forecast'])} | "
+                f"{_points(row, row['done'])} | {_points(row, row['added_points'])} | "
                 f"{row['carried']} | {len(row.get('carried_out') or [])} |")
         lines.append("")
         epics = []

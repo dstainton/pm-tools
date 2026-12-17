@@ -24,6 +24,7 @@ If your team uses estimates, choose **More options** in `pm setup --guided`, the
 Confirm the numeric field name and ID with your Jira administrator. The choice applies to all configured projects.
 Approve the preview only if they use the same field. If unsure, leave it blank.
 When estimates are required, unverified stories cannot pass that check. You can still review other gaps.
+In delivery tables, **Unverified** means a field could not be checked. In metrics JSON, `estimate_unverified: true` marks partial values.
 After a change, run `pm lint --refresh` with a workstream to check the latest values.
 
 ## Something went wrong

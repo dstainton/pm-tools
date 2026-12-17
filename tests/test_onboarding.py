@@ -157,6 +157,16 @@ class FirstSession(CliTestCase):
         pm._main(["--config", str(self.path), "ready", "--plan"])
         pm._main(["--config", str(self.path), "report", "--facts"])
         self.assertIn("Story points unavailable", self.output.getvalue())
+
+        def delivery_cells():
+            pm._main(["--config", str(self.path), "report", "--facts", "--audience", "leadership"])
+            report = next((self.path.parent / "out").glob("weekly_report_leadership_*.md"))
+            table = report.read_text(encoding="utf-8").split("## Delivery")[-1]
+            row = next(line for line in table.splitlines() if line.startswith("| RT |"))
+            return [cell.strip() for cell in row.split("|")]
+
+        cells = delivery_cells()
+        self.assertEqual((cells[3], cells[6]), ("Unverified", "Unverified"))
         self.assertIn("estimate-unverified", self.output.getvalue())
         self.assertIn("Point totals unverified", self.output.getvalue())
         self.assertNotIn("No story-point estimate", self.output.getvalue())
@@ -170,6 +180,7 @@ class FirstSession(CliTestCase):
         pm._main(["--config", str(self.path), "lint", "--refresh"])
         self.assertNotIn("estimate-unverified", self.output.getvalue())
         self.assertNotIn("no-estimate", self.output.getvalue())
+        self.assertEqual(delivery_cells()[6], "11")
 
     def test_developer_opens_assigned_work_from_today(self):
         from tests import fake_jira
