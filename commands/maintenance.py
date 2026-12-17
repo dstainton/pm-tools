@@ -46,8 +46,13 @@ def verify(cfg, source):
     if current is None:
         print("Collection stopped. Local copies and saved selections have not been deleted.")
         return
-    restart = current.get("restart_required", False)
-    if current.get("retry_at") and knowledge.now() < current["retry_at"]:
+    decision = knowledge.recovery(current)
+    restart = decision == "restart" or current.get("restart_required", False)
+    if decision == "intervene":
+        print("Repeated stops. Check access and wait for changes to settle before continuing.")
+    if restart:
+        print("This replaces only this source's checkpoint. Evidence stays withheld until verification finishes.")
+    if decision == "wait":
         print("Service wait in effect until " + current["retry_at"])
         return
     verb = "Restart this inventory" if restart else "Verify now from the last eligible checkpoint"
@@ -104,10 +109,38 @@ def describe(cfg):
 
 
 def action(cfg, name, items, states):
-    if name == "defer":
-        health.defer(cfg, items)
-        print("Reminder deferred for one day. Coverage warnings stay visible.")
+    if name == "incidents":
+        item = choose("Open checks and deferred reminders", [
+            (i.message + (" Deferred until " + i.until if i.until else ""), i) for i in items])
+        choices = [("Resume this check", item.action)]
+        if item.priority:
+            choices += [("Remind me tomorrow", "tomorrow"), ("Next working day", "working"),
+                        ("Choose a local date", "date")]
+        decision = choose(item.message, choices)
+        if decision in ("tomorrow", "working", "date"):
+            value = setup._ask("Date YYYY-MM-DD ") if decision == "date" else None
+            until = health.due(decision, value)
+            health.defer(cfg, [item], until)
+            print("Reminder saved until " + until + ". Coverage warnings stay visible.")
+            return
+        if item.until:
+            health.defer(cfg, [item], "")
+        return action(cfg, decision, [item], states)
+    if name == "storage":
+        print("Check space and permissions for private state. Preserve damaged files and restore a trusted "
+              "backup before retrying. No settings or schedules changed.")
         return
+    if name == "coverage":
+        source = items[0].source
+        current = states[source]
+        cli._print({"coverage": {source: current}})
+        if current.get("decline") and current["status"] == "complete":
+            if consent("Have you verified this change is expected? Accept these counts as the new baseline?"):
+                with knowledge.connect(cfg) as db, knowledge.writer(cfg):
+                    knowledge.accept_counts(db, cfg, source, current["started"])
+                print("Expected counts saved. Access, omissions and verification deadline unchanged.")
+                return
+        return verify(cfg, source)
     if name == "review":
         health.remember(cfg, review=True)
         invoke(cfg, "setup", "--review")
@@ -151,35 +184,24 @@ def run(cfg, args):
             usable = [s for s, v in states.items() if v["status"] == "complete"]
             print("Verified sources " + (", ".join(map(cli._safe, usable)) or "none") + ". Private notes remain separate.")
             options = []
-            if items and items[0][0] < 3:
-                _, source, detail = items[0]
-                if source:
-                    problem = states[source]
-                    if problem.get("reason"):
-                        print(cli._safe(problem["reason"]))
-                    if source == "confluence" and problem.get("cause") in ("scope", "missing", "denied", "record"):
-                        options.append(("Repair Confluence reference", "wiki"))
-                    elif source.startswith("files:") and problem["status"] in ("restricted", "unavailable"):
-                        options.append(("Check folder location", "folder"))
-                    options.append(("Continue verification for " + source, "sync " + source))
-                elif "review" in detail:
-                    options.append(("Resume settings review", "review"))
-                else:
-                    options.append(("Review automation", "timer"))
+            if items:
+                item = items[0]
+                if not item.until:
+                    reason = states.get(item.source, {}).get("reason")
+                    if reason:
+                        print(cli._safe(reason))
+                    options.append(("Recommended • " + item.message, item.action))
+                options.append(("Manage individual checks and reminders", "incidents"))
             options += [("Verify a source", "verify"), ("Add or change a folder", "folder"),
                         ("Manage Confluence links and registers", "wiki"), ("Show active settings", "settings"),
                         ("Review upgrade and optional settings", "review"), ("Check live access", "check"),
                         ("Add product or workstream", "setup"), ("Review automation", "timer"),
                         ("Delete retained evidence", "delete")]
-            if items and items[0][0] in (1, 2):
-                options.insert(4, ("Remind me tomorrow", "defer"))
             name = choose("Choose an action", list(dict.fromkeys(options)))
             try:
                 action(cfg, name, items, states)
             except Back:
                 continue
-            if name == "defer":
-                return
         except (Back, KeyboardInterrupt, EOFError):
             print("Stopped. Return to Doctor to review outstanding checks.")
             return

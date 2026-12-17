@@ -609,7 +609,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
 
 def run_prep(cfg, args):
     from core import health
-    if health.summary(cfg):
+    if health.limited(cfg, args):
         print("Local knowledge may be incomplete. Check originals before relying on absence.", file=sys.stderr)
     audience = getattr(args, "for_audience", None) or getattr(args, "for", None)
     if not audience:

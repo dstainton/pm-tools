@@ -882,7 +882,7 @@ def _facts(row):
 
 def run(cfg, args):
     from core import health
-    if health.summary(cfg):
+    if health.limited(cfg, args):
         print("Local knowledge may be incomplete. Check originals before relying on absence.", file=sys.stderr)
     """Entry point called by pm.py."""
     selected = cfg["_workstreams"]

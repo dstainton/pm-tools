@@ -221,9 +221,13 @@ def _scan(db, cfg, source):
 def status(db, cfg, sources=None):
     if sources is None:
         sources = available(db, cfg)
-    return {s: {k: v for k, v in _scan(db, cfg, s).items()
+    result = {s: {k: v for k, v in _scan(db, cfg, s).items()
                 if k not in ("bound_plan", "generation", "cursor", "visited", "plan", "prior")}
             for s in sources}
+    for state in result.values():
+        if state.get("started"):
+            state["recovery"] = recovery(state)
+    return result
 
 
 def _save(db, source, signature, state):
@@ -286,15 +290,69 @@ def _elapsed(state):
 
 def _new_scan(state, started, prior=None):
     previous = state.get("comparison")
-    if state.get("finished"):
+    if state.get("finished") and not state.get("decline"):
         previous = [state["indexed"], (state.get("files") or {}).get("unreadable", 0)]
     return dict(generation=uuid.uuid4().hex, started=started, cursor=None, visited=[],
                 bound_plan=state.get("bound_plan") or state.get("plan"),
-                comparison=previous, recovering=state["status"] in ("unavailable", "restricted", "stale"),
+                comparison=previous, baseline=state.get("baseline") or previous,
+                **{k: state[k] for k in ("decline", "incident", "last_counts") if k in state},
+                recovering=state["status"] in ("unavailable", "restricted", "stale"),
                 prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
                 scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
                 duplicates=0, unchanged=0, excluded=0, pages=0, removed=0,
                 status="interrupted", failed=0, uncommitted=0, reason="")
+
+
+def _compare(state):
+    """Keep one unresolved episode and one trusted measurement per boundary."""
+    counts = [state["indexed"], state.get("files", {}).get("unreadable", 0)]
+    state["last_counts"] = counts
+    old, unreadable = state.get("baseline") or state.get("comparison") or counts
+    new, missed = counts
+    # Small changes in large populations are routine. Keep comparing to
+    # the trusted count so several small losses cannot mask a large one.
+    if (new < old and (state.get("decline") or old - new >= max(1, old * .05))) or missed > unreadable:
+        state["baseline"] = [old, unreadable]
+        state.setdefault("incident", state["started"])
+        state["decline"] = (f"Indexed {old} to {new}. Unreadable {unreadable} to {missed}. "
+                            "Check removals, permissions and originals.")
+    else:
+        state["baseline"] = [max(old, new), missed]
+        if state.pop("decline", None):
+            state["recovered"] = True
+        state.pop("incident", None)
+
+
+def accept_counts(db, cfg, source, observed):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        state = _scan(db, cfg, source)
+        if (state["status"] != "complete" or not state.get("decline")
+                or state["started"] != observed):
+            raise InputError("Coverage changed. Review the latest verified result first.")
+        state["baseline"] = [state["indexed"], state.get("files", {}).get("unreadable", 0)]
+        state.pop("decline")
+        state.pop("incident", None)
+        _save(db, source, boundary(cfg, source), state)
+
+
+def recovery(state):
+    """An instruction, independent of wording. Never grants read access."""
+    if state.get("retry_at") and now() < state["retry_at"]:
+        return "wait"
+    if state.get("stalls", 0) >= 3 or (state.get("restart_required") and state.get("restarted")):
+        return "intervene"
+    if state.get("inventory_changed") or state.get("restart_required"):
+        return "restart"
+    if state["status"] == "restricted":
+        return "access"
+    if state.get("cause") in ("scope", "changed") or state["status"] == "settings changed":
+        return "settings"
+    if state["status"] == "stale":
+        return "expired"
+    if state["status"] in ("partial", "interrupted", "unavailable"):
+        return "continue"
+    return "verify"
 
 
 @http.bounded_reads
@@ -311,15 +369,19 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         state = _scan(db, cfg, source)
         if state.get("cause") == "changed" and not state.get("started"):
             return state
-        if state.get("retry_at") and now() < state["retry_at"]:
+        decision = recovery(state)
+        if decision == "wait":
             return status(db, cfg, [source])[source]
-        if scheduled and not restart and state.get("stalls", 0) >= 3:
+        if scheduled and not restart and decision in ("intervene", "access"):
             return status(db, cfg, [source])[source]
-        if not restart and state.get("restart_required"):
+        if not restart and decision in ("intervene", "restart") and (state.get("restart_required") or (state.get("inventory_changed") and not scheduled)):
             return status(db, cfg, [source])[source]
         if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
+            retry_inventory = restart and state.get("inventory_changed")
             state = _new_scan(state, now(), prior)
+            if retry_inventory:
+                state["restarted"] = True
         else:
             if state["status"] in ("interrupted", "unavailable"):
                 state["recovering"] = True
@@ -327,7 +389,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             state.update(status="interrupted", automatic="", failed=0, uncommitted=0, reason="")
         _save(db, source, signature, state)
     pending = 0
-    recovery = {}
+    failure = {}
     stage = "inventory"
 
     def progress(message):
@@ -424,13 +486,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     state.update(status="complete", finished=now(), visited=[], prior=None)
                     state["last_complete"] = state["finished"]
                     state["recovered"] = state.pop("recovering", False)
-                    if state.get("comparison"):
-                        old, unreadable = state["comparison"]
-                        new = state["indexed"]
-                        missed = state.get("files", {}).get("unreadable", 0)
-                        if new < old or missed > unreadable:
-                            state["decline"] = (f"Indexed {old} to {new}. Unreadable {unreadable} to {missed}. "
-                                                "Check removals, permissions and originals.")
+                    _compare(state)
                 _save(db, source, signature, state)
             pending = 0
             note(f"{source}: {state['scanned']} scanned, {state['retrieved']} retrieved, "
@@ -447,7 +503,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 _save(db, source, signature, saved)
         raise
     except Exception as exc:
-        recovery.update(cause=classify(exc), stage=getattr(exc, "stage", None) or stage)
+        failure.update(cause=classify(exc), stage=getattr(exc, "stage", None) or stage)
         code = getattr(getattr(exc, "response", None), "status_code", None)
         if code in (429, 500, 502, 503, 504):
             seconds = http.retry_after_seconds(exc.response)
@@ -455,19 +511,19 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 deadline = datetime.now(timezone.utc) + timedelta(seconds=seconds)
             except OverflowError:
                 deadline = datetime.max.replace(tzinfo=timezone.utc)
-            recovery["retry_at"] = deadline.isoformat()
+            failure["retry_at"] = deadline.isoformat()
         if isinstance(exc, file_sources.InventoryChanged):
             outcome = "unavailable"
             if state.get("restarted"):
-                recovery["restart_required"] = True
+                failure["restart_required"] = True
                 reason = ("Folder keeps changing. Wait for a stable copy or narrow the folder, "
                           "then run pm knowledge sync --source files --restart.")
             else:
-                recovery["inventory_changed"] = True
+                failure["inventory_changed"] = True
                 reason = ("Folder changed. Scheduled refresh can restart once. "
                           "To retry now run pm knowledge sync --source files --restart.")
         elif isinstance(exc, file_sources.FileProblem):
-            recovery["restart_required"] = True
+            failure["restart_required"] = True
             outcome, reason = "unavailable", str(exc) + " Then run pm knowledge sync --source files --restart."
         elif code in (401, 403, 404) or isinstance(exc, PermissionError):
             outcome, reason = "restricted", explain(exc) + " After restoring access, run sync again."
@@ -481,7 +537,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             detail = "Jira membership. " if stage == "membership" else ""
             outcome, reason = "unavailable", detail + explain(exc) + " Run sync to continue."
             if classify(exc) in ("pagination", "changed"):
-                recovery["restart_required"] = True
+                failure["restart_required"] = True
                 reason = explain(exc) + " Review the source before running sync --restart."
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -489,13 +545,13 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
             if outcome != "partial":
                 stalls = saved.get("stalls", 0) + 1
-                recovery["stalls"] = stalls
-                if stalls >= 3 or outcome == "restricted" or recovery.get("restart_required"):
-                    recovery["automatic"] = "Automatic continuation paused. Review access and retry manually."
+                failure["stalls"] = stalls
+                if stalls >= 3 or outcome == "restricted" or failure.get("restart_required"):
+                    failure["automatic"] = "Automatic continuation paused. Review access and retry manually."
                 else:
-                    recovery["automatic"] = "A configured refresh can retry at its next eligible run."
+                    failure["automatic"] = "A configured refresh can retry at its next eligible run."
             saved.update(status=outcome, duration_seconds=_elapsed(saved), reason=reason, uncommitted=pending, failed=int(outcome != "partial"),
-                         **recovery)
+                         **failure)
             _save(db, source, signature, saved)
     return status(db, cfg, [source])[source]
 
@@ -510,6 +566,8 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     if not 1 <= limit <= 50 or offset < 0:
         raise InputError("Use a limit of 1 to 50 and a non-negative offset")
     sources = list(files) if source == "files" else [source] if source else [*SOURCES, *files]
+    from core.knowledge_sources import relevant
+    sources = relevant(cfg, sources, dict(product=product, workstream=workstream, project=project))
     where = ["e.visibility='organizational'"]
     params = []
     if inventory:

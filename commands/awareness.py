@@ -74,9 +74,10 @@ def snapshot(cfg, args):
                     return ("Knowledge incomplete | " + ", ".join(issues)
                             + (" | last verified UTC " + last if last else "")
                             + ". Run pm knowledge status for recovery.")
-                skipped = [s for s, v in coverage.items() if s.startswith("files:") and v.get("limitations")]
+                skipped = [s for s, v in coverage.items() if v.get("decline") or v.get("unindexed") or
+                           (s.startswith("files:") and v.get("limitations"))]
                 return ("Knowledge " + ("limited" if skipped else "ready") + " | earliest scan start " + verified[:16] + " UTC"
-                        + (" | skips in " + ", ".join(skipped) + ". See pm knowledge status." if skipped else ""))
+                        + (" | gaps in " + ", ".join(skipped) + ". See pm knowledge status." if skipped else ""))
             products_in = [knowledge_cli._scope(cfg["products"], v.strip())
                            for v in (getattr(args, "product", None) or "").split(",") if v.strip()]
             streams = [knowledge_cli._scope(cfg["workstreams"], v.strip())

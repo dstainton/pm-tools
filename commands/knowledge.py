@@ -121,6 +121,9 @@ def _run(db, cfg, args):
                               limit=args.limit, offset=args.offset)
     data["coverage"] = {s: v for s, v in data["coverage"].items()
                         if s in selected or v["status"] != "not collected"}
+    if lookup and data["results"]:
+        name = data["results"][0]["source"]
+        data["coverage"] = {name: data["coverage"][name]}
     if not data["results"]:
         data["message"] = ("Revision unavailable, restricted or outside this scope." if lookup else
                            "No matching evidence in the available scope.")
@@ -138,7 +141,7 @@ def _print_answer(data):
     print({"answer": heading, "partial": "Partial answer",
            "insufficient": "Insufficient evidence for a conclusion"}[data["outcome"]])
     print("Retrieval: " + data["retrieval"])
-    for line in data.get("warnings", []) + data["conclusions"] + data["gaps"]:
+    for line in data.get("warnings", []) + data["gaps"] + data["conclusions"]:
         print(_safe(line))
     for item in data["citations"]:
         print(_safe(item["observation"]))
@@ -177,6 +180,8 @@ def _print(data):
     coverage = data["coverage"]
     for source, state in coverage.items():
         print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
+        if state.get("recovery") and state["status"] != "complete":
+            print("  Recovery " + state["recovery"] + ". Open guided Doctor for help.")
         if state.get("started"):
             kept = state.get("committed", 0)
             usable = state["status"] == "complete"

@@ -25,6 +25,15 @@ def configured(cfg):
     return result + list(roots(cfg))
 
 
+def relevant(cfg, names, scope):
+    """Only independently scoped roots can be excluded by their assignment."""
+    from core.file_sources import roots
+    folders = roots(cfg)
+    return [s for s in names if s not in folders or all(
+        not scope.get(key) or str(folders[s].get(key) or "").casefold() == scope[key].strip().casefold()
+        for key in ("product", "workstream", "project"))]
+
+
 def _jira_children(jira, key, kind):
     endpoint, field = ("comment", "comments") if kind == "comment" else ("changelog", "values")
     start = 0

@@ -1,5 +1,8 @@
 """Bounded private operational summaries. Never used to grant evidence access."""
 import json
+from dataclasses import dataclass, replace
+from datetime import date
+from core.diagnostics import InputError
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -14,7 +17,9 @@ def path(cfg):
 def read(cfg):
     try:
         result = json.loads(path(cfg).read_text(encoding="utf-8"))
-        if isinstance(result, dict):
+        if (isinstance(result, dict) and isinstance(result.get("reminders", {}), dict)
+                and all(isinstance(v, str) and date.fromisoformat(v).isoformat() == v
+                        for v in result.get("reminders", {}).values())):
             return result
     except FileNotFoundError:
         return {}
@@ -30,11 +35,21 @@ def remember(cfg, **fields):
         data = read(cfg)
         if data.get("unknown"):
             raise ValueError("Cannot safely update maintenance memory. Check private storage.")
+        if fields.get("review") and not data.get("review"):
+            fields["review_started"] = knowledge.now()
         data.update(fields)
         state.save_state(str(file), data)
 
 
 def automation(cfg, now=None):
+    item = _timer(cfg, now)
+    return item.message if item else ""
+
+
+def _timer(cfg, now=None):
+    def alert(message, kind="schedule"):
+        return Incident(kind, "", message, "timer", 1, str(read(cfg).get("timer", "")))
+
     now = now or datetime.now(timezone.utc)
     try:
         file = Path(paths.local_dir(cfg)) / "schedule.json"
@@ -44,26 +59,26 @@ def automation(cfg, now=None):
             return ""
         args = job["args"]
         if resources.canonical(args[args.index("--config")+1]) != resources.canonical(cfg["_config_path"]):
-            return "Refresh schedule points to a different settings file."
+            return alert("Refresh schedule points to a different settings file.")
         if job.get("registration") == "failed":
-            return "Task registration failed. Check scheduling."
+            return alert("Task registration failed. Check scheduling.")
         if "--scheduled" not in args:
-            return "Legacy schedule. Starts unconfirmed until registration is renewed."
+            return alert("Legacy schedule. Starts unconfirmed until registration is renewed.", "unconfirmed")
         last = read(cfg).get("timer")
         if not last and not job.get("created"):
-            return "Scheduled start unconfirmed."
+            return alert("Scheduled start unconfirmed.", "unconfirmed")
         start = datetime.fromisoformat(last or job["created"])
         if job.get("created") and start < datetime.fromisoformat(job["created"]):
             last = None
             start = datetime.fromisoformat(job["created"])
         if now - start > timedelta(hours=13):
-            return "Expected refresh overdue. Scheduled start unconfirmed."
+            return alert("Expected refresh overdue. Scheduled start unconfirmed.", "unconfirmed")
         if not last and job.get("registration") != "registered":
-            return "Crontab snippet saved. Installation unconfirmed."
+            return alert("Crontab snippet saved. Installation unconfirmed.", "unconfirmed")
     except FileNotFoundError:
         return ""
     except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError):
-        return "Schedule status unknown. Check scheduling."
+        return alert("Schedule status unknown. Check scheduling.")
     return ""
 
 
@@ -82,34 +97,91 @@ def inspect(cfg):
         return knowledge.status(db, cfg, names)
 
 
+@dataclass(frozen=True)
+class Incident:
+    kind: str
+    source: str
+    message: str
+    action: str
+    priority: int
+    episode: str = ""
+    until: str = ""
+
+    @property
+    def key(self):
+        return knowledge.digest([self.kind, self.source, self.episode])
+
+
+def _problem(name, scan):
+    code = scan.get("cause")
+    decision = knowledge.recovery(scan)
+    status = scan["status"]
+    if code == "storage":
+        return "storage", "storage", 0
+    if name == "confluence" and code in ("scope", "missing", "record"):
+        return "binding", "wiki", 0
+    if scan.get("inventory_changed") or scan.get("restarted") and scan.get("restart_required"):
+        return "inventory", "sync " + name, 1 if decision == "restart" else 0
+    if decision == "access" or code in ("login", "denied", "missing"):
+        return "access", "folder" if name.startswith("files:") else "check", 0
+    if code in ("scope", "pagination", "changed"):
+        return "configuration", "settings", 0
+    if status == "stale":
+        return "expired", "sync " + name, 1
+    if status in ("settings changed", "not collected", "interrupted", "partial", "unavailable"):
+        return "verification", "sync " + name, int(decision != "intervene")
+    return "unknown", "settings", 1
+
+
 def concerns(cfg, coverage):
-    """Rank consequences. A deferred nudge never hides withheld or missing evidence."""
     items = []
     for source, v in coverage.items():
         status = v["status"]
-        cause = v.get("cause") or ""
-        detail = " ".join(filter(None, [status, cause, v.get("stage") if cause else ""]))
         if status != "complete":
-            critical = status == "restricted" or cause in ("scope", "pagination", "denied", "login")
-            repeat = f" ({v['stalls']} attempts without progress)" if v.get("stalls", 0) > 1 else ""
-            items.append((0 if critical else 1, source, f"{source} {detail}{repeat}. Evidence withheld."))
-        elif limitation(v):
-            items.append((2, source, f"{source} limited. " + (v.get("decline") or "Check skipped content.")))
-        elif v.get("recovered"):
-            items.append((3, source, f"{source} verified again after interruption."))
-    timer = automation(cfg)
+            kind, action, priority = _problem(source, v)
+            detail = " ".join(filter(None, [status, v.get("cause"), v.get("stage")]))
+            stalls = v.get("stalls", 0)
+            repeat = f" ({stalls} attempts without progress)" if stalls > 1 else ""
+            episode = knowledge.digest([v.get("last_complete"), v.get("cause"), min(stalls, 3),
+                                        knowledge.boundary(cfg, source)])
+            items.append(Incident(kind, source, f"{source} {detail}{repeat}. Evidence withheld.",
+                                  action, priority, episode))
+        if v.get("decline") or status == "complete" and limitation(v):
+            counts = v.get("last_counts") or [v.get("indexed")]
+            files = v.get("files", {})
+            episode = knowledge.digest([knowledge.boundary(cfg, source), v.get("incident"), counts,
+                                        files.get("skipped_files"), files.get("skipped_directories")])
+            items.append(Incident("coverage", source, f"{source} limited. " +
+                                  (v.get("decline") or "Check skipped content."), "coverage", 2, episode))
+    timer = _timer(cfg)
     if timer:
-        items.append((1, "", timer))
+        items.append(timer)
     memory = read(cfg)
     if memory.get("unknown"):
-        items.append((1, "", "Maintenance memory unavailable."))
+        items.append(Incident("memory", "", "Maintenance memory unavailable.", "storage", 0))
     if memory.get("review"):
-        items.append((2, "", "Settings review paused."))
-    return sorted(items)
+        items.append(Incident("review", "", "Settings review paused.", "review", 2,
+                              str(memory.get("review_started", ""))))
+    dates = memory.get("reminders", {})
+    today = date.today().isoformat()
+    items = [replace(i, until=dates[i.key]) if i.priority and dates.get(i.key, "") > today else i
+             for i in items]
+    return sorted(items, key=lambda i: (bool(i.until), i.priority, i.source))
 
 
-def fingerprint(items):
-    return knowledge.digest([row for row in items if row[0] < 3])
+def limited(cfg, args):
+    """Boolean only. Never put private incident details into audience material."""
+    try:
+        coverage = inspect(cfg)
+        scope = {k: getattr(args, k, None) for k in ("project", "workstream", "product")}
+        for key in ("product", "workstream"):
+            if scope[key]:
+                values = [r["abbrev"] for r in cfg.get(key+"s", [])
+                          if scope[key].casefold() in (r["abbrev"].casefold(), (r.get("name") or "").casefold())]
+                scope[key] = values[0] if len(values) == 1 else None
+        return any(limitation(coverage[s]) for s in knowledge_sources.relevant(cfg, coverage, scope))
+    except Exception:
+        return True
 
 
 def summary(cfg, coverage=None):
@@ -117,18 +189,47 @@ def summary(cfg, coverage=None):
         items = concerns(cfg, inspect(cfg) if coverage is None else coverage)
         if not items:
             return ""
-        memory = read(cfg)
-        deferred = (memory.get("deferred") == fingerprint(items)
-                    and knowledge.now() < memory.get("until", "") and items[0][0] > 0)
-        tail = "" if deferred or items[0][0] == 3 else " Open pm doctor --guided."
-        return " ".join(i[2] for i in items[:2]) + (f" Plus {len(items)-2} more." if len(items)>2 else "") + tail
+        tail = "" if items[0].until else " Open pm doctor --guided."
+        return " ".join(i.message + (f" Reminder deferred to {i.until}." if i.until else "")
+                        for i in items[:2]) + (f" Plus {len(items)-2} more." if len(items)>2 else "") + tail
     except Exception:
         return "Knowledge health unknown. Check pm doctor --guided."
 
 
-def defer(cfg, items):
-    until = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
-    remember(cfg, deferred=fingerprint(items), until=until)
+def due(choice, value=None, today=None):
+    today = today or date.today()
+    day = today + timedelta(days=1)
+    if choice == "working":
+        while day.weekday() > 4:
+            day += timedelta(days=1)
+    if choice == "date":
+        try:
+            day = date.fromisoformat(value)
+            if day <= today:
+                raise ValueError
+        except (ValueError, TypeError):
+            raise InputError("Choose a future local date in YYYY-MM-DD form.")
+    return day.isoformat()
+
+
+def defer(cfg, items, until=None):
+    item = items[0]
+    if not item.priority:
+        raise InputError("Critical checks remain active.")
+    file = path(cfg)
+    file.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
+    with resources.guard(file, "maintenance"):
+        data = read(cfg)
+        if data.get("unknown"):
+            raise InputError("Cannot update reminders. Check private storage.")
+        reminders = {k: v for k, v in data.get("reminders", {}).items() if v > date.today().isoformat()}
+        reminders.pop(item.key, None)
+        if until != "":
+            reminders[item.key] = until or due("tomorrow")
+        data["reminders"] = dict(list(reminders.items())[-128:])
+        data.pop("deferred", None)
+        data.pop("until", None)
+        state.save_state(str(file), data)
 
 
 def same_binding(cfg, key, pid):

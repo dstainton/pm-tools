@@ -375,9 +375,11 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     if scope.get("source") == "files":
         sources = [s for s in knowledge_sources.configured(cfg) if s.startswith("files:")]
 
+    sources = knowledge_sources.relevant(cfg, sources, scope)
+
     def coverage_state():
         return {source: {key: value for key, value in state.items()
-                         if key in ("status", "started", "finished", "limitations", "reason")}
+                         if key in ("status", "started", "finished", "limitations", "reason", "decline", "files", "unindexed", "indexed")}
                 for source, state in knowledge.status(db, cfg, sources).items()}
 
     coverage = coverage_state()
@@ -385,6 +387,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
                   outcome="insufficient", retrieval="none", fallback=False,
                   coverage=coverage, citations=[], conclusions=[], gaps=[],
                   next_action="Give a specific subject or issue key, or narrow the scope.")
+    if any(v.get("decline") for v in coverage.values()):
+        result["warnings"] = ["Coverage fell. Check removals and access before relying on absence."]
     subject = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "", question)
     if not _terms(subject):
         subject = context or ""
@@ -411,7 +415,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
                 result["gaps"].append(warning)
                 return result
             result.update(retrieval="lexical", fallback=True,
-                          warnings=[warning + " Using lexical retrieval."])
+                          warnings=result.get("warnings", []) + [warning + " Using lexical retrieval."])
     selected, capped, hints = _select(db, cfg, terms, names, scope, limit, dense=dense or (),
                                       semantic=retrieval == "semantic")
     suggested = False
@@ -444,7 +448,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
            for s, v in coverage.items()):
         gaps.append("Some files were skipped or unavailable. Check pm knowledge status.")
     if any(v.get("decline") for v in coverage.values()):
-        gaps.append("Coverage fell. Check removals and access before relying on absence.")
+        gaps.append("Fewer records are available than expected.")
     if not coverage or any(state["status"] != "complete" for state in coverage.values()):
         gaps.append("Coverage incomplete. Unverified sources withheld.")
         result["next_action"] = "Check pm knowledge status and run pm knowledge sync."
