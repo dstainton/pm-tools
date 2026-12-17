@@ -40,19 +40,19 @@ def _jira_children(jira, key, kind):
             raise ValueError("Invalid child response")
         ids = {_id(row) for row in rows}
         if len(ids) != len(rows) or ids.intersection(seen):
-            raise ValueError("Repeated child page")
+            raise Fault("pagination", "child records")
         seen.update(ids)
         yield from rows
         start += len(rows)
         total = data.get("total")
         if total is not None and start > int(total):
-            raise ValueError("Inconsistent child count")
+            raise Fault("pagination", "Jira children")
         if total is not None and start == int(total) and data.get("isLast") is not False:
             return
         if total is None and data.get("isLast") is True:
             return
         if not rows or data.get("isLast") is True or (total is None and "isLast" not in data):
-            raise ValueError("Incomplete issue children")
+            raise Fault("pagination", "Jira children")
 
 
 def _wiki_comments(cfg, parent):
@@ -62,13 +62,13 @@ def _wiki_comments(cfg, parent):
         rows, more = sources.list_confluence_comments(cfg, parent, start=start, limit=PAGE)
         ids = {_id(row) for row in rows}
         if len(ids) != len(rows) or ids.intersection(seen):
-            raise ValueError("Repeated child page")
+            raise Fault("pagination", "child records")
         seen.update(ids)
         yield from rows
         if not more:
             return
         if not rows:
-            raise ValueError("Incomplete comments")
+            raise Fault("pagination", "comments")
         start += len(rows)
 
 
@@ -266,6 +266,11 @@ class Feed:
             plan.append(scope)
         if not explicit:
             self._verify_parents(plan)
+        from core import health
+        for number, row in enumerate(plan, 1):
+            if row.get("root_title") and not health.same_binding(
+                    self.cfg, ["tree", row["space"], row["root_title"]], row["root_id"]):
+                raise Fault("scope", f"Confluence root {number} changed identity")
         for number, reg in enumerate(registers.settings(self.cfg), 1):
             if explicit and reg.get("page_id") and not (reg.get("under_id") or reg.get("under")):
                 # Membership only. The independent inventory must itself prove

@@ -409,3 +409,16 @@ class GuidedJourney(unittest.TestCase):
                 self.assertRaises(SystemExit):
             knowledge.run(self.cfg, pm.build_parser().parse_args(["knowledge","status","--json"]))
         self.assertNotIn("CANARY", stream.getvalue())
+
+    def test_settings_changed_before_sync(self):
+        from core import knowledge
+        self.path.write_text("# someone else edited")
+        with knowledge.connect(self.cfg) as db, patch("core.sources.send") as send:
+            self.assertEqual(knowledge.sync(db, self.cfg, "jira")["status"], "settings changed")
+            send.assert_not_called()
+
+    def test_legacy_identity_history_is_private(self):
+        from core import health
+        self.assertTrue(health.same_binding(self.cfg, ["CANARY"], "1234"))
+        self.assertFalse(health.same_binding(self.cfg, ["CANARY"], "2345"))
+        self.assertNotIn("CANARY", health.path(self.cfg).read_text())

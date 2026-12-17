@@ -141,6 +141,10 @@ def team_root_id(cfg):
         cfg["_confluence_root_id"] = ""
         return ""
     found = find_titled(cfg, space, title, label="confluence.team_page")
+    from core import health
+    if found and not health.same_binding(cfg, ["tree", space, title], found["id"]):
+        _note(cfg, "Team page identity changed. Confirm its URL in guided Doctor.")
+        found = None
     cfg["_confluence_root_id"] = str(found.get("id") or "") if found else ""
     return cfg["_confluence_root_id"]
 
@@ -257,6 +261,8 @@ def _named(cfg, entry, space, under, label):
             _note(cfg, f"_{label}: set confluence.space or confluence_space for this page._")
             return _result(missing=True)
         pid = str(entry["confluence_page_id"])
+        if not under and space == team_space(cfg):
+            under = team_root_id(cfg)
         if under and pid != str(under):
             from core import sources
             raw = sources.fetch_confluence_page(cfg, pid) or {}
@@ -270,7 +276,8 @@ def _named(cfg, entry, space, under, label):
         _note(cfg, f"_{label}: set confluence.space or confluence_space for \"{title}\"._")
         return _result(missing=True)
     found = find_titled(cfg, space, title, under_id=under or None, label=label)
-    if not found:
+    from core import health
+    if not found or not health.same_binding(cfg, ["entry", space, label, title], found["id"]):
         return _result(space, missing=True, title=title)
     return _result(space, str(found.get("id") or ""), title=found.get("title") or title,
                    how="title")

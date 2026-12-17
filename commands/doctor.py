@@ -440,7 +440,7 @@ def _check_optional_sources(cfg):
     scoped = any(row.get(key) for kind in ("products", "workstreams")
                  for row in cfg.get(kind) or []
                  for key in ("confluence_space", "confluence_page", "confluence_page_id", "confluence_cql"))
-    configured = cfg.get("registers") or scoped or confluence_tree.has_team_page(cfg) or block.get("space")
+    configured = cfg.get("registers") or block.get("scopes") or scoped or confluence_tree.has_team_page(cfg) or block.get("space")
     if not configured and not any(block.get(key) for key in ("base_url", "email", "api_token")):
         return 0
     if not all(block.get(key) for key in ("base_url", "email", "api_token")):
@@ -452,6 +452,22 @@ def _check_optional_sources(cfg):
         except Exception:
             return _fail("confluence", "Cannot verify Confluence access", fix="pm setup --section confluence")
         return _ok("confluence", "Login verified. No documentation or registers selected")
+    if block.get("scopes"):
+        from core import discovery_inventory, knowledge
+        clean = knowledge._uncached(cfg)
+        for i, entry in enumerate(discovery_inventory._scopes(clean), 1):
+            try:
+                if entry["type"] == "space":
+                    if not sources.find_confluence_space(clean, entry["space"]):
+                        raise ValueError
+                else:
+                    binding, page = discovery_inventory._resolve(clean, entry)
+                    if (str(page["id"]) != binding["root_id"] or page.get("status", "current") != "current"
+                            or not (page.get("space") or {}).get("key")):
+                        raise ValueError
+            except Exception as error:
+                return _fail("Confluence scope", f"Root {i} could not be verified. {explain(error)}",
+                             fix="pm doctor --guided")
     if block.get("space") and not confluence_tree.has_team_page(cfg):
         try:
             if not sources.find_confluence_space(cfg, block["space"]):

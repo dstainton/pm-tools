@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from core.diagnostics import Fault, classify, explain
 from pathlib import Path
 
-from core import discovery_fts as fts, paths, sources, http
+from core import discovery_fts as fts, paths, sources, http, resources
 
 SOURCES = ("jira", "confluence")
 MAX_AGE = 86400
@@ -189,7 +189,19 @@ def purge(db, sources=None):
     return removed
 
 
+def _unchanged(cfg):
+    if not cfg.get("_revision"):
+        return True
+    try:
+        return resources.revision(cfg["_config_path"]) == cfg["_revision"]
+    except OSError:
+        return False
+
+
 def _scan(db, cfg, source):
+    if not _unchanged(cfg):
+        return {"status": "settings changed", "cause": "changed",
+                "reason": "Active settings changed. Reopen this command."}
     row = db.execute("SELECT * FROM scans WHERE source=?", (source,)).fetchone()
     if not row:
         return {"status": "not collected"}
@@ -297,6 +309,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
     with db:
         db.execute("BEGIN IMMEDIATE")
         state = _scan(db, cfg, source)
+        if state.get("cause") == "changed" and not state.get("started"):
+            return state
         if state.get("retry_at") and now() < state["retry_at"]:
             return status(db, cfg, [source])[source]
         if scheduled and not restart and state.get("stalls", 0) >= 3:
@@ -336,12 +350,14 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         inventory_start = now()
         feed = factory(cfg, source, progress, previous if state["prior"] else None)
         if source == "jira" and state["cursor"]:
-            for row in db.execute("SELECT metadata FROM evidence WHERE source=? AND generation=?",
-                                  (source, state["generation"])):
+            for row in db.execute("""SELECT e.metadata FROM evidence e
+                    JOIN discovery_fts_documents d USING(doc_id)
+                    WHERE e.source=? AND e.generation=? AND d.kind='issue'""", (source, state["generation"])):
                 meta = json.loads(row[0])
-                if meta["locator"]["kind"] == "issue":
-                    feed.issue_ids.add(str(meta["locator"]["source_key"]))
-                    feed.issue_keys.add(meta["issue_key"].casefold())
+                feed.issue_ids.add(str(meta["locator"]["source_key"]))
+                feed.issue_keys.add(meta["issue_key"].casefold())
+            if len(feed.issue_keys) != state["by_type"].get("issue", 0):
+                raise Fault("storage", "Jira continuation")
         if source == "confluence" and state.get("bound_plan") not in (None, feed.signature):
             raise Fault("scope", "Confluence identity changed. Confirm a stable link")
         changed = state.get("inventory_changed") or state.get("plan", feed.signature) != feed.signature
@@ -371,6 +387,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         for _ in range(pages):
             cursor = state["cursor"]
             stage = "inventory"
+            if not _unchanged(cfg):
+                raise Fault("changed")
             batch, following, excluded = feed.page(cursor)
             pending = len(batch)
             progress(f"{source}: indexing {len(batch)} retrieved observations, {excluded} excluded")

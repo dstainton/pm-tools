@@ -53,6 +53,9 @@ def automation(cfg, now=None):
         if not last and not job.get("created"):
             return "Scheduled start unconfirmed."
         start = datetime.fromisoformat(last or job["created"])
+        if job.get("created") and start < datetime.fromisoformat(job["created"]):
+            last = None
+            start = datetime.fromisoformat(job["created"])
         if now - start > timedelta(hours=13):
             return "Expected refresh overdue. Scheduled start unconfirmed."
         if not last and job.get("registration") != "registered":
@@ -126,3 +129,28 @@ def summary(cfg, coverage=None):
 def defer(cfg, items):
     until = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
     remember(cfg, deferred=fingerprint(items), until=until)
+
+
+def same_binding(cfg, key, pid):
+    """A previously observed legacy title cannot silently switch identity."""
+    if not cfg.get("_config_path"):
+        return True
+    token = knowledge.digest([(cfg.get("confluence") or {}).get("base_url"), key])
+    identity = knowledge.digest(str(pid))
+    file = path(cfg)
+    try:
+        file.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
+        with resources.guard(file, "legacy identity"):
+            data = read(cfg)
+            pins = data.setdefault("bindings", {})
+            if data.get("unknown") or not isinstance(pins, dict):
+                return False
+            if token in pins:
+                return pins[token] == identity
+            if len(pins) >= 512:
+                return False
+            pins[token] = identity
+            state.save_state(str(file), data)
+            return True
+    except (OSError, SystemExit):
+        return False

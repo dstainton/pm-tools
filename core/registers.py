@@ -115,6 +115,16 @@ def _find_in_team(cfg, reg, space, title):
 
 
 def resolve_root(cfg, reg):
+    root = _resolve_root(cfg, reg)
+    if root and not reg.get("page_id"):
+        from core import health
+        if not health.same_binding(cfg, ["register", reg.get("name"), reg.get("title"),
+                                         _register_space(cfg, reg)], root["page_id"]):
+            return None
+    return root
+
+
+def _resolve_root(cfg, reg):
     """The summary page, or None when it cannot be found.
 
     `page_id` wins. `under` or `under_id` finds `title` as a direct child of
@@ -168,7 +178,9 @@ def resolve_root(cfg, reg):
         )
         resp.raise_for_status()
         results = resp.json().get("results") or []
-        return results[0] if len(results) == 1 else None
+        if len(results) > 1:
+            raise ValueError("Ambiguous register title")
+        return results[0] if results else None
 
     raw = pages.cache_fetch(cfg, "confluence-title", (space, title), fetch)
     if not raw:

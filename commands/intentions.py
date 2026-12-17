@@ -75,7 +75,9 @@ def perform(cfg, task):
         return invoke(cfg, "brief", "--facts", "--for=" + audience, *extra, *_save_args("--save-private"))
     if task in ("decision", "risk"):
         question = _input("What decision do you want to understand?") if task == "decision" else "outstanding risks"
-        return invoke(cfg, "knowledge", "ask", "--lexical", *_save_args("--save"), "--", question)
+        # Python 3.9 cannot resume an optional positional after intervening flags.
+        value = " " + question if question.startswith("-") else question
+        return invoke(cfg, "knowledge", "ask", value, "--lexical", *_save_args("--save"))
     if task == "away":
         return invoke(cfg, "changes")
     if task == "director":
