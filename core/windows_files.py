@@ -27,7 +27,7 @@ def attributes(path):
     close = _function("FindClose", w.BOOL, w.HANDLE)
     handle = _handle(find(str(path), ctypes.byref(info)))
     try:
-        if info.cFileName.casefold() != path.name.casefold():
+        if path.name.casefold() not in {info.cFileName.casefold(), info.cAlternateFileName.casefold()}:
             raise PermissionError
         return info.dwFileAttributes
     finally:

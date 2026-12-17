@@ -1,4 +1,5 @@
 """Local, user-named questions and selections. Never store retrieved passages."""
+from core.diagnostics import InputError
 from core import resources
 import json
 import re
@@ -9,11 +10,11 @@ from core import knowledge, paths, state
 
 def _path(cfg, name):
     if not name or not re.fullmatch(r"[\w-]{1,48}", name):
-        raise ValueError("Choose a private name of 1 to 48 letters, digits, underscores or hyphens.")
+        raise InputError("Choose a private name of 1 to 48 letters, digits, underscores or hyphens.")
     folder = Path(paths.local_dir(cfg)) / "private"
     path = folder / ("saved-" + name + ".json")
     if folder.is_symlink() or path.is_symlink():
-        raise ValueError("Use a private local folder without links.")
+        raise InputError("Use a private local folder without links.")
     return path
 
 
@@ -22,7 +23,7 @@ def save(cfg, name, kind, **data):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with resources.guard(path, "private selection"):
         if path.exists():
-            raise ValueError("Name already saved. Choose a different name or use pm knowledge forget NAME --yes.")
+            raise InputError("Name already saved. Choose a different name or use pm knowledge forget NAME --yes.")
         state.save_state(str(path), dict(kind=kind, saved=knowledge.now(), **data))
 
 
@@ -34,7 +35,7 @@ def load(cfg, name, kind):
             return data
     except (ValueError, OSError):
         pass
-    raise ValueError("Private selection unavailable. Check its name and local storage.")
+    raise InputError("Private selection unavailable. Check its name and local storage.")
 
 
 def forget(cfg, name):
@@ -46,7 +47,7 @@ def forget(cfg, name):
 def references(cfg, name, numbers):
     saved = load(cfg, name, "question")
     if not numbers or any(n < 1 or n > len(saved["references"]) for n in numbers):
-        raise ValueError("Use citation numbers from the original saved question.")
+        raise InputError("Use citation numbers from the original saved question.")
     return [saved["references"][n-1] for n in numbers]
 
 
@@ -54,7 +55,7 @@ def catalogue(cfg):
     """Recognizable choices in the private terminal only. No passages or history."""
     folder = Path(paths.local_dir(cfg)) / "private"
     if folder.is_symlink():
-        raise ValueError("Check private storage.")
+        raise InputError("Check private storage.")
     choices = []
     for path in folder.glob("saved-*.json"):
         name = path.stem[len("saved-"):]

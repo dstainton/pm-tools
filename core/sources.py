@@ -170,6 +170,8 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
             if not isinstance(data, dict) or not isinstance(data.get("issues"), list):
                 raise ValueError("Jira search response has no issues list")
         except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+            if cfg.get("_require_complete_keys") and isinstance(exc, requests.RequestException):
+                raise
             if not with_metadata and report_limits is None:
                 raise
             reason = f"Jira search failed: {type(exc).__name__}: {explain(exc)}"

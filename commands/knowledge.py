@@ -1,4 +1,5 @@
 """Local, source-cited evidence without semantic discovery or inference."""
+from core.diagnostics import InputError
 import json
 import sqlite3
 import sys
@@ -18,7 +19,7 @@ def _scope(rows, value):
     matches = [r["abbrev"] for r in rows or [] if value.casefold() in
                (r["abbrev"].casefold(), (r.get("name") or "").casefold())]
     if len(matches) != 1:
-        raise ValueError("Choose one configured scope by name or abbreviation")
+        raise InputError("Choose one configured scope by name or abbreviation")
     return matches[0]
 
 
@@ -27,22 +28,22 @@ def _run(db, cfg, args):
     saved = None
     if action == "forget":
         if not args.yes:
-            raise ValueError("Use pm knowledge forget NAME --yes to remove a saved private selection.")
+            raise InputError("Use pm knowledge forget NAME --yes to remove a saved private selection.")
         private_context.forget(cfg, args.value)
         return {"configured": "Removed private selection. Sources and notes unchanged."}
     if getattr(args, "inspect", None) is not None and action != "resume":
-        raise ValueError("Use --inspect N with resume NAME.")
+        raise InputError("Use --inspect N with resume NAME.")
     if getattr(args, "save", None) and action not in ("ask", "resume"):
-        raise ValueError("Use --save NAME with ask or resume.")
+        raise InputError("Use --save NAME with ask or resume.")
     if action == "resume":
         if any((args.product, args.workstream, args.project, args.source, args.as_of)):
-            raise ValueError("Resume uses the saved scope and date. Use ask to change them.")
+            raise InputError("Resume uses the saved scope and date. Use ask to change them.")
         saved = private_context.load(cfg, args.value, "question")
         for key in ("product", "workstream", "project", "source"):
             setattr(args, key, saved["scope"].get(key))
         if args.inspect is not None:
             if args.save:
-                raise ValueError("Use --save with a question, without --inspect.")
+                raise InputError("Use --save with a question, without --inspect.")
             args.value, = private_context.references(cfg, args.value, [args.inspect])
             action = "show"
         else:
@@ -63,21 +64,21 @@ def _run(db, cfg, args):
                     if s.startswith("files:")]
     retrieval = getattr(args, "retrieval", "auto")
     if action != "ask" and retrieval != "auto":
-        raise ValueError("Use --lexical and --hybrid only with ask.")
+        raise InputError("Use --lexical and --hybrid only with ask.")
     if action != "ask" and getattr(args, "assist", False):
-        raise ValueError("Use --assist only with ask.")
+        raise InputError("Use --assist only with ask.")
     if action != "ask" and (args.as_of is not None or args.context is not None):
-        raise ValueError("Use --as-of and --context only with ask.")
+        raise InputError("Use --as-of and --context only with ask.")
     if action not in ("search", "show", "ask") and args.value is not None:
-        raise ValueError("Unexpected argument. Use --source jira or --source confluence.")
+        raise InputError("Unexpected argument. Use --source jira or --source confluence.")
     if action != "search" and args.offset:
-        raise ValueError("Use --offset only for search.")
+        raise InputError("Use --offset only for search.")
     if action in ("sync", "refresh", "purge", "status") and any(v is not None for v in (
             args.project, args.product, args.workstream)):
-        raise ValueError("Use --source here. Project, product and workstream filters apply to ask, search and show.")
+        raise InputError("Use --source here. Project, product and workstream filters apply to ask, search and show.")
     if action == "purge":
         if not args.yes:
-            raise ValueError("This deletes local knowledge and checkpoints. Add --yes to confirm.")
+            raise InputError("This deletes local knowledge and checkpoints. Add --yes to confirm.")
         return {"removed": knowledge.purge(db, selected if args.source else all_sources)}
     if action == "status":
         states = knowledge.status(db, cfg, selected if args.source else all_sources)
@@ -88,7 +89,7 @@ def _run(db, cfg, args):
         return result
     if action in ("sync", "refresh"):
         if not selected or any(s not in configured for s in selected):
-            raise ValueError("Configure a project or documentation source with pm setup --guided")
+            raise InputError("Configure a project or documentation source with pm setup --guided")
         if action == "refresh" and getattr(args, "scheduled", False):
             from core import health
             health.remember(cfg, timer=knowledge.now())
@@ -97,9 +98,9 @@ def _run(db, cfg, args):
                                      action == "refresh", progress.note, progress.start)
         return {"coverage": coverage}
     if not args.value:
-        raise ValueError("Enter a question, search words or a reference from pm knowledge search")
+        raise InputError("Enter a question, search words or a reference from pm knowledge search")
     if args.project and args.project.upper() not in {p.upper() for p in knowledge_sources.projects(cfg)}:
-        raise ValueError("Choose a configured Jira project")
+        raise InputError("Choose a configured Jira project")
     scope = dict(source=args.source, project=args.project, product=_scope(cfg.get("products"), args.product),
                  workstream=_scope(cfg.get("workstreams"), args.workstream))
     if action == "ask":
@@ -194,58 +195,6 @@ def _print(data):
             if details["skipped_files"] or details["skipped_directories"] or not state["indexed"]:
                 print("  Limited coverage. Check originals before drawing conclusions.")
         for limitation in state.get("limitations", []):
-            print(_safe(limitation))
-    for item in data["citations"]:
-        print(_safe(f"[{item['number']}] {item['source']} {item['kind']} {item['source_key']} | "
-                    f"{item['location']} | revision {item['revision'] or 'unknown'}"))
-        if item["updated_at"]:
-            print(_safe("Modified " + item["updated_at"]))
-        if item["reused_content"]:
-            print(_safe("Reused " + item["reused_content"]))
-        print(_safe(item["url"]))
-        print("Reference " + item["reference"])
-    print(_safe(data["next_action"]))
-    if data.get("saved"):
-        print(f"Saved privately. Use pm knowledge resume {data['saved']} or add --inspect N for an original citation.")
-
-
-def _print(data):
-    if "configured" in data:
-        print(data["configured"])
-        return
-    if "outcome" in data:
-        return _print_answer(data)
-    if "removed" in data:
-        print(f"Removed {data['removed']} local records. Source systems unchanged.")
-        return
-    if data.get("refresh"):
-        job = data["refresh"]
-        print(f"Last refresh {job['result']} | {job['finished'] or job['started']}")
-    coverage = data["coverage"]
-    for source, state in coverage.items():
-        print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
-        if state.get("started"):
-            kept = state.get("committed", 0)
-            usable = state["status"] == "complete"
-            print(f"  {kept} saved, {state['indexed']} indexed, {state['unchanged']} unchanged. "
-                  f"{state.get('duration_seconds', 0)}s from scan start. "
-                  f"Verification deadline {state.get('expires', 'unknown')}.")
-            if not usable:
-                print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}. "
-                            f"Cause {state.get('cause') or state['status']}."))
-        if state.get("files"):
-            details = state["files"]
-            print("  Folder coverage. " + ", ".join(
-                f"{v} {k.replace('_', ' ')}" for k, v in details.items() if type(v) is int))
-            if details["descendants_unknown"]:
-                print("  Contents of skipped folders unknown.")
-            if details["skipped_files"] or details["skipped_directories"] or not state["indexed"]:
-                print("  Limited coverage. Check originals before drawing conclusions.")
-        if False:
-            print("  " + ", ".join(f"{state[k]} {k}" for k in (
-                "scanned", "retrieved", "committed", "indexed", "unchanged", "empty", "metadata_only", "unindexed",
-                "duplicates", "excluded", "removed", "uncommitted", "failed")))
-        for limitation in state.get("limitations", []):
             print("  " + limitation)
         if state.get("restarted"):
             print("  Inventory changed. Restarted once with a fresh scan.")
@@ -314,10 +263,15 @@ def run(cfg, args):
         except (KeyboardInterrupt, EOFError):
             message = "Cancelled. Run pm knowledge sync to resume." if args.action in ("sync", "refresh") else "Cancelled."
             data, code = {"error": message}, 130
-        except ValueError as exc:
+        except InputError as exc:
             data, code = {"error": _safe(exc)}, 2
+        except ValueError:
+            data, code = {"error": "Invalid input or source record. Check settings and retry."}, 2
         except (sqlite3.Error, OSError, KeyError, TypeError):
             data, code = {"error": "Cannot read or update knowledge. Check settings and local storage."}, 1
+        except Exception as exc:
+            from core.diagnostics import explain
+            data, code = {"error": explain(exc)}, 1
         finally:
             progress.finish()
     if args.json:

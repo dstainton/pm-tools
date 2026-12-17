@@ -242,7 +242,7 @@ def _remember_rate(model_cfg, elapsed):
         "measured": dt.date.today().isoformat(),
         "model": model_cfg.get("name") or "",
     }
-    with resources.replacement(path) as fh:
+    with resources.guard(path, "cached result"), resources.replacement(path) as fh:
         json.dump(record, fh)
 
 

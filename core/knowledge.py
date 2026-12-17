@@ -1,4 +1,5 @@
 """Private local evidence snapshot. Only complete, recent, matching scans are readable."""
+from core.diagnostics import InputError
 import hashlib
 import json
 import re
@@ -67,7 +68,7 @@ def connect(cfg):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / "knowledge.sqlite"
     if path.is_symlink():
-        raise ValueError("Use a private local knowledge database")
+        raise InputError("Use a private local knowledge database")
     if not path.exists():
         path.touch(mode=0o600, exist_ok=False)
     db = sqlite3.connect(str(path))
@@ -107,7 +108,7 @@ def writer(cfg):
         try:
             guard.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as exc:
-            raise ValueError("Knowledge busy or locked. Check pm knowledge status and retry later.") from exc
+            raise InputError("Knowledge busy or locked. Check pm knowledge status and retry later.") from exc
         try:
             yield
         finally:
@@ -122,7 +123,7 @@ def last_refresh(db):
 def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None):
     """Resume pending work without refreshing completed peers on every continuation."""
     if not 1 <= pages <= 10000:
-        raise ValueError("Use --pages from 1 to 10000 per source.")
+        raise InputError("Use --pages from 1 to 10000 per source.")
     states = status(db, cfg, selected)
     pending = any(v["status"] in ("partial", "interrupted", "unavailable") for v in states.values())
     if scheduled:
@@ -290,7 +291,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
     from core import knowledge_sources, file_sources
     files = file_sources.roots(cfg)
     if source not in (*SOURCES, *files) or pages < 1:
-        raise ValueError("Choose a supported source and a positive page budget")
+        raise InputError("Choose a supported source and a positive page budget")
     cfg = _uncached(cfg)
     signature = boundary(cfg, source)
     with db:
@@ -314,6 +315,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
     pending = 0
     recovery = {}
     stage = "inventory"
+
     def progress(message):
         nonlocal stage
         for word in ("comment", "event", "indexing", "project", "documents", "membership"):
@@ -352,7 +354,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 db.execute("BEGIN IMMEDIATE")
                 current = _scan(db, cfg, source)
                 if current.get("generation") != state["generation"] or current["status"] != "interrupted":
-                    raise ValueError("Collection changed or expired")
+                    raise Fault("changed")
                 state = _new_scan(state, inventory_start)
                 state.update(restarted=True, plan=feed.signature)
                 _save(db, source, signature, state)
@@ -379,7 +381,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 current = _scan(db, cfg, source)
                 if (current.get("generation") != state["generation"] or current["cursor"] != cursor
                         or current["status"] != "interrupted"):
-                    raise ValueError("Concurrent collection")
+                    raise Fault("busy")
                 for item in batch:
                     _put(db, state, item)
                 state["scanned"] += len(batch) + excluded
@@ -429,7 +431,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
     except Exception as exc:
         recovery.update(cause=classify(exc), stage=getattr(exc, "stage", None) or stage)
         code = getattr(getattr(exc, "response", None), "status_code", None)
-        if code in (429, 503):
+        if code in (429, 500, 502, 503, 504):
             seconds = http.retry_after_seconds(exc.response)
             try:
                 deadline = datetime.now(timezone.utc) + timedelta(seconds=seconds)
@@ -450,7 +452,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             recovery["restart_required"] = True
             outcome, reason = "unavailable", str(exc) + " Then run pm knowledge sync --source files --restart."
         elif code in (401, 403, 404) or isinstance(exc, PermissionError):
-            outcome, reason = "restricted", "Missing or denied access. Check permissions and sync again."
+            outcome, reason = "restricted", explain(exc) + " After restoring access, run sync again."
         elif source in files and isinstance(exc, OSError):
             outcome, reason = "unavailable", "Check the folder connection and access, then retry sync."
         elif isinstance(exc, sources.IncompleteMembership):
@@ -458,7 +460,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         elif isinstance(exc, sqlite3.Error):
             outcome, reason = "unavailable", "Storage or indexing failed. Check local storage and retry sync."
         else:
-            outcome, reason = "unavailable", explain(exc) + " Run sync to continue."
+            detail = "Jira membership. " if stage == "membership" else ""
+            outcome, reason = "unavailable", detail + explain(exc) + " Run sync to continue."
             if classify(exc) in ("pagination", "changed"):
                 recovery["restart_required"] = True
                 reason = explain(exc) + " Review the source before running sync --restart."
@@ -485,21 +488,21 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     from core import file_sources
     files = file_sources.roots(cfg)
     if source and source not in (*SOURCES, "files", *files):
-        raise ValueError("Choose jira, confluence or files")
+        raise InputError("Choose jira, confluence or files")
     if not 1 <= limit <= 50 or offset < 0:
-        raise ValueError("Use a limit of 1 to 50 and a non-negative offset")
+        raise InputError("Use a limit of 1 to 50 and a non-negative offset")
     sources = list(files) if source == "files" else [source] if source else [*SOURCES, *files]
     where = ["e.visibility='organizational'"]
     params = []
     if inventory:
         if query is not None or reference is not None or page_id is not None:
-            raise ValueError("Use inventory alone")
+            raise InputError("Use inventory alone")
         fields = "d.body AS passage"
         join = "JOIN discovery_fts_documents d USING(doc_id)"
         order = "e.doc_id"
     elif page_id is not None:
         if source != "confluence" or reference is not None or query is not None:
-            raise ValueError("Specify one Confluence page")
+            raise InputError("Specify one Confluence page")
         where.append("d.kind='page' AND d.source_key=?")
         params.append(str(page_id))
         fields = "d.body AS passage"
@@ -507,7 +510,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
         order = "e.doc_id"
     elif reference is not None:
         if not re.fullmatch("[0-9a-f]{64}", reference):
-            raise ValueError("Copy the complete reference from knowledge search")
+            raise InputError("Copy the complete reference from knowledge search")
         where.append("e.reference=?")
         params.append(reference)
         fields = "d.body AS passage, st.structure_json AS structure, e.raw"
@@ -517,7 +520,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     else:
         terms = re.findall(r"[^\W_]+", query or "", re.UNICODE)
         if not terms or len(terms) > 24 or len(query) > 512:
-            raise ValueError("Search for 1 to 24 words (up to 512 characters)")
+            raise InputError("Search for 1 to 24 words (up to 512 characters)")
         where.append("discovery_fts MATCH ?")
         params.append(" AND ".join('"' + t + '"' for t in terms))
         fields = "snippet(discovery_fts,-1,'[',']',' ... ',24) AS passage"
@@ -527,7 +530,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     for column, name in (("project", project), ("product", product), ("stream", workstream)):
         if name is not None:
             if not name.strip():
-                raise ValueError("Provide a non-empty scope")
+                raise InputError("Provide a non-empty scope")
             filters.append(f"m.{column}=? COLLATE NOCASE")
             params.append(name.strip())
     if filters:

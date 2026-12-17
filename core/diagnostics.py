@@ -4,6 +4,10 @@ import sqlite3
 import requests
 
 
+class InputError(ValueError):
+    """Static, user-facing guidance. Never construct from remote data or exceptions."""
+
+
 class Fault(ValueError):
     def __init__(self, code, stage=None):
         self.code, self.stage = code, stage

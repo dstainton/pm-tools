@@ -42,7 +42,7 @@ def load(cfg, page):
 
 def save(cfg, page, record):
     path = _record_path(cfg, page)
-    with resources.replacement(path) as fh:
+    with resources.guard(path, "cached result"), resources.replacement(path) as fh:
         json.dump(record, fh)
 
 
@@ -110,7 +110,7 @@ def pick_epic(cfg, page, candidates):
         chosen = str(data[0].get("epic") or "")
     if chosen not in keys:
         chosen = ""
-    with resources.replacement(path) as fh:
+    with resources.guard(path, "cached result"), resources.replacement(path) as fh:
         json.dump({"epic": chosen}, fh)
     return chosen
 

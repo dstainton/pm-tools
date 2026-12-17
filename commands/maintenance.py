@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import sys
 
-from commands import doctor, file_setup, guided, knowledge as cli, setup
+from commands import file_setup, guided, knowledge as cli, setup
 from core import config, diagnostics, health, knowledge, knowledge_sources, progress
 
 
@@ -188,6 +188,8 @@ def run(cfg, args):
                 print(cli._safe(error.code))
             elif error.code:
                 print("Check incomplete. Review the result above.")
+        except diagnostics.InputError as error:
+            print(cli._safe(error))
         except Exception as error:
             print(diagnostics.explain(error))
             if not consent("Return to Doctor?"):

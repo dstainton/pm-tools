@@ -353,3 +353,59 @@ class Intentions(unittest.TestCase):
                 pm._main(["--config", str(path), "today", "--guided"])
                 send.assert_not_called()
             self.assertTrue(inbox._load(cfg)["notes"][0]["follow_up"])
+
+
+class GuidedJourney(unittest.TestCase):
+    def setUp(self):
+        import yaml
+        from core import migrations
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.path = self.root / "config.yaml"
+        jira = dict(base_url="https://site.atlassian.net", email="a", api_token="fake", project="APP")
+        data = dict(config_version=migrations.template_version(), state=dict(local_path=str(self.root / "state")),
+                    jira=jira, confluence=dict(base_url=jira["base_url"]+"/wiki", email="a",
+                                              api_token="fake", team_page_id="99", space="DOC"), workstreams=[])
+        self.path.write_text("# user comment\n" + yaml.safe_dump(data))
+        self.cfg = config.load_config(self.path)
+
+    def test_repair_and_collect(self):
+        from commands import wiki_setup
+        from core import health
+        page = fixtures.page("10", "<p>Hello</p>")
+        with patch("commands.setup._tty", return_value=True), \
+                patch("commands.setup._ask", side_effect=["1","1","2","https://site.atlassian.net/wiki/spaces/DOC/pages/10","y","y"]), \
+                patch("core.sources.fetch_confluence_page", return_value=page), \
+                patch("core.sources.list_confluence_page_descendants", return_value=([],None)), \
+                patch("core.sources.list_confluence_comments", return_value=([],False)):
+            wiki_setup.manage(self.cfg)
+        current = config.load_config(self.path)
+        self.assertEqual(health.inspect(current)["confluence"]["status"], "complete")
+        self.assertEqual(current["confluence"]["team_page_id"], "10")
+        self.assertIn("# user comment", self.path.read_text())
+
+    def test_add_then_stop(self):
+        from commands import maintenance
+        from core import health
+        folder = self.root / "library"
+        folder.mkdir()
+        (folder / "test.txt").write_text("Orchid")
+        answers = ["1", str(folder), "Plans", "", "y", "y"]
+        with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", side_effect=answers):
+            maintenance.folders(self.cfg)
+        current = config.load_config(self.path)
+        self.assertEqual(health.inspect(current)["files:Plans"]["indexed"], 1)
+        with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", side_effect=["2","2","y"]):
+            maintenance.folders(current)
+        self.assertNotIn("files:Plans", health.inspect(config.load_config(self.path)))
+
+    def test_json_error_never_formats_untrusted_value(self):
+        from commands import knowledge
+        from contextlib import redirect_stdout
+        import io
+        stream = io.StringIO()
+        with patch("commands.knowledge._run", side_effect=ValueError("CANARY")), redirect_stdout(stream), \
+                self.assertRaises(SystemExit):
+            knowledge.run(self.cfg, pm.build_parser().parse_args(["knowledge","status","--json"]))
+        self.assertNotIn("CANARY", stream.getvalue())

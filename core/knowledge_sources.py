@@ -159,9 +159,12 @@ class Feed:
         # Visibility must be rescanned, even when no issue has been edited.
         fields = discovery_jira_inventory.FIELDS + ["description"]
         clause = f"project = {queries.quote(project)}"
-        rows, following = discovery_jira_checkpoint.issue_page(
-            self.block, clause + " ORDER BY key ASC",
-            discovery_jira_inventory.FIELDS if self.previous else fields, token, PAGE)
+        try:
+            rows, following = discovery_jira_checkpoint.issue_page(
+                self.block, clause + " ORDER BY key ASC",
+                discovery_jira_inventory.FIELDS if self.previous else fields, token, PAGE)
+        except ValueError as exc:
+            raise Fault("pagination", "Jira inventory") from exc
         for row in rows:
             key = row["key"].casefold()
             uid = str(row.get("id") or key)

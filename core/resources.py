@@ -76,8 +76,15 @@ def replacement(path):
             yield fh
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(temp, path)
-        temp = None
+        for delay in (.025, .05, .1, .2, None):
+            try:
+                os.replace(temp, path)
+                temp = None
+                break
+            except PermissionError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(delay)
     finally:
         if temp:
             with contextlib.suppress(OSError):

@@ -86,7 +86,7 @@ def store(model_cfg, system_prompt, user_content, temperature, text):
     key = make_key(model_cfg, system_prompt, user_content, temperature)
     path = _file(model_cfg, key)
     record = {"key": key, "stored_at": time.time(), "text": text}
-    with resources.replacement(path) as fh:
+    with resources.guard(path, "cached result"), resources.replacement(path) as fh:
         json.dump(record, fh)
 
 

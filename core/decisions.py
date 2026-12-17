@@ -38,6 +38,8 @@ def _fields(items):
 def load(cfg):
     path = paths.decisions_path(cfg)
     try:
+        if os.path.islink(path):
+            raise ValueError
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh, object_pairs_hook=_fields, parse_constant=_invalid)
         if not isinstance(data, dict) or not isinstance(data.get("decisions"), list):

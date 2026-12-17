@@ -15,6 +15,8 @@ def _node(node, key):
 
 def change(text, path, value):
     """Replace an existing node, or append a key to its parent mapping."""
+    if any(isinstance(t, (yaml.tokens.AnchorToken, yaml.tokens.AliasToken)) for t in yaml.scan(text)):
+        raise ValueError("Cannot safely edit settings using YAML anchors. Nothing saved.")
     raw = yaml.safe_load(text)
     expected = copy.deepcopy(raw)
     parent = yaml.compose(text)

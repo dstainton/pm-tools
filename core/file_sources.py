@@ -36,6 +36,14 @@ def validate(cfg, root):
             or not 1 <= root["max_files"] <= 10000 or not 1 <= root["max_mb"] <= 32):
         raise FileProblem("Choose a specific absolute folder, supported formats and safe limits.")
     protected = [paths.local_dir(cfg), paths.shared_dir(cfg), cfg.get("_config_path")]
+    if os.name == "nt":
+        # Compare long paths as well as lexical paths, after rejecting reparse ancestors.
+        _check(folder)
+        expanded = Path(os.path.realpath(folder))
+        for path in filter(None, protected):
+            target = Path(os.path.realpath(path))
+            if expanded == target or expanded in target.parents or target in expanded.parents:
+                raise FileProblem("Keep approved folders separate from private settings and state.")
     for path in filter(None, protected):
         target = Path(path).absolute()
         if folder == target or folder in target.parents or target in folder.parents:

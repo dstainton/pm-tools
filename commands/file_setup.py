@@ -1,5 +1,7 @@
 """Review a folder without exposing secrets or rewriting unrelated settings."""
+from core.diagnostics import InputError
 import os
+import sys
 from pathlib import Path
 
 import yaml
@@ -10,7 +12,7 @@ from core import config_patch, file_sources, resources
 
 def configure(cfg, args, index=None, remove=False):
     if not setup._tty() or args.json or args.yes:
-        raise ValueError("Run pm knowledge add-folder in a private terminal for guided approval.")
+        raise InputError("Run pm knowledge add-folder in a private terminal for guided approval.")
     from core import progress
     progress.finish()
     path = Path(cfg["_config_path"])
@@ -31,12 +33,11 @@ def configure(cfg, args, index=None, remove=False):
                 sys.exit("Cancelled. Nothing saved.")
             return answer or str(default)
 
-        import sys
         print("Enter keeps the suggested value. Type q to cancel.")
         folder = Path(os.path.expanduser(ask("Local or UNC folder", old.get("path", "")).strip('"')))
         name = old.get("name") or ask("Recognizable name", folder.name)
         if not old and "files:" + name in file_sources.roots(cfg):
-            raise ValueError("Choose a distinct source name.")
+            raise InputError("Choose a distinct source name.")
         root = dict(old or dict(product=None, workstream=None, project="", formats=list(file_sources.FORMATS),
                                 exclude=[], max_files=1000, max_mb=8), path=str(folder), name=name)
         if ask("Change organizational scope or advanced limits? [y/N]").lower() in ("y", "yes"):
@@ -55,7 +56,7 @@ def configure(cfg, args, index=None, remove=False):
         file_sources.validate(cfg, root)
         file_sources._check(folder)
         if not folder.is_dir() or not os.access(folder, os.R_OK):
-            raise ValueError("Check that the folder is available and readable.")
+            raise InputError("Check that the folder is available and readable.")
         if old:
             entries[index] = root
         else:

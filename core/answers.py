@@ -1,4 +1,5 @@
 """Bounded evidence selection and attributed, extractive answers over M3."""
+from core.diagnostics import InputError
 import re
 from datetime import date
 
@@ -352,23 +353,23 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         limit=5, note=lambda message: None, **scope):
     """Select an authorized retrieval path without refreshing the snapshot."""
     if retrieval == "lexical" and assist:
-        raise ValueError("Use --lexical without --assist to keep model requests off.")
+        raise InputError("Use --lexical without --assist to keep model requests off.")
     if retrieval not in ("auto", "lexical", "hybrid", "semantic"):
-        raise ValueError("Unknown retrieval mode.")
+        raise InputError("Unknown retrieval mode.")
     if retrieval == "auto":
         # The classifier defaults exist even on installations without a model.
         authorized = (cfg.get("knowledge") or {}).get("allow_embeddings") is True
         retrieval = "hybrid" if authorized else "lexical"
     if not question.strip() or len(question) > 512 or len(context or "") > 512 or not 1 <= limit <= 50:
-        raise ValueError("Use a question and optional context of up to 512 characters each and a limit of 1 to 50.")
+        raise InputError("Use a question and optional context of up to 512 characters each and a limit of 1 to 50.")
     dates = set(re.findall(r"\b\d{4}-\d{2}-\d{2}\b", question))
     if as_of:
         dates.add(as_of)
     if len(dates) > 1:
-        raise ValueError("Choose one decision date with --as-of YYYY-MM-DD.")
+        raise InputError("Choose one decision date with --as-of YYYY-MM-DD.")
     day = _day(next(iter(dates))) if dates else date.today()
     if not day:
-        raise ValueError("Use an effective date such as 2025-04-01.")
+        raise InputError("Use an effective date such as 2025-04-01.")
     sources = [scope["source"]] if scope.get("source") else knowledge_sources.configured(cfg)
 
     if scope.get("source") == "files":
@@ -392,7 +393,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         result["gaps"] = ["Which subject or issue do you mean?"]
         return result
     if len(terms) > 12:
-        raise ValueError("Narrow the question to at most 12 search terms.")
+        raise InputError("Narrow the question to at most 12 search terms.")
     note("Selecting scoped evidence and checking related records")
     names = [w.casefold() for w in _WORD.findall(subject) if w[0].isupper() and w.casefold() in terms]
     result["retrieval"] = retrieval
