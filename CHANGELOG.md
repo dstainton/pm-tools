@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.18.0 - 2026-12-17
+
+- Start with a shorter [introduction](README.md) and simpler installation steps. Follow the [guide for your role](docs/roles/README.md) in product management, business analysis, Scrum, development, or service design.
+- Use `pm setup --guided` to connect Jira and assess the project right away. Add a workstream by component or label and open Today in the same session. Correct a mistake without repeating unrelated answers. Reopen setup after an interruption to continue from saved steps.
+- Use `pm today` to start or resume work. With only a project connected, Today opens the task menu. Estimates remain unverified until the correct Jira field is connected.
+- Use `pm doctor --guided` to resolve problems. Missing or empty credential variables open recovery directly in guided sessions. Choose **s** to check an existing sign-in and approve a verified replacement variable.
+- [Investigate a decision](docs/INVESTIGATE.md) with live information or authorized local evidence. Follow citations, check gaps, and choose whether to use local AI for search or drafts.
+
+[Upgrade directly from 0.16.0 or 0.17.0](docs/UPGRADE-0.18.md). Back up your work and keep existing settings. Reverify Jira and Confluence scans from 0.16.0. No new migration is needed from 0.17.0.
+
 ## 0.17.0 - 2026-12-17
 
 - Start with `pm today` to choose a task, return to a saved investigation, or review a commitment. Guided Doctor helps you repair links, retry related failures together, and set separate reminders.

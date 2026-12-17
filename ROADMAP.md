@@ -2,9 +2,11 @@
 
 ## Authority and status
 
+The product owner accepted **M7 for 0.18.0** on 2026-12-17. [#130](https://github.com/dstainton/pm-tools/pull/130) integrated the simpler introduction, guided onboarding, role guides, and [all three review corrections](docs/M7-REVIEW.md). See the [Windows upgrade guide](docs/UPGRADE-0.18.md). Implementation acceptance leaves [independent human adoption and workplace validation](docs/ADOPTION.md) open.
+
 The product owner accepted M6 on 2026-12-17 for release **0.17.0**. [#127](https://github.com/dstainton/pm-tools/pull/127) integrated local inference and installation guidance. [#128](https://github.com/dstainton/pm-tools/pull/128) integrated the [M6 implementation](docs/m6/IMPLEMENTATION.md), including [F01 through F26](docs/m6/IMPLEMENTATION.md#finding-dispositions) and [IR01 through IR21](docs/m6/corrective/README.md#independent-findings-register).
 
-[Earlier assessments](docs/m6/README.md) record the review at each stage. Acceptance covers the implementation within its documented restrictions. Workplace permissions and performance, synchronized providers, real schedules, assistive technology, and independent human adoption still require validation. See the [upgrade guide](docs/UPGRADE-0.17.md).
+[Earlier assessments](docs/m6/README.md) record the review at each stage. Acceptance covers the implementation within its documented restrictions. Workplace permissions and performance, synchronized providers, real schedules, assistive technology, and independent human adoption still require validation. See the [historical 0.17.0 upgrade guide](docs/UPGRADE-0.17.md).
 
 Implementation of M0 through M5 is complete and accepted. **M1.3 human adoption validation remains pending** before wider adoption.
 
@@ -32,6 +34,7 @@ The [North Star](NORTH_STAR.md), [architecture](docs/ARCHITECTURE.md) and [ADR 0
 | M4 | Knowledge retrieval and intelligence | Answer product questions with applicable, verifiable evidence. |
 | M5 | Integrated product intelligence | Bring validated knowledge into daily decisions and communication. |
 | M6 | Cognitive accessibility and operational reliability | Resume daily work, check current evidence, and recover from interruptions with guidance. |
+| M7 | Product introduction and accessible onboarding | Connect a project, assess it, recover from mistakes, and reach Today in one guided session. |
 
 ## Approved decisions
 

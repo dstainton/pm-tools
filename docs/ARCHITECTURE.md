@@ -2,9 +2,10 @@
 
 [Corrective verification and concurrent live reads](m6/corrective/DESIGN.md) extend the M6 collection path. Only completed eligible generations can supply indexed evidence. Refresh planning is per source. The local family index and outstanding live observations further restrict eligible rows. The next independent verification checks parent identity, child membership, revisions and file bytes. [Collective recovery and Jira history](m6/corrective/READINESS.md) extend these rules. A confirmed denial requires a fresh individual check. A temporary failure can be retried in an authorized batch. Recovery can confirm exact copies in a current generation. Changed content enters the index through independent verification. History uses canonical dates for comparison and preserves the source representation separately.
 
-## Current implementation at 0.17.0
+## Current implementation at 0.18.0
 
 - `pm.py` routes the Python CLI and applies scope. `commands/` coordinates workflows. Setup, review and doctor use configuration editing, validation and migrations in `core/`.
+- `commands/guided.py` keeps unsaved answers in memory and checks for concurrent changes before saving. `commands/credentials.py` can verify one sign-in and replace its variable reference. Normal operations still require a complete, validated configuration.
 - `core/sources.py` provides Jira, Confluence and optional SharePoint access. Workstream membership uses anchors, Epics, components and selectors. Whole-project inventory and assessment can include issues outside those filters.
 - Operational commands gather facts directly. Metrics and readiness checks use deterministic rules. Reports share renderers and use audience-specific state. Register gathering reads Confluence page hierarchies. Personal notes and comparison snapshots use local files.
 - [Local chat](../INSTALL.md#local-model) is off in a new template. `commands/setup.py` and `core/local_models.py` check local server metadata and offer separate installer, download, and settings confirmations. A server listing cannot establish model quality or data handling. `core/model.py` supports optional drafting, page summaries, deeper review, and inbox suggestions. Model and page cache keys include endpoint, model, and request settings. Operational fetches use a separate cache.
