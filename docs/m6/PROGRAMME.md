@@ -37,3 +37,7 @@ Exclude five named documentation fields only where there is no read dependency. 
 ### M6.9 | F08 F09
 
 Keep all unverified reparse points excluded. Inspect Windows ancestors by directory entry, use a no-recall, open-reparse-point read handle and reject uncertain attributes before reading. Check identity, stamps and content on retrieval. Gate ran 38 tests on Linux, native Win32 handle case skipped. No provider certification.
+
+### M6.10 | F23 F24 F25 F26
+
+Today offers an explicit terminal-only task chooser with six choices per page, saved questions and meetings by description, confirmed follow-ups and direct Doctor continuation. Existing handlers parse each action. Gate ran 73 tests, one native Win32 skip. No human task-time inference.

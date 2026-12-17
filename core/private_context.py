@@ -48,3 +48,22 @@ def references(cfg, name, numbers):
     if not numbers or any(n < 1 or n > len(saved["references"]) for n in numbers):
         raise ValueError("Use citation numbers from the original saved question.")
     return [saved["references"][n-1] for n in numbers]
+
+
+def catalogue(cfg):
+    """Recognizable choices in the private terminal only. No passages or history."""
+    folder = Path(paths.local_dir(cfg)) / "private"
+    if folder.is_symlink():
+        raise ValueError("Check private storage.")
+    choices = []
+    for path in folder.glob("saved-*.json"):
+        name = path.stem[len("saved-"):]
+        for kind, key in (("question", "question"), ("meeting", "audience")):
+            try:
+                item = load(cfg, name, kind)
+                label = f"{item['saved'][:10]} {kind} | {str(item[key])[:80]}"
+                choices.append((item["saved"], (label, name, kind)))
+                break
+            except (KeyError, TypeError, ValueError):
+                continue
+    return [row for _, row in sorted(choices, reverse=True)]

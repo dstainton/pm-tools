@@ -12,7 +12,7 @@ import argparse
 CATALOGUE = {
     "today": {
         "summary": "Morning screen: Sprint Goal and a numbered list.",
-        "examples": ("pm today", "pm today --all"),
+        "examples": ("pm today", "pm today --guided", "pm today --all"),
         "related": ("do", "me", "daily"),
         "common": ("product", "workstream", "all"),
     },
@@ -149,7 +149,7 @@ CATALOGUE = {
     },
     "doctor": {
         "summary": "Check the settings, Jira, and the model. A warn or FAIL line names the command.",
-        "examples": ("pm doctor", "pm doctor --discover-fields"),
+        "examples": ("pm doctor", "pm doctor --guided", "pm doctor --discover-fields"),
         "related": ("setup",),
         "common": ("discover_fields",),
     },
@@ -367,6 +367,7 @@ def discovery_page(role=None, subs=None):
         lines.append("")
         for name in names:
             _discovery_entry(lines, name, subs)
+    lines.append("Choose a task or resume work with pm today --guided.")
     lines.append("Run: pm help all")
     lines.append("Run: pm <command> -h")
     lines.append("Run: pm help roles")
@@ -439,6 +440,7 @@ def roles_page():
         lines.append(f"  {joined}")
         lines.append("")
     lines.append(f"Role guides: {_ROLE_DOCS}")
+    lines.append("Choose a task or resume work with pm today --guided.")
     lines.append("Run: pm help all")
     lines.append("Run: pm <command> -h")
     return "\n".join(lines).rstrip() + "\n"

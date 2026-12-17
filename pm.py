@@ -349,6 +349,7 @@ def build_parser():
 
     p_today = sub.add_parser("today", parents=[help_opts, common],
                              help="Bounded daily screen across the portfolio")
+    p_today.add_argument("--guided", action="store_true", help="Choose a task or return to saved work")
     p_today.add_argument("--all", action="store_true",
                          help="Show all current findings, private follow-up text, "
                               "mentions and new bugs")
@@ -1006,6 +1007,9 @@ def _main(argv=None):
         with progress.running():
             knowledge.run(cfg, args)
         return
+    if command == "today" and args.guided:
+        from commands import intentions
+        return intentions.run(cfg, args)
     if not cfg["workstreams"] and command not in (
             "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule"):
         sys.exit("This command needs a workstream. Use pm assess for the project "

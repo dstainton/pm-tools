@@ -307,3 +307,49 @@ class WindowsSafety(unittest.TestCase):
             path.write_bytes(b"Other bytes")
             with self.assertRaises(files.InventoryChanged):
                 files._read(path, stamp, 128)
+
+
+class Intentions(unittest.TestCase):
+    def test_every_action_parses(self):
+        from commands import intentions
+        parser = pm.build_parser()
+        cfg = {"products": [{"name": "Example", "abbrev": "EX"}]}
+        with patch("commands.maintenance.invoke") as invoke, patch("commands.maintenance.consent", return_value=True), \
+                patch("commands.maintenance.choose", return_value="EX"), patch("commands.setup._ask", return_value="Test"):
+            for _, key in intentions.TASKS:
+                if key in ("sources", "resume"):
+                    continue
+                intentions.perform(cfg, key)
+                argv = invoke.call_args.args[1:]
+                args = parser.parse_args(argv)
+                self.assertFalse(getattr(args, "publish", False))
+
+    def test_reopen_by_recognition(self):
+        from commands import intentions
+        from core import private_context
+        with tempfile.TemporaryDirectory() as root:
+            cfg = dict(state=dict(local_path=root))
+            private_context.save(cfg, "hard_to_recall", "meeting", audience="Project review")
+            label, name, kind = private_context.catalogue(cfg)[0]
+            self.assertIn("Project review", label)
+            with patch("commands.maintenance.choose", side_effect=["saved", (label, name, kind), True]), \
+                    patch("commands.maintenance.invoke") as invoke:
+                intentions.resume(cfg)
+                invoke.assert_called_once_with(cfg, "brief", "--reopen", "hard_to_recall")
+
+    def test_private_follow_up_from_today(self):
+        from core import migrations
+        from commands import inbox
+        import yaml
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root, "config.yaml")
+            cfg = dict(config_version=migrations.template_version(), state=dict(local_path=root),
+                       jira=dict(base_url="https://example.test", email="a", api_token="fake", project="APP"),
+                       workstreams=[])
+            path.write_text(yaml.safe_dump(cfg))
+            with patch("commands.setup._tty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
+                    patch("commands.setup._ask", side_effect=["m", "1", "Check prototype", "y", ""]), \
+                    patch("core.sources.send") as send:
+                pm._main(["--config", str(path), "today", "--guided"])
+                send.assert_not_called()
+            self.assertTrue(inbox._load(cfg)["notes"][0]["follow_up"])
