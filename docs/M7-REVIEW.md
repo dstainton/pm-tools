@@ -1,0 +1,50 @@
+# M7 onboarding review
+
+[Introduction](../README.md) · [Guide index](README.md) · [Licensing decision](LICENSING.md) · [Adoption protocol](ADOPTION.md)
+
+This change starts at [0.17.0](https://github.com/dstainton/pm-tools/commit/25d5926f9a64e4b689845036b57b78292c876f9d), after [#127](https://github.com/dstainton/pm-tools/pull/127), [#128](https://github.com/dstainton/pm-tools/pull/128), and [#129](https://github.com/dstainton/pm-tools/pull/129) merged. It keeps the production version, credential boundaries, and [evidence rules](decisions/0003-hybrid-knowledge.md). It requires no new service or data migration. This is a candidate for review. The production install commands follow main. Before merge, use a disposable account with `pipx install .` from the reviewed checkout and leave the checkout before setup. On Windows, the equivalent helper invocation is `.\install.ps1 -FromPath`.
+
+## What changed for a first visit
+
+| Indicator | 0.17.0 walkthrough | M7 walkthrough |
+|---|---|---|
+| Introduction | 546 lines | 150 lines before branding |
+| Commands after installation to see the assessment | 4 including init and Doctor | 1 guided session |
+| Commands through product, workstream, check, and daily view | 8 | 1 |
+| Questions through first assessment with an existing token variable | 4 | 6 including explicit destination and local report approval |
+| Documents for install and first result | README and INSTALL | README |
+| Required terminal restarts with tools already on the command path | 0 | 0 |
+| Windows after adding pipx to the command path | 1 in the manual guide | 0 with helper in the current session |
+| Reconnect after saving a product | Run guided setup again, then check and open Today separately | Reopen guided setup, add a workstream, and accept Today |
+| Repeat sign-in questions on return after saving | 0 | 0 |
+| Controlled median through assessment | 107 ms | 36 ms |
+
+The old count follows the documented path. Doctor and init were already optional for some users. M7 deliberately adds two safety decisions. The three entry points are a design choice. Recall and successful independent use have not been measured.
+
+Timing used Linux, Python 3.13, five measured runs after one warm-up for each tree, fresh temporary homes, the same loopback Jira fixture, scripted responses, and in-process parser calls. The earlier sequence included init, guided setup, Doctor, and assess. The new sequence included opening the next menu and leaving it. The difference includes fewer parser calls and checks. It excludes software installation, process startup, real servers, and human reading or typing.
+
+## Walkthroughs for repeat verification
+
+Use a synthetic project and isolated state. The automated [first session](../tests/test_onboarding.py) substitutes a local service after parsing an example Cloud link. The [CLI fixtures](../tests/test_cli_end_to_end.py) and [guided checks](../tests/test_guided.py) exercise command behaviour separately. No live access or model downloads are needed.
+
+| Journey | Action and observable check |
+|---|---|
+| 1. First assessment | Install in a clean profile. Follow the README. Find the summary, coverage, and detailed file. |
+| 2. Daily view | Add a product and component workstream. Check membership and a saved daily list. Repeat with labels and no components. |
+| 3. Analyst | Run lint and readiness. Compare findings with known incomplete stories. |
+| 4. Scrum Master | Open Daily Scrum. Compare movement with fixture dates and review the planning groups. |
+| 5. Developer | Run me. Compare the open list with the signed-in account. |
+| 6. Service designer | Use [the investigation](INVESTIGATE.md) to check approved research against a decision and issue. Verify the citations and gaps. |
+| 7. Meeting | Change one comment. Check the live issue, defer verification, and confirm older citations stay withheld. Approve a recheck. |
+| 8. Sources | Try a wrong site, then add a verified page, register, and approved folder. Decline collection and check that no refresh ran. |
+| 9. Local AI | Select an installed model on a simulated local server. Confirm search by meaning remains off until separately authorized. |
+| 10. Without AI | Obtain the assessment and daily list without probing a model. Check lexical retrieval and factual reporting. |
+| 11. Interrupted setup | Stop after the product save. Resume without entering credentials or creating a second product. |
+| 12. Access failure | Decline the destination or deny project access. Check the original settings and hidden credential. |
+| 13. Existing profile | Install over 0.17.0. Compare settings, working files, saved citations, and database integrity. |
+| 14. Return after time away | Use Today to reopen a saved selection by description and review a follow-up. |
+| 15. First-time navigation | Check help, menu labels, cancellation defaults, and direct recovery links. Observe unaided readers separately. |
+
+## Boundaries
+
+The evidence covers scripted walkthroughs, regression tests, and inspection of the reading order, approvals, feedback, and recovery paths. Review the PR for exact runs and limitations. Nothing here demonstrates unaided adoption. Still needed are independent human observation, assistive technology checks, real permission and retention review, managed software and shell policies, synchronized provider behaviour, and approved local server qualification. No workplace deployment or scheduler registration is part of this change.

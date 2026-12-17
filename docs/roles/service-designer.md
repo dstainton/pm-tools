@@ -1,18 +1,22 @@
 # Service designer
 
+[Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
+
+Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
+
 You follow the service end to end: what a person experiences, what staff
 do, and which systems sit behind that. Journey maps, research, and
 blueprints live in Confluence beside the backlog. You need the pages, the
 decisions, and the Epics. You do not need a report that names who holds
 each ticket.
 
-[Check the source](../EVERYDAY.md#return-to-an-investigation) of a design decision before a workshop. Keep [private preparation](../EVERYDAY.md#private-meeting-preparation) separate from shared findings. Record unresolved questions as dated follow-ups.
+Use [the Juniper walkthrough](../INVESTIGATE.md) to compare authorized research with APP-17 and the decision register. [Check the source](../EVERYDAY.md#return-to-an-investigation) of a design decision before a workshop. Keep [private preparation](../EVERYDAY.md#private-meeting-preparation) separate from shared findings. Record unresolved questions as dated follow-ups.
 
 ## What changed in the service
 
 ```text
 pm report --sprint
-pm report --workstream SDX --sprint
+pm report --workstream RT --sprint
 ```
 
 With `role: service-designer`, changed research, journey, blueprint, and
@@ -38,7 +42,7 @@ pm brief --for "Design review" --debrief notes.md
 ## One story that touches a step
 
 ```text
-pm show APS-30
+pm show APP-17
 ```
 
 ## What just shipped

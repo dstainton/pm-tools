@@ -14,7 +14,7 @@ Find **pm-tools 0.16.0** and the active `pm` in the pipx application directory. 
 
 ## 2. Protect your work
 
-Close pm-tools sessions and let active jobs finish. Use a quiet window with no scheduled runs. Confirm your current settings and [actual storage locations](../README.md#where-your-files-are). The following copies only the default profile. Use it only if the destination is approved, private, encrypted, outside collected folders, and unsynchronized.
+Close pm-tools sessions and let active jobs finish. Use a quiet window with no scheduled runs. Confirm your current settings and [actual storage locations](REFERENCE.md#where-your-files-are). The following copies only the default profile. Use it only if the destination is approved, private, encrypted, outside collected folders, and unsynchronized.
 
 ```powershell
 $backup = Join-Path $HOME ("pm-backup-" + (Get-Date -Format yyyyMMdd-HHmmss))

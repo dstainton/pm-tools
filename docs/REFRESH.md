@@ -54,8 +54,8 @@ pm knowledge sync --incremental --source jira
 pm knowledge sync --issue APP-123 --question "What changed for APP-123?"
 pm knowledge sync --issue APP-123 --issue APP-456
 pm knowledge sync --epic APP-100
-pm knowledge sync --workstream ABC
-pm knowledge sync --product PRODUCT
+pm knowledge sync --workstream RT
+pm knowledge sync --product JUN
 pm knowledge sync --url https://example.atlassian.net/browse/APP-123
 pm knowledge sync --url https://example.atlassian.net/wiki/spaces/DOC/pages/123/Plan
 pm knowledge sync --page 123 --question "approval"

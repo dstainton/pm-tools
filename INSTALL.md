@@ -12,64 +12,39 @@ Use a terminal outside any pm-tools checkout. Choose one installation method. No
 
 ## Windows
 
-Open PowerShell. Check that `python --version` and `git --version` print versions. If Python opens the Store, install Python with its command path enabled or use your organization's Python distribution. Reopen PowerShell.
+Follow the [Windows first install](README.md#windows) in PowerShell. Check `python --version` and `git --version` first. If Python opens the Store, ask for your organization's Python distribution with its command path enabled. Use a maintained Python 3 release. Run each step from a private folder outside the checkout.
+
+The [installer](install.ps1) uses an existing pipx or installs it for your account. It adds the application directory to your command path if necessary and verifies help. It stops on conflicts or failed installation. It leaves existing programs, settings, models, and schedules alone. Use `.\install.ps1 -FromPath` from a reviewed checkout to test that checkout. Leave that folder before setup.
+
+If scripts are restricted and individual Python installations are approved, use this manual alternative. Stop on errors.
 
 ```powershell
 python -m pip install --user pipx
+python -m pipx install git+https://github.com/dstainton/pm-tools.git
 python -m pipx ensurepath
 ```
 
-Open a new PowerShell window, then run the [common installation commands](#install-and-check).
-
-The existing [Windows helper](install.ps1) is an alternative for approved environments. Review it before use. It can install pipx, replace an existing installation, remove an older pm-helper command, and initialize missing settings. It installs no model.
+If needed, reopen PowerShell once. Use `python -m pipx list` if `pipx` itself is unavailable.
 
 ## macOS or Linux
 
-Check `python3 --version` and `git --version`. On macOS, install the Command Line Tools if Git prompts you. With Homebrew, run `brew install pipx`. On Linux, install your distribution's pipx package, for example `sudo apt install pipx` on supported Ubuntu versions. If available, run `pipx ensurepath`, then reopen the terminal.
+Follow [macOS](README.md#macos) or [Linux](README.md#linux) for the first install. If pipx is available, skip the package manager step. Check `python3 --version` and `git --version`. Use approved Command Line Tools on macOS and your distribution's Python, virtual environment, and pipx packages on Linux. If your system manages Python, keep that protection in place.
 
 ## Install and check
 
-Run these commands once on any of the platforms above.
+Run `pm help` outside any checkout. Look for `pm today`, `pm setup --guided`, and `pm doctor --guided`. A normal first install needs no separate `pm init`. The optional `pm init` copies a sample template. Leave it unchanged for guided setup.
 
-```text
-pipx install git+https://github.com/dstainton/pm-tools.git
-pm help all
-pm init
-```
+**Missing or unexpected command?** Run `pipx list`. Compare its application directory with `Get-Command pm -All` in PowerShell or `command -v pm` in a Mac or Linux terminal. Run `pipx ensurepath` and reopen the terminal if needed. If another command owns the name, verify the full path to the pipx application before using it. Check with the owner of the old installation before changing it. For download failures, confirm approved access to GitHub and package sources. Keep certificate checks enabled.
 
-Look for `doctor` and `today` in the command list. Initialization creates `~/.pm-tools/config.yaml` under your home folder and keeps an existing file. Leave the template untouched for guided setup.
-
-**Command missing?** Run `pipx list`, then `pipx ensurepath` and open a new terminal. Use `Get-Command pm` in PowerShell or `command -v pm` on macOS or Linux to check which program runs. Try `pm-tools help all` if an older program owns `pm`. If Git or a package download fails, check your approved network and repository access. Keep certificate verification enabled.
-
-**Without pipx**, on macOS or Linux run `python3 -m venv ~/.pm-tools-venv` and `source ~/.pm-tools-venv/bin/activate`. On Windows use `python -m venv "$HOME\.pm-tools-venv"` and `& "$HOME\.pm-tools-venv\Scripts\Activate.ps1"` if scripts are permitted. Then run `python -m pip install git+https://github.com/dstainton/pm-tools.git`, `pm help all`, and `pm init`. Repeat activation in each new terminal.
+**Without pipx**, use a new dedicated environment. On macOS or Linux run `python3 -m venv ~/.pm-tools-venv` and `source ~/.pm-tools-venv/bin/activate`. On Windows use `python -m venv "$HOME\.pm-tools-venv"` and `& "$HOME\.pm-tools-venv\Scripts\Activate.ps1"` if permitted. Then run `python -m pip install git+https://github.com/dstainton/pm-tools.git` and `pm help`. Repeat activation in each new terminal.
 
 ## Fill in the config
 
-```text
-pm setup --guided
-pm doctor
-pm assess
-```
-
-Paste the Jira project link. Verify the site before entering credentials. Use an environment variable for the token where possible. Review the hidden-token preview before saving. Setup checks project access. If denied, confirm the site, account, token, and project permissions. Doctor checks the connection. Assessment shows a project summary and the location of its detailed report. Review any coverage limits.
-
-Return to `pm setup --guided` to add one item at a time.
-
-1. Add a product, then a workstream. Select its product and Jira component. Check membership with `pm workstreams check`, then run `pm today`. If components are missing, continue with `pm assess`.
-2. Optionally add a Confluence page or register using a link on the same site. For decisions, risks, or architecture decisions, choose the parent of the entry pages. Confirm the scope and account. Run `pm doctor` again.
-3. Follow the [first session](docs/START.md). For existing custom settings, see [additional setup options](README.md#existing-setup-options).
+Follow [Set it up](README.md#set-it-up). `pm setup --guided` can create your personal settings directly, check access, run an assessment, and open Today. After a denial check the site, project key, email, token permissions, and network. Return with the same command. See [first session and recovery](docs/START.md) or [advanced settings and token references](docs/REFERENCE.md#existing-setup-options).
 
 ## Optional knowledge collection
 
-Confirm permission to retain and index each source. For local, network, or synchronized folders, first read the [folder safeguards](docs/FILES.md), then run `pm knowledge add-folder`. This is separate from direct SharePoint access for operational reporting.
-
-```text
-pm knowledge sync
-pm knowledge status
-pm knowledge ask "What changed for APP-17?" --lexical
-```
-
-Replace APP-17 with an issue you can check. Use `pm knowledge sync --continue` for unfinished page budgets. Check for complete coverage, warnings, and skipped files. Investigate missing permissions or connectivity before retrying. Verification expires 24 hours after a scan starts. Review [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh) only after the manual run works and unattended collection is authorized. No schedule is created by installation.
+[Investigate a decision](docs/INVESTIGATE.md) with approved projects, Confluence links, or folders. Review [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh) only after a manual check works and unattended collection is approved.
 
 ## Local model
 
@@ -107,7 +82,7 @@ Treat these as starting points. Keep disk space for temporary files and room in 
 
 Chat drafts text. An embedding model ranks passages by similarity. Approval for one does not cover the other. Setup can select `embed-gemma-300m-FLM` on compatible AMD systems, `Qwen3-Embedding-0.6B-GGUF` on Lemonade, or `embeddinggemma` on Ollama. Verify availability in the installed server. Setup asks separately before enabling `knowledge.allow_embeddings`. Confirm authorization to send questions and scoped passages and store vectors locally. Otherwise keep lexical search.
 
-Use a private, unauthenticated numeric loopback endpoint ending in `/v1/embeddings`. The server must return indexed float arrays. FLM uses single strings because earlier batch trials timed out. Other models receive lists of up to 16 inputs. Use a distinct model ID for changed weights. Check the reported retrieval mode. Incomplete ranking falls back to lexical search. See [evidence and limits](README.md#search-approved-evidence).
+Use a private, unauthenticated numeric loopback endpoint ending in `/v1/embeddings`. The server must return indexed float arrays. FLM uses single strings because earlier batch trials timed out. Other models receive lists of up to 16 inputs. Use a distinct model ID for changed weights. Check the reported retrieval mode. Incomplete ranking falls back to lexical search. See [evidence and limits](docs/REFERENCE.md#search-approved-evidence).
 
 ### Advanced server settings
 
@@ -150,7 +125,7 @@ The normal Git installation updates the program, then fills missing settings. Re
 
 ## Protect your working data
 
-Back up the [actual settings, state, and output paths](README.md#where-your-files-are), including separate shared directories, credential references, notes, meeting and report checkpoints, filtered catch-up histories, the daily list and its `.numbers` counter, private selections, and the knowledge database. Keep the counter and list together. Keep state outside approved document roots. Review sharing and backups before restoring. Avoid concurrent writers.
+Back up the [actual settings, state, and output paths](docs/REFERENCE.md#where-your-files-are), including separate shared directories, credential references, notes, meeting and report checkpoints, filtered catch-up histories, the daily list and its `.numbers` counter, private selections, and the knowledge database. Keep the counter and list together. Keep state outside approved document roots. Review sharing and backups before restoring. Avoid concurrent writers.
 
 If software updated but settings did not, verify the path and write permissions, then run `pm update --config-only`. For lost data, stop writers and restore the matching backup before retrying. Recheck credentials, scope, permissions, the daily list, and schedule paths. Follow [inbox recovery](docs/EVERYDAY.md#inbox-recovery) before retrying a Jira write.
 

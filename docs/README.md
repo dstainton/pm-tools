@@ -1,0 +1,29 @@
+# Find a guide
+
+[New to pm-tools? Install and connect Jira](../README.md#install) · [Already installed? Update safely](../INSTALL.md#update-an-existing-installation)
+
+## Everyday work
+
+| I want to… | Open this guide |
+|---|---|
+| Get a daily view or return after an interruption | [First session](START.md) |
+| Find a workflow for my job or audience | [Role guides](roles/README.md) |
+| Find a decision and check the evidence | [Investigate a question](INVESTIGATE.md) |
+| Capture notes and commitments | [Current matters](EVERYDAY.md#current-matters) |
+| Prepare for a meeting | [Private meeting preparation](EVERYDAY.md#private-meeting-preparation) |
+| Catch up or write a report | [Everyday commands](EVERYDAY.md) · [Director update](EVERYDAY.md#director-update) |
+| Check a live issue or update local copies | [Refresh information](REFRESH.md) |
+| Recover from an error or missing access | [Guided Doctor](MAINTENANCE.md) · [Recover a note](EVERYDAY.md#inbox-recovery) |
+
+## Reference
+
+- [Installation and alternatives](../INSTALL.md) · [Local AI and server choices](../INSTALL.md#local-model) · [Windows upgrade to 0.17.0](UPGRADE-0.17.md)
+- [Commands and options](REFERENCE.md#all-commands) · [Products and workstreams](REFERENCE.md#products-and-workstreams) · [Confluence, registers, and SharePoint](REFERENCE.md#confluence-optional)
+- [Knowledge search](REFERENCE.md#search-approved-evidence) · [Folder permissions and formats](FILES.md) · [Privacy and storage](REFERENCE.md#where-your-files-are)
+- [Schedules and integrations](AUTOMATION.md) · [Custom searches and prompts](CUSTOMISING.md) · [Troubleshooting](REFERENCE.md#when-something-is-not-right)
+
+## Project and technical records
+
+[Contributing](CONTRIBUTING.md) · [Architecture](ARCHITECTURE.md) · [Decisions](decisions/README.md) · [Roadmap](../ROADMAP.md) · [Change history](../CHANGELOG.md) · [Licensing review](LICENSING.md)
+
+[Accessibility](ACCESSIBILITY.md) · [Knowledge integrity](KNOWLEDGE-INTEGRITY.md) · [Adoption checks](ADOPTION.md) · [M6 verification](m6/IMPLEMENTATION.md) · [M7 walkthroughs](M7-REVIEW.md)

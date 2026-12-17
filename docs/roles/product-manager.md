@@ -1,5 +1,9 @@
 # Product manager
 
+[Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
+
+Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
+
 You run pm-tools for the team. The morning screen, the backlog checks, and
 the files other people read all start here. With no `role` set, this is the
 report you get.
@@ -51,9 +55,9 @@ What moved since yesterday, comments from that window, and who has what now.
 
 ```text
 pm assess
-pm lint --workstream SDX
-pm ready --workstream SDX
-pm refine --workstream SDX
+pm lint --workstream RT
+pm ready --workstream RT
+pm refine --workstream RT
 ```
 
 `pm assess` reads every open issue in the project, including issues no
@@ -62,8 +66,10 @@ missing estimates, parents, and dates. `pm ready` is a pass or fail against
 the team's rules. `pm refine` writes a worksheet of draft titles,
 acceptance criteria, and estimates. Edit the file, then:
 
+For drafting with `pm refine`, use [approved local chat](../../INSTALL.md#local-model). The assessment, lint, and basic readiness checks work without it.
+
 ```text
-pm refine --apply --workstream SDX
+pm refine --apply --workstream RT
 ```
 
 That shows the change and asks before it writes.
@@ -85,8 +91,8 @@ time, open work, and the landing projection. Full tables are `pm metrics`.
 One product or one team:
 
 ```text
-pm report --product IP
-pm report --workstream SDX --sprint
+pm report --product JUN
+pm report --workstream RT --sprint
 ```
 
 ## Files for other rooms
@@ -122,7 +128,7 @@ pm publish ~/.pm-tools/out/weekly_report_leadership_2026-09-28.md
 ## One ticket
 
 ```text
-pm show APS-30
+pm show APP-17
 ```
 
 ## Your own work

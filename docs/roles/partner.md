@@ -1,5 +1,9 @@
 # Partner
 
+[Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
+
+Recipients can read the reviewed report without installing pm-tools. The instructions below are for the person preparing it.
+
 A partner reads a page you are willing to forward. The page names the work
 they are allowed to see, in plain status words. It leaves out ticket keys,
 links, and people's names unless the settings say otherwise.
@@ -43,12 +47,12 @@ the page you forward.
 ## One team
 
 ```text
-pm report --workstream SDX --audience partner
+pm report --workstream RT --audience partner
 ```
 
-A partner who only shares some of the products in a file should use
+When preparing a report for a partner who shares only some products, use
 `--product` or `--workstream`, the same way [leadership](leadership.md)
-does. Teams that do not share a Jira project need one settings file each.
+does. For teams with separate credentials, use separate settings and storage.
 That pattern is written out on the leadership page.
 
 ## The setting
@@ -58,5 +62,4 @@ role: partner
 ```
 
 `pm report` is then the partner page. Comment authors and decision owners
-are left off before the partner pass removes any person name that still
-reached the prose. The design is in the [plan](../ROLE_REPORTS_PLAN.md).
+are filtered. Check the result for names and sensitive wording that may remain. The design is in the [plan](../ROLE_REPORTS_PLAN.md).

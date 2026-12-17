@@ -1,19 +1,28 @@
 # Your first working session
 
-Try [one current issue](REFRESH.md#in-a-meeting) from Today first. The live result is for immediate use. Collect approved evidence before relying on saved searches.
+[Install and connect Jira](../README.md#set-it-up) · [Guide index](README.md)
 
-Once connected, open [the private chooser](MAINTENANCE.md) with `pm today --guided`. It can reach notes and guided Doctor before your first workstream.
+## Continue from the last saved step
 
-[Install pm-tools](../INSTALL.md) and run `pm setup --guided` with your Jira Cloud project link. Check the site before entering credentials. Use a private terminal.
+Use a private terminal in your home folder. Run `pm setup --guided` to return to the setup menu. Your settings file remembers approved changes. Press Enter at the main menu to stop. A blank answer at a confirmation declines the change.
 
-## Check access
+| Where I stopped | What to do now |
+|---|---|
+| Before saving Jira | Reopen setup and check the link. Unsaved credentials must be entered again. |
+| After saving the project | Choose **Assess the Jira project**. Look for the inventory, any gaps, and the report location. |
+| After adding a product | Choose **Add a workstream** and select the product you saved. |
+| After saving a workstream | Choose **Check membership and open Today**. If the count surprises you, review access before relying on it. |
+| After the first daily view | Run `pm today`. Choose **y** for tasks and **m** for more. |
 
-```text
-pm doctor
-pm assess
-```
+Without a workstream, Today offers project assessment, setup, notes, recovery, and evidence tasks.
+If the project has no suitable components, use an existing Jira label for the first workstream or stay with the project view.
+If you already use a custom grouping field, guided setup can take an exact field value. [Check membership settings](REFERENCE.md#products-and-workstreams).
 
-Check the project name, warnings, and assessment file location. If you have only a project, you can stop here. Run `pm setup --guided` again to add a product and workstream for the daily screen.
+## Something went wrong
+
+For a denied sign-in, check the approved site, project, account, and token. Resolve access before trying again.
+After saving a project, use `pm doctor --guided` and choose **Check live access**. Press **m** to look through the menu.
+If an explicit file is missing, restore its path. [Check the settings location](REFERENCE.md#where-your-files-are) before making another copy.
 
 ## Start each day
 

@@ -1,6 +1,6 @@
 # Discover (experimental)
 
-> For supported local collection and search, use [pm knowledge](../README.md#search-approved-evidence).
+> For supported local collection and search, use [pm knowledge](REFERENCE.md#search-approved-evidence).
 >
 > **Experimental command reference.** Phase labels are historical. Semantic discovery is frozen under [ADR 0002](decisions/0002-evidence-first-knowledge.md). Treat inferred profiles as unverified. Collection and indexing require [authorization](KNOWLEDGE-INTEGRITY.md).
 
