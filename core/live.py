@@ -28,7 +28,7 @@ def link(cfg, value):
     raise InputError("Use a Jira issue or Confluence page link on the configured site.")
 
 
-def _jira(cfg, kind, value, seen, note):
+def _jira(cfg, kind, value, seen, note, budget):
     feed = knowledge_sources.Feed(cfg, "jira", note)
     projects = {p.upper(): p for p in feed.plan}
     keys = []
@@ -47,8 +47,8 @@ def _jira(cfg, kind, value, seen, note):
     else:
         keys = [key.strip().upper() for key in (value if isinstance(value, list) else [value])]
     keys = list(dict.fromkeys(keys))
-    if len(keys) > 1000:
-        raise InputError("More than 1,000 issues. Choose a smaller scope or run full sync.")
+    if len(keys) > budget:
+        raise InputError("Live read budget exceeded. Choose a smaller scope or run full sync.")
     def project_for(key):
         if not jira_refresh.KEY.fullmatch(key) or key.rsplit("-", 1)[0] not in projects:
             raise InputError("Choose an issue in an approved Jira project.")
@@ -62,8 +62,8 @@ def _jira(cfg, kind, value, seen, note):
         if any(project_for(key) != project for key in related):
             raise Fault("scope")
         keys += sorted(set(related) - set(keys))
-        if len(keys) > 1000:
-            raise InputError("More than 1,000 issues. Choose a smaller scope.")
+        if len(keys) > budget:
+            raise InputError("Live read budget exceeded. Choose a smaller scope.")
     # A project-scoped direct read makes no claim of workstream membership.
     if kind in ("issue", "epic"):
         feed.members = {p: {} for p in feed.plan}
@@ -138,7 +138,9 @@ def _wiki(cfg, kind, value, seen, note, space):
 
 
 @http.bounded_reads
-def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message: None, root=None):
+def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message: None, root=None, pages=20):
+    if not 1 <= pages <= 100:
+        raise InputError("Choose 1 to 100 live batches.")
     cfg = knowledge._uncached(cfg)
     if kind == "url":
         kind, value, space = link(cfg, value)
@@ -152,7 +154,7 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
     seen = {}
     try:
         if source == "jira":
-            _jira(cfg, kind, value, seen, note)
+            _jira(cfg, kind, value, seen, note, pages * jira_refresh.BATCH)
         elif source == "confluence":
             _wiki(cfg, kind, value, seen, note, space)
         else:
@@ -169,11 +171,11 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
         raise Fault("changed")
     items = [r for rows in seen.values() for r in rows]
     # Prioritize matching passages. Never infer a decision from a keyword.
-    words = set(re.findall(r"\w+", (question or "").casefold()))
+    from core.answers import _terms
+    words = set(_terms(question or ""))
     def score(r):
-        return len(words.intersection(re.findall(r"\w+", (r["title"]+" "+r["text"]).casefold())))
-    ranked = sorted(items, key=score, reverse=True) if words else items
-    matches = [r for r in ranked if not words or score(r)]
+        return len(words.intersection(_terms(r["title"] + " " + r["text"])))
+    matches = sorted((r for r in items if score(r)), key=score, reverse=True) if words else items
     extracts = [dict(title=r["title"], kind=r["kind"], url=r["url"], text=r["text"],
                      revision=r["metadata"].get("revision"), retrieved=r["retrieved"]) for r in matches]
     return dict(mode="targeted", source=source, indexed=False, checked=len(seen), records=len(items),

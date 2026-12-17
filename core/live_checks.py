@@ -18,7 +18,10 @@ def sequence(db):
 def _stamp(source, meta):
     try:
         if source == "jira":
-            return datetime.fromisoformat(meta["updated_at"].replace("Z", "+00:00")).timestamp()
+            value = meta["updated_at"].replace("Z", "+00:00")
+            if len(value) > 5 and value[-5] in "+-" and value[-4:].isdigit():
+                value = value[:-2] + ":" + value[-2:]
+            return datetime.fromisoformat(value).timestamp()
         if source == "confluence":
             return int(meta["revision"])
         return meta["stamp"][3]

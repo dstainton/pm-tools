@@ -140,7 +140,7 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
                 if scheduled and prior["status"] == "stale" and not prior.get("finished"):
                     note(f"{source} expired before verification. Check pm knowledge status.")
                     continue
-                if prior["status"] == "complete" and pending and mode == "full":
+                if prior["status"] == "complete" and pending and mode != "incremental":
                     age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
                     if age < MAX_AGE / 2:
                         note(f"{source} already verified. Continuing other sources.")
@@ -325,6 +325,9 @@ def _new_scan(state, started, prior=None):
 def _compare(state):
     """Keep one unresolved episode and one trusted measurement per boundary."""
     counts = [state["indexed"], state.get("files", {}).get("unreadable", 0)]
+    previous = state.get("last_counts")
+    if previous and state.get("incident") and (counts[0] < previous[0] or counts[1] > previous[1]):
+        state["incident"] = state["started"]
     state["last_counts"] = counts
     old, unreadable = state.get("baseline") or state.get("comparison") or counts
     new, missed = counts
@@ -393,7 +396,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             return status(db, cfg, [source])[source]
         if scheduled and not restart and decision in ("intervene", "access"):
             return status(db, cfg, [source])[source]
-        if not restart and decision in ("intervene", "restart") and (state.get("restart_required") or (state.get("inventory_changed") and not scheduled)):
+        if (not restart and decision in ("intervene", "restart")
+                and (state.get("restart_required") or (state.get("inventory_changed") and not scheduled))):
             return status(db, cfg, [source])[source]
         if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
             prior = state.get("generation") if state["status"] == "complete" and not restart else None

@@ -98,13 +98,7 @@ def refresh(cfg):
             return maintenance.action(cfg, "wiki", [], {})
         flags = maintenance.choose("Read current register", options)
     elif kind == "tree":
-        from core import live
         value = _input("Confluence page link or number")
-        if value.startswith("https://"):
-            target, pid, space = live.link(cfg, value)
-            if target != "page":
-                raise diagnostics.InputError("Use a Confluence link.")
-            # Keep the approved space check by passing the original link.
         flags = ["--tree=" + value]
     elif kind == "epic":
         flags = ["--epic=" + _input("Epic key")]

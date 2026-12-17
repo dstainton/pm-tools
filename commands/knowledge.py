@@ -68,7 +68,7 @@ def _run(db, cfg, args):
         if kind in ("product", "workstream"):
             value = _scope(cfg.get(kind + "s"), value)
         return live.read(db, cfg, kind, value, root="files:" + folder if folder else None,
-                         question=question, note=progress.note)
+                         question=question, note=progress.note, pages=args.pages)
     if action == "forget":
         if not args.yes:
             raise InputError("Use pm knowledge forget NAME --yes to remove a saved private selection.")
@@ -342,6 +342,8 @@ def run(cfg, args):
         except (KeyboardInterrupt, EOFError):
             message = "Live read cancelled. No extracts saved." if _targets(args) else "Cancelled. Run pm knowledge sync to resume." if args.action in ("sync", "refresh") else "Cancelled."
             data, code = {"error": message}, 130
+        except PermissionError:
+            data, code = {"error": "Access unavailable. Check the approved location and permissions."}, 1
         except InputError as exc:
             data, code = {"error": _safe(exc)}, 2
         except ValueError:

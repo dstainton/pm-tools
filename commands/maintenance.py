@@ -112,7 +112,7 @@ def action(cfg, name, items, states):
     if name == "incidents":
         item = choose("Open checks and deferred reminders", [
             (i.message + (" Deferred until " + i.until if i.until else ""), i) for i in items])
-        choices = [("Resume this check", item.action)]
+        choices = [(item.next_step, item.action)]
         if item.priority:
             choices += [("Remind me tomorrow", "tomorrow"), ("Next working day", "working"),
                         ("Choose a local date", "date")]
@@ -192,7 +192,7 @@ def run(cfg, args):
             cfg = reloaded(cfg)
             states = health.inspect(cfg)
             items = health.concerns(cfg, states)
-            print(health.summary(cfg, states) or "No open collection alerts. Live access has not been tested here.")
+            print(cli._safe(health.summary(cfg, states)) or "No open collection alerts. Live access has not been tested here.")
             usable = [s for s, v in states.items() if v["status"] == "complete"]
             print("Verified sources " + (", ".join(map(cli._safe, usable)) or "none") + ". Private notes remain separate.")
             options = []
@@ -202,7 +202,7 @@ def run(cfg, args):
                     reason = states.get(item.source, {}).get("reason")
                     if reason:
                         print(cli._safe(reason))
-                    options.append(("Recommended • " + item.message, item.action))
+                    options.append((f"Recommended • {item.next_step} {item.source}".strip(), item.action))
                 options.append(("Manage individual checks and reminders", "incidents"))
             options += [("Refresh or read current information", "refresh"), ("Verify a source", "verify"), ("Add or change a folder", "folder"),
                         ("Explain skipped documents", "diagnose"),

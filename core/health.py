@@ -1,12 +1,12 @@
 """Bounded private operational summaries. Never used to grant evidence access."""
 import json
+import sqlite3
 from dataclasses import dataclass, replace
-from datetime import date
-from core.diagnostics import InputError
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from core import knowledge, knowledge_sources, paths, resources, state
+from core.diagnostics import InputError
 
 
 def path(cfg):
@@ -93,8 +93,11 @@ def inspect(cfg):
     names = knowledge_sources.configured(cfg)
     if not (Path(paths.local_dir(cfg)) / "knowledge.sqlite").is_file():
         return {s: {"status": "not collected"} for s in names}
-    with knowledge.connect(cfg) as db:
-        return knowledge.status(db, cfg, names)
+    try:
+        with knowledge.connect(cfg) as db:
+            return knowledge.status(db, cfg, names)
+    except (sqlite3.Error, OSError, ValueError):
+        return {s: {"status": "unavailable", "cause": "storage"} for s in names}
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,14 @@ class Incident:
     priority: int
     episode: str = ""
     until: str = ""
+
+    @property
+    def next_step(self):
+        return {"storage": "Check private storage", "wiki": "Repair Confluence binding",
+                "review": "Resume settings review", "coverage": "Review coverage",
+                "timer": "Check automation", "check": "Check live access",
+                "settings": "Check active settings", "diagnose": "Explain skipped documents"}.get(
+                    self.action, "Continue verification")
 
     @property
     def key(self):
@@ -128,6 +139,8 @@ def _problem(name, scan):
         return "configuration", "settings", 0
     if status == "stale":
         return "expired", "sync " + name, 1
+    if decision == "wait":
+        return "delay", "sync " + name, 1
     if status in ("settings changed", "not collected", "interrupted", "partial", "unavailable"):
         return "verification", "sync " + name, int(decision != "intervene")
     return "unknown", "settings", 1
@@ -151,8 +164,10 @@ def concerns(cfg, coverage):
             files = v.get("files", {})
             episode = knowledge.digest([knowledge.boundary(cfg, source), v.get("incident"), counts,
                                         files.get("skipped_files"), files.get("skipped_directories")])
-            items.append(Incident("coverage", source, f"{source} limited. " +
-                                  (v.get("decline") or ("Newer live information. Verify again." if v.get("held") else "Check skipped content.")), "coverage", 2, episode))
+            message = v.get("decline") or ("Newer live information. Verify again."
+                                            if v.get("held") else "Check skipped content.")
+            items.append(Incident("coverage", source, f"{source} limited. " + message,
+                                  "coverage", 2, episode))
     timer = _timer(cfg)
     if timer:
         items.append(timer)

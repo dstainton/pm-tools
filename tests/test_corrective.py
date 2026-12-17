@@ -255,3 +255,65 @@ class Diagnostic(Case):
         self.assertIn("placeholder", file_sources._flags(0x400, 0x9000301a))
         with patch("core.file_sources._check", side_effect=PermissionError):
             self.assertEqual(file_sources.diagnose(self.cfg, "files:Plans")["status"], "unavailable")
+
+
+class Integration(Case):
+    def test_live_cli_in_another_process_while_writer_owns_scan(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+        import yaml
+        from core import migrations
+        from tests.fake_jira import FakeJira
+        path = self.f.path / "approved.yaml"
+        issues = [dict(key="APP-123", project="APP", summary="New timeline", updated="2026-01-03")]
+        with FakeJira(issues) as server, k.writer(self.cfg):
+            path.write_text(yaml.safe_dump(dict(config_version=migrations.template_version(),
+                state=self.cfg["state"], jira=dict(base_url=server.url, project="APP", email="fake",
+                                                   api_token="SYNTHETIC-CANARY"))))
+            result = subprocess.run([sys.executable, str(Path(pm.__file__).absolute()), "--config", str(path),
+                                     "knowledge", "sync", "--issue", "APP-123", "--question", "timeline", "--json"],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["results"][0]["title"], "APP-123 New timeline")
+            self.assertNotIn("SYNTHETIC-CANARY", result.stdout + result.stderr)
+            self.assertEqual(len(server.calls), 3)
+
+    def test_return_after_maintenance(self):
+        from commands import intentions
+        from core import private_context
+        private_context.save(self.cfg, "saved", "question", question="Orchid")
+        choice, = private_context.catalogue(self.cfg)
+        with patch("commands.maintenance.choose", side_effect=["saved", choice, True]), \
+                patch("commands.maintenance.consent", return_value=True), patch("commands.maintenance.invoke") as call:
+            intentions.resume(self.cfg)
+        self.assertEqual([r.args[1:] for r in call.call_args_list], [
+            ("knowledge", "resume", "saved"), ("doctor", "--guided"), ("knowledge", "resume", "saved")])
+
+    def test_inventory_faults_and_sibling_access(self):
+        self.f.sync()
+        self.f.sync("confluence")
+        from core import jira_refresh
+        with patch("core.sources.send", side_effect=Immediate.get.__get__(self)):
+            self.assertEqual(self.run_cli("sync", "--issue", "APP-1")["records"], 3)
+        self.assertFalse(self.f.hits(source="jira"))
+        self.assertTrue(self.f.hits(source="confluence"))
+        self.assertIsNone(jira_refresh._expanded(dict(comments=[], startAt=0, total=1), "comments"))
+        self.assertIsNone(jira_refresh._expanded(dict(comments=[{"id": "1"}]*2, startAt=0, total=2), "comments"))
+        for changed in [fixtures.issue("OTHER-1"), fixtures.issue("APP-2")]:
+            with patch("core.sources.send", return_value=fixtures.Response(changed)), self.assertRaises(ValueError):
+                self.run_cli("sync", "--issue", "APP-1")
+
+    def test_ordinary_today_to_home_without_new_command(self):
+        from core import migrations
+        from commands import intentions
+        import yaml
+        path = self.f.path / "profile.yaml"
+        path.write_text(yaml.safe_dump(dict(config_version=migrations.template_version(), jira=self.cfg["jira"],
+                                            state=self.cfg["state"], workstreams=[dict(abbrev="WS", name="Work", components=["Routing"])])))
+        with patch("commands.setup._tty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
+                patch("commands.setup._ask", return_value="y"), patch("commands.today.run_today"), \
+                patch.object(intentions, "run") as run:
+            for flag in ([], ["--json"], ["--plain"]):
+                pm._main(["--config", str(path), "today", *flag])
+            self.assertEqual(run.call_count, 1)
