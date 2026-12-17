@@ -227,3 +227,100 @@ class Families(Case):
         with patch.object(live_checks, "_record", wraps=live_checks._record) as checks:
             self.assertEqual(self.direct()["held"], 0)
             self.assertEqual(checks.call_count, 6)
+
+
+class Lifecycle(Case):
+    def test_live_growth_and_recurrence(self):
+        states = {"jira": dict(status="complete", indexed=42, held=1)}
+        item, = health.concerns(self.cfg, states)
+        health.defer(self.cfg, [item], "2099-01-01")
+        self.assertEqual(health.concerns(self.cfg, states)[0].until, "2099-01-01")
+        states["jira"]["held"] = 2
+        with self.subTest("worsening"):
+            self.assertFalse(health.concerns(self.cfg, states)[0].until)
+        states["jira"]["held"] = 0
+        self.assertFalse(health.concerns(self.cfg, states))
+        states["jira"]["held"] = 1
+        self.assertFalse(health.concerns(self.cfg, states)[0].until)
+
+    def test_simultaneous_conditions_and_storage_interruption(self):
+        states = {"jira": dict(status="complete", indexed=10, decline="Loss", incident="a", held=1)}
+        for item in health.concerns(self.cfg, states):
+            health.defer(self.cfg, [item], "2099-01-01")
+        states["jira"]["held"] = 2
+        live_item, decline = health.concerns(self.cfg, states)
+        self.assertFalse(live_item.until)
+        self.assertEqual(decline.until, "2099-01-01")
+        with patch("core.resources.commit_temp", side_effect=OSError), self.assertRaises(ValueError):
+            health.defer(self.cfg, [live_item])
+        self.assertEqual(health.concerns(self.cfg, states)[1].until, "2099-01-01")
+        states["jira"]["direct_required"] = 1
+        item = health.concerns(self.cfg, states)[0]
+        self.assertFalse(item.priority)
+        with self.assertRaises(ValueError):
+            health.defer(self.cfg, [item])
+        self.cfg["jira"]["api_token"] = "another"
+        self.assertFalse(any(i.until for i in health.concerns(self.cfg, states)))
+        self.assertNotIn("another", health.path(self.cfg).read_text())
+
+    def test_failure_escalation_and_recovery(self):
+        with patch("core.sources.send", side_effect=TimeoutError):
+            first, = health.concerns(self.cfg, {"jira": self.f.sync()})
+            health.defer(self.cfg, [first])
+            self.assertFalse(health.concerns(self.cfg, {"jira": self.f.sync()})[0].until)
+            self.assertFalse(health.concerns(self.cfg, {"jira": self.f.sync()})[0].priority)
+        self.f.sync()
+        with patch("core.sources.send", side_effect=TimeoutError):
+            self.assertFalse(health.concerns(self.cfg, {"jira": self.f.sync()})[0].until)
+        self.cfg["jira"]["email"] = "changed"
+        item = health.concerns(self.cfg, k.status(self.db, self.cfg, ["jira"]))[0]
+        self.assertEqual((item.kind, item.priority), ("configuration", 0))
+
+    def test_skipped_file_recovery_without_an_intermediate_visit(self):
+        lib = test_file_sources.Library()
+        self.addCleanup(lib.doCleanups)
+        lib.setUp()
+        def check():
+            return health.concerns(lib.cfg, {"files:Plans": lib.sync()})[0]
+        (lib.folder / "plan.txt").write_text("Plan")
+        path = lib.folder / "other.bin"
+        path.write_text("Unsupported")
+        health.defer(lib.cfg, [check()], "2099-03-01")
+        self.assertTrue(check().until)
+        path.unlink()
+        lib.sync()
+        path.write_text("Back")
+        self.assertFalse(check().until)
+        health.defer(lib.cfg, [check()], "2099-03-01")
+        (lib.folder / "more.bin").write_text("Other")
+        self.assertFalse(check().until)
+
+    def test_timer_and_review_independent_recurrence(self):
+        from commands import schedule
+        self.cfg["_config_path"] = str(self.f.path / "config.yaml")
+        job = dict(name="knowledge", args=["--scheduled", "--config", self.cfg["_config_path"]],
+                   created="2020-01-01T00:00:00+00:00")
+        def save(*jobs):
+            schedule._save(self.cfg, dict(jobs=list(jobs)))
+        save(job)
+        health.remember(self.cfg, review=True)
+        for item in health.concerns(self.cfg, {}):
+            health.defer(self.cfg, [item], "2099-01-01")
+        self.assertTrue(all(i.until for i in health.concerns(self.cfg, {})))
+        save()
+        self.assertTrue(health.concerns(self.cfg, {})[0].until)
+        save(job)
+        timer, review = health.concerns(self.cfg, {})
+        self.assertFalse(timer.until)
+        self.assertTrue(review.until)
+        save(dict(job, registration="failed"))
+        self.assertFalse(health.concerns(self.cfg, {})[0].priority)
+        health.remember(self.cfg, review=False)
+        health.remember(self.cfg, review=True)
+        self.assertFalse(any(i.until for i in health.concerns(self.cfg, {})))
+        health.path(self.cfg).write_text('{"reminders": 0}')
+        self.assertIn("memory unavailable", health.summary(self.cfg, {}))
+        state = self.run_cli("refresh", "--scheduled", "--adaptive", "--source", "jira")
+        self.assertEqual(state["coverage"]["jira"]["status"], "complete")
+        self.assertIn("unconfirmed", state["message"])
+        self.assertEqual(health.path(self.cfg).read_text(), '{"reminders": 0}')

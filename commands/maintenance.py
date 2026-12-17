@@ -148,6 +148,9 @@ def action(cfg, name, items, states):
                 print("Expected counts saved. Access, omissions and verification deadline unchanged.")
                 return
         return verify(cfg, source)
+    if name == "live":
+        print("Read the affected issue, page or document individually. Then verify its source.")
+        name = "refresh"
     if name == "refresh":
         from commands import intentions
         return intentions.refresh(cfg)

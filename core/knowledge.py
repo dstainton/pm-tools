@@ -341,7 +341,7 @@ def _new_scan(state, started, prior=None):
     return dict(generation=uuid.uuid4().hex, started=started, cursor=None, visited=[],
                 bound_plan=state.get("bound_plan") or state.get("plan"),
                 comparison=previous, baseline=state.get("baseline") or previous,
-                **{k: state[k] for k in ("decline", "incident", "last_counts") if k in state},
+                **{k: state[k] for k in ("decline", "incident", "last_counts", "omissions") if k in state},
                 recovering=state["status"] in ("unavailable", "restricted", "stale"),
                 watermark=state.get("watermark"), prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
                 scanned=0, retrieved=0, indexed=0, committed=0, empty=0, metadata_only=0, unindexed=0,
@@ -352,6 +352,20 @@ def _new_scan(state, started, prior=None):
 def _compare(state):
     """Keep one unresolved episode and one trusted measurement per boundary."""
     counts = [state["indexed"], state.get("files", {}).get("unreadable", 0)]
+    # Persist the episode at verification time. Recovery and recurrence
+    # can both happen between visits to Today.
+    files = state.get("files", {})
+    gaps = [state.get("unindexed", 0), files.get("skipped_files", 0),
+            files.get("skipped_directories", 0), files.get("unreadable", 0),
+            int(bool(files) and not state["indexed"]), int(bool(files.get("descendants_unknown"))),
+            files.get("uncertain", 0)]
+    if any(gaps):
+        prior = state.get("omissions")
+        if not prior or any(a > b for a, b in zip(gaps, prior["counts"])):
+            prior = dict(episode=state["generation"])
+        state["omissions"] = dict(prior, counts=gaps)
+    else:
+        state.pop("omissions", None)
     previous = state.get("last_counts")
     if previous and state.get("incident") and (counts[0] < previous[0] or counts[1] > previous[1]):
         state["incident"] = state["started"]

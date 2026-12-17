@@ -142,13 +142,20 @@ def _run(db, cfg, args):
     if action in ("sync", "refresh"):
         if not selected or any(s not in configured for s in selected):
             raise InputError("Configure a project or documentation source with pm setup --guided")
+        warning = None
         if action == "refresh" and getattr(args, "scheduled", False):
             from core import health
-            health.remember(cfg, timer=knowledge.now())
+            try:
+                health.remember(cfg, timer=knowledge.now())
+            except (OSError, ValueError, SystemExit):
+                warning = "Scheduled start unconfirmed. Check private storage in guided Doctor."
         progress.start("Refreshing authorized evidence")
         coverage = knowledge.refresh(db, cfg, selected, args.pages, args.restart,
                                      action == "refresh", progress.note, progress.start, mode=_mode(args))
-        return {"coverage": coverage, "mode": _mode(args)}
+        result = {"coverage": coverage, "mode": _mode(args)}
+        if warning:
+            result["message"] = warning
+        return result
     if not args.value:
         raise InputError("Enter a question, search words or a reference from pm knowledge search")
     if args.project and args.project.upper() not in {p.upper() for p in knowledge_sources.projects(cfg)}:
