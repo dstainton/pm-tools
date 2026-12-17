@@ -4,7 +4,11 @@
 
 ## Knowledge refresh
 
-New jobs pin the active configuration. A missing file stops the job. Existing jobs retain their original arguments until you explicitly replace them. The generated knowledge command marks a scheduled invocation locally. After 13 hours without a recorded start, Today reports an overdue, **unconfirmed** start. A saved Unix snippet requires separate installation. A failed Windows registration is reported separately. A manual refresh cannot prove the timer ran. Use [guided Doctor](MAINTENANCE.md) to review or renew the schedule. No schedule is enabled by default.
+Choose **Review automation** in guided Doctor to see existing jobs before approving a change. For a four-hour interval the equivalent registration is `pm schedule add knowledge --at 06:30 --every-hours 4`. This replaces the knowledge job. Existing jobs retain their behaviour until replaced. Options are 1, 2, 3, 4, 6 and 12 hours. The adaptive job checks Jira in batches between full checks. It skips recent verified folders and Confluence until the first eligible run at least 12 hours after collection began. It continues pending checks and respects service waits, access restrictions and repeated failures. A run after sleep or disconnection can catch up. Windows requests start when available and ignores overlap. Unix requires installing the generated snippet and waits for the next trigger. No wake-up or battery guarantees.
+
+Check the last recorded start, outcome and outstanding verification in Today, Doctor and knowledge status. An unconfirmed start after the interval plus one hour needs investigation. If a scheduled scan owns the writer, [read the specific resource live](REFRESH.md) instead of restarting. No process runs continuously.
+
+New jobs pin the active configuration. A missing file stops the job. Existing jobs retain their original arguments until you explicitly replace them. The generated knowledge command marks a scheduled invocation locally. With the default interval, after 13 hours without a recorded start, Today reports an overdue, **unconfirmed** start. A saved Unix snippet requires separate installation. A failed Windows registration is reported separately. A manual refresh cannot prove the timer ran. Use [guided Doctor](MAINTENANCE.md) to review or renew the schedule. No schedule is enabled by default.
 
 A refresh can resume eligible work. A rate limit may delay the next attempt. After three failures without progress, a denied source or a required restart, review and verify manually. A scheduled attempt cannot renew expired unfinished work. No automatic retry of writes to Jira, Confluence or Teams is authorized.
 
@@ -20,7 +24,7 @@ To stop the job, run `pm schedule remove knowledge`. This removes the Windows ta
 
 Elsewhere, merge the generated entries from `schedule.cron` into your own crontab and ensure `pm` is on its PATH. Remove the matching installed line when stopping. A saved snippet alone never activates or removes a job. Cron can miss runs while asleep.
 
-Knowledge runs every 12 hours including weekends. It calls `pm knowledge refresh --scheduled --pages 200` with the saved config path. Each source gets up to 200 inventory pages. The local writer lock rejects overlaps with sync and purge. This capability stays outside MCP. It makes no Jira edits and publishes nothing.
+Knowledge defaults to every 12 hours including weekends. It calls `pm knowledge refresh --scheduled --pages 200` with the saved config path. Each source gets up to 200 inventory pages. The local writer lock rejects overlaps with sync and purge. This capability stays outside MCP. It makes no Jira edits and publishes nothing.
 
 Check `pm today` for coverage and `pm knowledge status` for the last refresh attempt and source details. A failed start may leave no new attempt. Check the scheduler too. Active or interrupted scans withhold that source. After a page budget or interruption, the next run continues. A recent completed source can be skipped while another continues. For an expired unfinished scan, narrow the approved scope or increase the budget and run `pm knowledge sync --restart --pages 400`. Verification still expires 24 hours after the scan began. If the source cannot finish within a day, keep it withheld and check originals.
 

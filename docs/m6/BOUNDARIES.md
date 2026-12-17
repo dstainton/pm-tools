@@ -1,5 +1,7 @@
 # Verification, storage and ownership decisions
 
+[Extended corrective report and IR01 through IR14](corrective/README.md) supersede the earlier operational descriptions where they differ. The original review record follows.
+
 ## Source dependencies and migration
 
 A scan is eligible only in the matching configured source, with a completed generation and age of at most 86,400 seconds measured from **start**. The scan and retrieval paths check the loaded settings revision at verification boundaries. A change detected during the command invalidates that invocation. A later invocation recomputes the boundary. Credentials are included in a digest, never copied to the health summary. Treat all local data as sensitive.

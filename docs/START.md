@@ -1,5 +1,7 @@
 # Your first working session
 
+Try [one current issue](REFRESH.md#in-a-meeting) from Today first. The live result is for immediate use. Collect approved evidence before relying on saved searches.
+
 Once connected, open [the private chooser](MAINTENANCE.md) with `pm today --guided`. It can reach notes and guided Doctor before your first workstream.
 
 [Install pm-tools](../INSTALL.md) and run `pm setup --guided` with your Jira Cloud project link. Check the site before entering credentials. Use a private terminal.

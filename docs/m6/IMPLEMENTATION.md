@@ -1,5 +1,7 @@
 # M6 implementation and independent review
 
+[Extended corrective report and IR01 through IR14](corrective/README.md) supersede the earlier operational descriptions where they differ. The original review record follows.
+
 **Review requested. No merge, release, production version change or workplace deployment.**
 
 [Pull request #128](https://github.com/dstainton/pm-tools/pull/128) · [Programme record](PROGRAMME.md) · [Accepted assessment](README.md) · [Original findings](FINDINGS.md) · [Operating guide](../MAINTENANCE.md)

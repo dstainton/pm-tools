@@ -2,6 +2,8 @@
 
 ## Authority and status
 
+[Extended M6 corrections](docs/m6/corrective/README.md) remain under independent review alongside the original programme.
+
 The subsequent owner-authorized [M6 programme](docs/m6/IMPLEMENTATION.md) addresses cognitive accessibility and operational reliability. It is submitted for separate review. Earlier acceptance records remain historical. Independent adoption, workplace operation and synchronized-provider evidence remain open. No release or deployment follows from internal verification.
 
 Implementation of M0 through M5 is complete and accepted. **M1.3 human adoption validation remains pending** before wider adoption.

@@ -1,5 +1,7 @@
 # F. Verification report and open trials
 
+[Extended corrective report and IR01 through IR14](corrective/README.md) supersede the earlier operational descriptions where they differ. The original review record follows.
+
 [Review index](README.md) · [Findings](FINDINGS.md) · [Proposed gates](ROADMAP.md)
 
 ## Baseline and authority

@@ -4,6 +4,7 @@ Start with `pm today` to see what needs attention across your products. Track co
 
 Search Jira, Confluence, and authorized files together. Results show citations, conflicts, and gaps. Your working memory and search index stay on your computer by default. Protect them and check permissions before collecting or sharing information. Chat and embedding models are optional.
 
+- **Need the latest issue or page in a meeting?** Choose Refresh from `pm today` or run `pm knowledge sync --issue APP-123`. [Get live information or update the index](docs/REFRESH.md).
 - **Returning or unsure what to do?** Run `pm today --guided` to choose a task or resume work. Use `pm doctor --guided` to [check coverage and repair sources](docs/MAINTENANCE.md).
 - **New here?** [Install and connect Jira](INSTALL.md), then follow [your first session](docs/START.md).
 - **Already set up?** Open [everyday commands](docs/EVERYDAY.md), [your role guide](docs/roles/README.md), or [upgrade instructions](INSTALL.md#update-an-existing-installation).
@@ -371,7 +372,7 @@ For writing assistance, use [local model setup](INSTALL.md#local-model). Chat ca
 | `pm doctor` | Check configured services and read the suggested fixes. |
 | `pm products` | Lists, adds, removes, or checks products. |
 | `pm workstreams` | Lists, adds, removes, or checks workstreams. |
-| `pm schedule` | Records read-only source commands. Knowledge refresh runs every 12 hours. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
+| `pm schedule` | Records read-only source commands. Knowledge refresh defaults to every 12 hours. Optional adaptive checks can run more often. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
 | `pm warm` | Prepares AI answers ahead of time. |
 | `pm update` | Installs the latest version, adds any new settings to your file, and lists what changed. |
 | `pm setup --review` | Steps through new settings, changed defaults, and old names, one at a time. |
@@ -385,7 +386,7 @@ Files are Markdown. The screen gets text instead: headings, lined-up tables, and
 
 ### Options on most commands
 
-Check `pm help COMMAND` for the options on that command. Some commands use only a subset. For example, `pm knowledge sync` uses `--source`. Project, product, and workstream filters apply to evidence lookup.
+Check `pm help COMMAND` for the options on that command. Some commands use only a subset. For example, `pm knowledge sync` uses `--source`. For lookup, project, product and workstream filter indexed evidence. With sync, a product or workstream requests current Jira extracts only.
 
 | Option | What it does |
 |---|---|

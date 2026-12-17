@@ -131,6 +131,8 @@ For Qwen4 and Qwen3.5, the default ports select these request fields.
 
 ## Update an existing installation
 
+After independent acceptance, pause timers and writers first. Back up the private database, profile, inbox, decisions and comparison state together. Keep the approved settings path. The corrective update adds live verification markers on first database use. It preserves existing scan deadlines, model and embedding choices and job definitions. Earlier whole-list reminder dates cannot safely be assigned to individual problems. Review reminders in Doctor. Confirm a known issue, page and file against their originals with [the refresh guide](docs/REFRESH.md) before renewing automation. Restore matching code and state together to roll back.
+
 Use the accepted release when available. Before installing, use Doctor to check which file is active. For a custom file use the same `--config FILE` on each command, before the command name. Fix any stale `PM_CONFIG` override first. Follow the [maintenance walkthrough](docs/MAINTENANCE.md) to resume review, renew any approved schedule and check coverage. The first M6 verification must recheck Jira and Confluence and may need to recheck file roots. A previous completion time alone does not make older evidence eligible.
 
 Close running commands, pause scheduled work, and make a protected backup of the locations below. In your usual terminal or activated environment, run the preview, check the installation source and settings path, then update.

@@ -17,6 +17,8 @@ Keep one assignment per reviewable PR. Do not undertake unrelated cleanup, specu
 
 ## Cognitive acceptance
 
+Exercise each [refresh mode](docs/REFRESH.md) with simultaneous incidents, uneven progress and competing processes. Preserve trusted counts and individual reminders through restart. Never infer recovery actions from display text. Require measured request counts, equivalent references and permission tests before changing source batching. Check that live reads cannot republish older indexed evidence or change consent.
+
 Every question presented to the user must justify the interruption. For every relevant change exercise recognition over recall, accessible defaults, predictable confirmation and cancellation, a small number of decisions, private context retention, discoverability from Today, honest progress and explicit completion. Show how work resumes after interruption without repeating an approved edit. Test missing and conflicting settings, changes during approval, concurrent owners, degraded coverage, unsuccessful verification, scheduled starts, safe diagnostics, privacy across audiences and provider-specific claims. Add a regression and a user journey for each relevant risk. Record observations separately from simulation and keep unverified combinations restricted. See [routine acceptance](docs/ACCESSIBILITY.md).
 
 ## Verification and reporting

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- M6 corrections add [live issue, page and document reads](docs/REFRESH.md), batched Jira rechecks, optional adaptive scheduling, persistent coverage warnings and individual maintenance reminders. The ordinary Today screen offers tasks in an interactive terminal. Existing timers and version remain unchanged.
+
 ### M6 cognitive accessibility and operational reliability
 
 - Choose tasks and return to saved work with `pm today --guided`. Repair links, manage folders and verify collection in [guided Doctor](docs/MAINTENANCE.md).

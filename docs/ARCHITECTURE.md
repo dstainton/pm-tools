@@ -1,5 +1,7 @@
 # Architecture
 
+[Corrective verification and concurrent live reads](m6/corrective/DESIGN.md) extend the M6 collection path. Only completed eligible generations can supply indexed evidence.
+
 ## Current implementation at 0.16.0
 
 - `pm.py` routes the Python CLI and applies scope. `commands/` coordinates workflows. Setup, review and doctor use configuration editing, validation and migrations in `core/`.
@@ -24,7 +26,7 @@ The parser receives bytes in a separate isolated-mode Python process with a 15-s
 
 ## Personal workflows
 
-`commands.awareness` connects current register catalogues, scoped inbox reads, Jira due dates and explicit issue links to the personal commands. Today reads knowledge coverage only. Brief passes an optional topic and scope to `core.answers.ask` with the original workstream settings. It renders private evidence, selected notes and personal delivery context separately from the audience file. No private preparation enters shared reporting, debrief prompts or publishing. Daily screen and JSON output flush before atomic replacement of the numbered action file. Dependency checks use both Jira status categories, including available linked issue fields.
+`commands.awareness` connects current register catalogues, scoped inbox reads, Jira due dates and explicit issue links to the personal commands. The daily screen reads knowledge coverage only. Interactive users can open the chooser and explicitly start a separate collection or live read. Brief passes an optional topic and scope to `core.answers.ask` with the original workstream settings. It renders private evidence, selected notes and personal delivery context separately from the audience file. No private preparation enters shared reporting, debrief prompts or publishing. Daily screen and JSON output flush before atomic replacement of the numbered action file. Dependency checks use both Jira status categories, including available linked issue fields.
 
 Each meeting checkpoint includes its effective product and workstream selection. Other selections use a sibling keyed by the name and scope. Explicit windows leave comparison memory untouched. Confluence collection limits are detected before filtering and prevent advancement. Bounded document presentation discloses omissions separately. The optional inbox `follow_up` boolean defaults to false. Review and due dates are optional ISO dates. A local SQLite counter beside the daily list reserves numbers before display. Saved private selections contain inputs and identifiers only. Reopening does a fresh lookup. Existing storage, permissions and filing recovery apply.
 

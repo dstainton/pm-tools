@@ -1,5 +1,7 @@
 # Accessibility by design
 
+Exercise the entire [return and recovery journey](REFRESH.md) from ordinary Today. Require warnings before interpretation, dates per incident, explicit recovery types independent of wording, a way back to the original task and no additional prompts in non-interactive use.
+
 These permanent acceptance requirements apply to installation, setup, everyday commands, maintenance and generated reports. They describe the expected outcome. Existing behaviour may fall short.
 
 ## Functional access

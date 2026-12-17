@@ -1,5 +1,7 @@
 # M6 review | Coming back to work with pm-tools
 
+[Extended corrective report and IR01 through IR14](corrective/README.md) supersede the earlier operational descriptions where they differ. The original review record follows.
+
 [Subsequent implementation and independent review](IMPLEMENTATION.md). The assessment below records the original baseline.
 
 **Assessment and proposals for Drew Stainton · Independent review pending**
