@@ -1,6 +1,6 @@
 # M6 extended corrections | independent review
 
-**[IR15 to IR19 final report, reproduction and measurements](FINAL.md)** supersedes earlier operational descriptions where they differ.
+**[IR20 and IR21 acceptance readiness](READINESS.md)** supersedes earlier operational descriptions where they differ. [IR15 to IR19 report and measurements](FINAL.md).
 
 [PR #128](https://github.com/dstainton/pm-tools/pull/128) · [User guide](../../REFRESH.md) · [Measured results](PERFORMANCE.md) · [Architecture and API evidence](DESIGN.md) · [F01 through F26](../IMPLEMENTATION.md#finding-dispositions) · [Accepted assessment](../README.md)
 
@@ -37,6 +37,8 @@ The original finding numbers remain in [the implementation record](../IMPLEMENTA
 | IR17 | F10 F11 F19 | Implemented, c829db5. Independent episodes, recovery, escalation, critical alerts and storage failures. Lifecycle and Incidents cover persisted dates. | Recovery must be observable. Old incompatible keys may need new dates. |
 | IR18 | F05 F16 | Implemented, 927d371, 67cc211 and b1bec5d. Indexed family lookup and transactional upgrade. [Trials](FINAL.md) include process interruption and up to 100,000 records. | Allow space and time for first open. Repeat on approved devices. |
 | IR19 | F03 F05 F07 | Implemented, c753edc. Verified paginated history batching, endpoint fallback, first-insert optimization and progress. History tests and [paired trials](FINAL.md) cover degraded paths. | Incomplete comments remain individual. API and quota confirmation pending. |
+| IR20 | IR16 IR17 IR18 | Implemented. [Collective rechecks, incident routing, concurrency and costs](READINESS.md). Recovery tests include approval, interruption, stale expansions, authorization, moves and recurrence. | Validate permission transitions, quotas, provider paths and usability at work. |
+| IR21 | IR19 | Implemented. [Jira history compatibility](READINESS.md#jira-history). Dates tests cover raw and normalized forms, legacy records, citations, as-of filtering and endpoint equivalence. | Ambiguous numeric creation times require independent confirmation. |
 
 ## Returning to work
 

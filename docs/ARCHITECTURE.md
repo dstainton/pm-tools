@@ -1,6 +1,6 @@
 # Architecture
 
-[Corrective verification and concurrent live reads](m6/corrective/DESIGN.md) extend the M6 collection path. Only completed eligible generations can supply indexed evidence. Refresh planning is per source. The local family index and outstanding live observations further restrict eligible rows. The next independent verification checks parent identity, child membership, revisions and file bytes. A failed direct access check requires a fresh direct read before release.
+[Corrective verification and concurrent live reads](m6/corrective/DESIGN.md) extend the M6 collection path. Only completed eligible generations can supply indexed evidence. Refresh planning is per source. The local family index and outstanding live observations further restrict eligible rows. The next independent verification checks parent identity, child membership, revisions and file bytes. [Collective recovery and Jira history](m6/corrective/READINESS.md) extend these rules. A confirmed denial requires a fresh individual check. A temporary failure can be retried in an authorized batch. Recovery can confirm exact copies in a current generation. Changed content enters the index through independent verification. History uses canonical dates for comparison and preserves the source representation separately.
 
 ## Current implementation at 0.16.0
 

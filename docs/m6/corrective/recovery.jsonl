@@ -1,0 +1,29 @@
+{"mode": "ok", "issues": 1, "records": 1000}
+{"stage": "failure", "approvals": 0, "requests": 2, "ms": 1015.65, "writer_ms": 3.56, "examined": 11, "held": 1, "causes": {"timeout": 1}}
+{"stage": "recheck", "approvals": 1, "requests": 3, "ms": 21.61, "writer_ms": 3.5, "examined": 11, "held": 0, "causes": {}}
+{"mode": "ok", "issues": 10, "records": 1000}
+{"stage": "failure", "approvals": 0, "requests": 2, "ms": 1019.39, "writer_ms": 6.53, "examined": 100, "held": 10, "causes": {"timeout": 10}}
+{"stage": "recheck", "approvals": 1, "requests": 1, "ms": 16.2, "writer_ms": 6.02, "examined": 100, "held": 0, "causes": {}}
+{"mode": "ok", "issues": 100, "records": 1000}
+{"stage": "failure", "approvals": 0, "requests": 2, "ms": 1049.17, "writer_ms": 23.54, "examined": 1000, "held": 100, "causes": {"timeout": 100}}
+{"stage": "recheck", "approvals": 1, "requests": 1, "ms": 64.72, "writer_ms": 23.68, "examined": 1000, "held": 0, "causes": {}}
+{"mode": "partial", "issues": 100, "records": 1000}
+{"stage": "failure", "approvals": 0, "requests": 2, "ms": 1041.05, "writer_ms": 16.07, "examined": 1000, "held": 100, "causes": {"timeout": 100}}
+{"stage": "recheck", "approvals": 1, "requests": 1, "ms": 50.5, "writer_ms": 16.34, "examined": 1000, "held": 50, "causes": {"omitted": 50}}
+{"stage": "restored", "approvals": 1, "requests": 1, "ms": 35.84, "writer_ms": 12.3, "examined": 500, "held": 0, "causes": {}}
+{"mode": "mixed", "issues": 100, "records": 1000}
+{"stage": "failure", "approvals": 0, "requests": 2, "ms": 1068.14, "writer_ms": 16.22, "examined": 1000, "held": 100, "causes": {"timeout": 100}}
+{"stage": "denial", "approvals": 0, "requests": 1, "ms": 12.55, "writer_ms": 6.37, "examined": 11, "held": 100, "causes": {"timeout": 99, "denied": 1}}
+{"stage": "recheck", "approvals": 1, "requests": 2, "ms": 67.64, "writer_ms": 21.69, "examined": 1000, "held": 1, "causes": {"denied": 1}}
+{"stage": "restored", "approvals": 1, "requests": 3, "ms": 20.76, "writer_ms": 3.17, "examined": 11, "held": 0, "causes": {}}
+{"mode": "timeout", "issues": 100, "records": 1000}
+{"stage": "failure", "approvals": 0, "requests": 2, "ms": 1042.86, "writer_ms": 18.4, "examined": 1000, "held": 100, "causes": {"timeout": 100}}
+{"stage": "recheck", "approvals": 1, "requests": 2, "ms": 1038.02, "writer_ms": 11.66, "examined": 1000, "held": 100, "causes": {"timeout": 100}}
+{"stage": "early retry", "approvals": 1, "requests": 0, "ms": 1.0, "writer_ms": 0, "examined": 0, "held": 100, "causes": {"timeout": 100}}
+{"mode": "stop", "issues": 200, "records": 100000}
+{"stage": "failure", "approvals": 0, "requests": 2, "ms": 1077.28, "writer_ms": 42.59, "examined": 2000, "held": 200, "causes": {"unreached": 100, "timeout": 100}}
+{"phase": "during recovery", "seconds": 0.306549, "lookup_ms": 0.602, "lock_ms": 4.123, "examined": 11, "returned": 11, "peak_kib": 2472, "calls": 3, "held": 0}
+{"after_termination": 100, "integrity": "ok"}
+{"stage": "recheck", "approvals": 1, "requests": 1, "ms": 70.88, "writer_ms": 21.54, "examined": 1000, "held": 0, "causes": {}}
+{"stage": "simultaneous conflicts", "approvals": 0, "requests": 1, "ms": 58.94, "writer_ms": 20.42, "examined": 1000, "held": 100, "causes": {"conflict": 100}}
+{"stage": "individually confirmed", "approvals": 1, "requests": 300, "ms": 2084.26, "writer_ms": 433.18, "examined": 1000, "held": 0, "causes": {}}

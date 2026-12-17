@@ -12,8 +12,17 @@ These reads work during a longer collection. They never update Jira or Confluenc
 
 1. Read the issue or page individually. If the result differs from local evidence, use the live extract for this discussion and check its link. The disputed family stays out of indexed answers, even if other records remain available.
 2. Accept the offer to verify that source if you are ready to update local evidence. If another check is running, let it finish. A check that began before your live read cannot settle a conflict. Choose **Verify one source** under Refresh after it finishes. You can decline and return later.
-3. If verification still disagrees, check the original and your access, then read the individual item again and verify its source. This also applies after permissions return or someone restores a comment. A search listing alone can lag. Missing items remain unavailable. A missing response and a later full inventory can retire a warning without authorizing future access.
+3. If verification disagrees or a read stops, open **Fix a problem or verify coverage** in Today. Follow the [recheck steps](#recover-after-an-interruption). A search listing can lag. A missing response and a later full inventory can retire a warning without authorizing future access.
 4. Check the result for outstanding live checks, coverage changes and the deadline. Choose **Resume saved work or follow-ups** in Today. Reopening runs the question again. Review the new citations. A previously saved citation may no longer be available.
+
+## Recover after an interruption
+
+1. Open **Fix a problem or verify coverage** in Today or run `pm doctor --guided`. Check the affected source, count and reason. Keep working with other verified records. An incomplete source stays unavailable until verification finishes.
+2. Restore your VPN, sign-in or approved access if needed. Respect any service wait. Choose **Recheck current information** and **Recheck affected items now**. This approves a group of reads. Leave the list to pm-tools. It can read issues together or check them separately when permissions or comments are in doubt. **Show private check details** uses short codes to avoid exposing restricted names. After a successful recheck it shows the corresponding confirmed identifiers. Only use it in a private terminal.
+3. Check the number remaining. You can stop and come back. Completed groups stay saved. **Continue working** keeps the checks in Doctor. Use **Manage individual checks and reminders** to defer eligible reminders. Access problems stay visible.
+4. Approve source verification separately to index a real change, check omissions or finish an expired scan. A recheck alone can confirm matching copies within an existing verification window. It never extends that window. If a record keeps disagreeing, confirm its current location, access and revision with the owner before trying again. A structural Confluence error needs binding repair. A moved file must still pass the approved folder checks.
+
+**History dates** use UTC for instants. A date without a time keeps its calendar day. If Jira cannot confirm a date, the change is labelled undated and excluded from dated questions. A saved question reuses its date. This filter applies to changes and decision dates. It cannot recreate the entire project as it looked on a past date.
 
 ## Which check to use
 
@@ -54,9 +63,14 @@ pm knowledge sync --tree 123
 pm knowledge sync --register Decisions
 pm knowledge sync --folder Plans
 pm knowledge sync --folder Plans --document "Meetings/Launch.docx"
+pm knowledge recover --source jira
+pm knowledge recover --source confluence
+pm knowledge recover --folder Plans
 pm knowledge diagnose --folder Plans
 pm knowledge status
 ```
+
+Use `recover` for outstanding live checks on one source. The default is up to 200 items and 400 HTTP attempts, including retries. `--pages` from 1 to 100 allows ten items and twenty attempts per unit. A single large history must fit the request budget. Increase the budget only after reviewing the cost. Rerun to continue, or review outstanding checks in Doctor. Exit status is nonzero while checks remain.
 
 Use `--continue` alone or select one source or folder. A sync with incomplete verification, a pending full check or unresolved live checks returns a nonzero exit status. Structured coverage includes `activity`, `detail` and the actual scan mode when known.
 

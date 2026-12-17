@@ -2,6 +2,8 @@
 
 [Review register](README.md) · [Operating guide](../../REFRESH.md) · [Accepted ADR 0003](../../decisions/0003-hybrid-knowledge.md) · [Original boundaries](../BOUNDARIES.md)
 
+[IR20 and IR21](READINESS.md) update the recovery rules, partial response checks and date handling below.
+
 ## Jira API evidence and choices
 
 The environment proxy returned HTTP 403 for the public developer pages and the [Atlassian Jira Cloud OpenAPI document](https://dac-static.atlassian.com/cloud/jira/platform/swagger-v3.v3.json). The review used the operation descriptions and types reproduced in the public generated Jira Cloud client at [bcc6510](https://github.com/MrRefactoring/jira.js/tree/bcc65102a25ef5c3b6ad1baf5661f1d21a593aab/src/cloud). These are secondary evidence. The exact current vendor specification, tenant response shapes, field permissions and quota policy still need confirmation before workplace acceptance. No tenant was contacted.
@@ -37,14 +39,15 @@ The scheduler and ordinary index writers use the existing process-owned lock. Di
 
 The local SQLite index on `evidence(source,family)` binds a hashed issue key, page ID or approved relative file path to the parent and children. Jira stable IDs also detect a moved issue under an old key. The first open backfills from locator metadata inside one serialized transaction. Columns are checked again under lock. Interruption rolls the upgrade back. Legacy parent-only conflicts need a new direct read. Existing checkpoints, references, visibility and membership rows do not change. New documents skip an unnecessary FTS label deletion. Existing revisions still replace previous labels.
 
-Compute authorized fingerprints and look up only requested families before taking the write lock. Repeat the indexed lookup if SQLite reports a competing commit. Store source, hashed boundary, identities, content hashes, revision floors, sequence, condition and episode. No question, body or new raw evidence enters the index from a live call. A matching observation leaves current evidence available but checks the next independent verification for regression. Purge removes the source's markers too.
+Compute authorized fingerprints and look up only requested families before taking the write lock. Repeat the indexed lookup if SQLite reports a competing commit. Store source, hashed boundary, identities, content hashes, revision floors, sequence, condition, cause, attempt count, private recovery locator and episode. Source waits persist separately. No question, body or new raw evidence enters the index from a live call. A matching observation leaves current evidence available but checks the next independent verification for regression. Purge removes the source's markers too.
 
 | Observation | Indexed consequence and recovery |
 |---|---|
 | New or changed family, including a new page absent from inventory | Keep a gap even if a later inventory omits the family. Withhold any conflicting copy. A scan begun before the observation cannot settle it, including on continuation. |
 | Later verified candidate | Require the same stable parent, the same child identities and non-regressing revisions. Changed content needs a strictly newer revision for that record. Compare requested Jira fields independently of transport expansions. For files require matching SHA-256 bytes regardless of clock. |
-| Child removed, restored, newly visible or edited at an indistinguishable revision | Re-read the individual item directly to establish current membership, then confirm by independent scan. Never use a parent edit as child authorization. A successful later direct read can replace an ambiguous same-version observation. Known revision regressions remain blocked. |
-| Denial, failure or conflicting overlapping reads | Require fresh direct evidence before indexed verification. An overlapping identical read cannot reverse a denial. A Jira bulk response cannot reset this requirement. |
+| Child removed, restored, newly visible or edited at an indistinguishable revision | Doctor orchestrates individual checks against a completed eligible inventory. A changed copy needs independent collection. Never use a parent edit as child authorization. A successful later direct read can replace an ambiguous same-version observation. Known revision regressions remain blocked. |
+| Denial or conflicting overlapping reads | Require a fresh individual check. An overlapping identical read cannot reverse a denial. A Jira bulk response cannot reset this requirement. |
+| Transport interruption | Withhold the affected families and retry together. Never use search alone to resolve a failed check. Require exact agreement for immediate recovery. |
 | Explicit missing response followed by full omission | Retire the active reminder only. Retain the exclusion. Reappearance reactivates the check until an individual read and an independent scan agree. Absence proves neither deletion nor permission. |
 | Other verified families | Search, exact references, saved questions, vector selection and reviewed report comparisons all use the visibility filter. A restricted selected citation withholds its comparison. |
 
