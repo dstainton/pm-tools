@@ -22,7 +22,7 @@ import yaml
 
 
 # Lists and maps that hold the user's own data. The template has examples.
-USER_DATA = ("config_version", "products", "workstreams", "registers")
+USER_DATA = ("config_version", "products", "workstreams", "registers", "file_roots")
 # Checked by their own validators. Every key under them is optional.
 FREE_FORM = USER_DATA + ("prompts", "queries", "conventions",
                          "definition_of_done")
