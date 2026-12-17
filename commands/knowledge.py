@@ -173,7 +173,72 @@ def _print(data):
     coverage = data["coverage"]
     for source, state in coverage.items():
         print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
-        if "scanned" in state:
+        if state.get("started"):
+            kept = state.get("committed", 0)
+            usable = state["status"] == "complete"
+            print(f"  {kept} saved, {state['indexed']} indexed, {state['unchanged']} unchanged. "
+                  f"{state.get('duration_seconds', 0)}s from scan start. "
+                  f"Verification deadline {state.get('expires', 'unknown')}.")
+            if not usable:
+                print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}. "
+                            f"Cause {state.get('cause') or state['status']}."))
+        if state.get("files"):
+            details = state["files"]
+            print("  Folder coverage. " + ", ".join(
+                f"{v} {k.replace('_', ' ')}" for k, v in details.items() if type(v) is int))
+            if details["descendants_unknown"]:
+                print("  Contents of skipped folders unknown.")
+            if details["skipped_files"] or details["skipped_directories"] or not state["indexed"]:
+                print("  Limited coverage. Check originals before drawing conclusions.")
+        for limitation in state.get("limitations", []):
+            print(_safe(limitation))
+    for item in data["citations"]:
+        print(_safe(f"[{item['number']}] {item['source']} {item['kind']} {item['source_key']} | "
+                    f"{item['location']} | revision {item['revision'] or 'unknown'}"))
+        if item["updated_at"]:
+            print(_safe("Modified " + item["updated_at"]))
+        if item["reused_content"]:
+            print(_safe("Reused " + item["reused_content"]))
+        print(_safe(item["url"]))
+        print("Reference " + item["reference"])
+    print(_safe(data["next_action"]))
+    if data.get("saved"):
+        print(f"Saved privately. Use pm knowledge resume {data['saved']} or add --inspect N for an original citation.")
+
+
+def _print(data):
+    if "configured" in data:
+        print(data["configured"])
+        return
+    if "outcome" in data:
+        return _print_answer(data)
+    if "removed" in data:
+        print(f"Removed {data['removed']} local records. Source systems unchanged.")
+        return
+    if data.get("refresh"):
+        job = data["refresh"]
+        print(f"Last refresh {job['result']} | {job['finished'] or job['started']}")
+    coverage = data["coverage"]
+    for source, state in coverage.items():
+        print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
+        if state.get("started"):
+            kept = state.get("committed", 0)
+            usable = state["status"] == "complete"
+            print(f"  {kept} saved, {state['indexed']} indexed, {state['unchanged']} unchanged. "
+                  f"{state.get('duration_seconds', 0)}s from scan start. "
+                  f"Verification deadline {state.get('expires', 'unknown')}.")
+            if not usable:
+                print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}. "
+                            f"Cause {state.get('cause') or state['status']}."))
+        if state.get("files"):
+            details = state["files"]
+            print("  Folder coverage. " + ", ".join(
+                f"{v} {k.replace('_', ' ')}" for k, v in details.items() if type(v) is int))
+            if details["descendants_unknown"]:
+                print("  Contents of skipped folders unknown.")
+            if details["skipped_files"] or details["skipped_directories"] or not state["indexed"]:
+                print("  Limited coverage. Check originals before drawing conclusions.")
+        if False:
             print("  " + ", ".join(f"{state[k]} {k}" for k in (
                 "scanned", "retrieved", "committed", "indexed", "unchanged", "empty", "metadata_only", "unindexed",
                 "duplicates", "excluded", "removed", "uncommitted", "failed")))

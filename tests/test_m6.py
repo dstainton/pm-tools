@@ -58,3 +58,24 @@ class Collection(unittest.TestCase):
         f.cfg["confluence"].update(space="DOC", team_page_id="11")
         self.assertEqual(f.sync("confluence")["status"], "unavailable")
         self.assertFalse(f.hits())
+
+    def test_stage_and_retention(self):
+        f = self.f
+        with patch("core.sources.send", side_effect=TimeoutError("CANARY")):
+            state = f.sync()
+        self.assertEqual(state["cause"], "timeout")
+        self.assertIn("expires", state)
+        self.assertNotIn("CANARY", str(state))
+
+    def test_unknown_membership(self):
+        from commands import doctor
+        with patch.object(doctor, "_projects_in_play", return_value=["APP"]), \
+                patch("core.queries.render", return_value="mock"), \
+                patch("core.sources.fetch_jira_keys", side_effect=TimeoutError):
+            self.assertTrue(doctor._check_membership({"jira": {}}))
+
+    def test_resize(self):
+        from core import progress
+        with patch("shutil.get_terminal_size", return_value=os.terminal_size((11, 10))), \
+                patch.dict(progress._state, raw=None, width=100):
+            self.assertLessEqual(len(progress._line("very long " * 10, " 2s")), 10)

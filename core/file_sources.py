@@ -138,6 +138,8 @@ class Feed:
         self.note(f"{len(self.files)} eligible files")
 
     def inventory(self):
+        self.coverage = dict(unsupported=0, intentional=0, size=0, uncertain=0,
+                             skipped_files=0, skipped_directories=0, descendants_unknown=False)
         files = []
         stack = [self.folder]
         visited = 0
@@ -155,28 +157,43 @@ class Feed:
                     key = path.relative_to(self.folder).as_posix()
                     if any(fnmatch.fnmatchcase(s.casefold(), pat.casefold())
                            for s in (key, path.name) for pat in DEFAULT_EXCLUDES + self.root["exclude"]):
+                        self.coverage["intentional"] += 1
+                        self.omitted(entry.is_dir(follow_symlinks=False))
                         continue
                     # RECALL_ON_OPEN can be reported only during enumeration.
                     # Check that metadata before a separate path lookup.
-                    if _unsafe(entry.stat(follow_symlinks=False)):
+                    first = entry.stat(follow_symlinks=False)
+                    if _unsafe(first):
+                        self.omitted(stat.S_ISDIR(first.st_mode), uncertain=True)
                         self.skip("link, mount, reparse point or uncertain local availability")
                         continue
                     info = path.lstat()
                     if _unsafe(info) or info.st_dev != device or (stat.S_ISDIR(info.st_mode) and os.path.ismount(path)):
+                        self.omitted(stat.S_ISDIR(info.st_mode), uncertain=True)
                         self.skip("link, mount, reparse point or uncertain local availability")
                     elif stat.S_ISDIR(info.st_mode):
                         stack.append(path)
                     elif not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                        self.omitted(False)
                         self.skip("special or linked file")
                     elif path.suffix.lower()[1:] not in self.root["formats"]:
+                        self.omitted(False)
+                        self.coverage["intentional" if path.suffix.lower()[1:] in FORMATS else "unsupported"] += 1
                         self.skip("format outside selection")
                     elif info.st_size > self.root["max_mb"] * 1024 ** 2:
+                        self.omitted(False)
+                        self.coverage["size"] += 1
                         self.skip("size limit")
                     else:
                         files.append((key, _stamp(info)))
                         if len(files) > self.root["max_files"]:
                             raise FileProblem("File limit reached. Narrow the folder or increase the approved limit.")
         return sorted(files)
+
+    def omitted(self, directory, uncertain=False):
+        self.coverage["skipped_directories" if directory else "skipped_files"] += 1
+        self.coverage["descendants_unknown"] |= directory
+        self.coverage["uncertain"] += int(uncertain)
 
     def skip(self, reason):
         self.notes[reason] = self.notes.get(reason, 0) + 1

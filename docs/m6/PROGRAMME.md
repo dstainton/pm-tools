@@ -5,3 +5,7 @@
 ### M6.1 | F01 F02 F03 F13 F14 F22
 
 Pinned paths fail before dispatch. New schedules carry the selected file. Reject contradictory aliases, unproved same-space implicit hierarchy, repeated Jira keys and IDs across committed pages and mismatched hydration. Use process-owned short inbox and decision guards, exclusive filing reservations and strict decision reads. External failures use shared classifications. Linux synthetic gate passed 115 tests across m6, knowledge, confluence_tree, config, inbox_storage, decisions, schedule, update and registers. Stable URL repair, migration, additional output and concurrency checks follow.
+
+### M6.2 | F04 F06 F08 F10 F12 F17 F18 F22
+
+Surface deadlines, stage, classified causes, committed progress, per-folder omissions and unknown descendants. Count distinct Jira memberships, fail on project enumeration errors and keep unused registers out of repairs. Fit live progress to current terminal columns. Linux gate passed 49 tests plus nine focused checks. PowerShell resize and assistive technology observation remain open.

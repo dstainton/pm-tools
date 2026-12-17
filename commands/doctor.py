@@ -60,6 +60,9 @@ def _status_line(label, detail, status, fix="", note=""):
     if status in ("warn", "FAIL") and fix:
         print(f"  {'':<16}Run: {fix}")
         _remember(fix)
+        if status == "FAIL":
+            _fixes.remove(fix)
+            _fixes.insert(0, fix)
     elif note:
         print(f"  {'':<16}{note}")
 
@@ -135,7 +138,7 @@ def _check_config(cfg):
     path = cfg.get("_config_path") or "(unknown)"
     n_products = len(product_core.listed_products(cfg))
     n_streams = len(cfg.get("workstreams") or [])
-    detail = f"{path} — {n_products} product(s), {n_streams} workstream(s)"
+    detail = f"{path} ({cfg.get('_selection', 'selected')}) — {n_products} product(s), {n_streams} workstream(s)"
     return _ok("config", detail)
 
 
@@ -208,40 +211,44 @@ def _check_membership(cfg):
     streams = cfg.get("_workstreams") or cfg.get("workstreams") or []
     bits = []
     claimed = set()
+    jira = dict(cfg["jira"], _require_complete_keys=True)
+    jira.pop("_fetch_cache", None)
     problems = 0
     for product, group in product_core.group_workstreams(cfg, streams):
-        total = 0
+        members = set()
         for ws in group:
             jql = _membership_jql(cfg, ws)
             if not jql:
                 continue
             try:
-                keys = sources.fetch_jira_keys(cfg["jira"], jql)
+                keys = sources.fetch_jira_keys(jira, jql)
             except Exception as err:               # noqa: BLE001
                 bits.append(f"{ws.get('abbrev')} ERR")
                 problems += 1
                 _ = err
                 continue
             claimed.update(keys)
-            total += len(keys)
-        bits.append(f"{product.get('abbrev')} {total}")
+            members.update(keys)
+        bits.append(f"{product.get('abbrev')} {len(members)} unique")
 
     unclaimed = 0
     for project in _projects_in_play(cfg):
         jql = queries.render(cfg, "coverage.open_in_project", project=project)
         try:
-            keys = set(sources.fetch_jira_keys(cfg["jira"], jql))
+            keys = set(sources.fetch_jira_keys(jira, jql))
         except Exception:
+            problems += 1
+            bits.append(f"{project} unknown")
             continue
         unclaimed += len(keys - claimed)
 
+    if problems:
+        return _fail("membership", "Incomplete counts. " + " · ".join(bits), fix="pm workstreams check")
+    bits.append(f"{len(claimed)} unique overall")
     if unclaimed:
         bits.append(f"unclaimed {unclaimed}")
         _warn("membership", " · ".join(bits), fix="pm coverage")
         return problems
-    if problems:
-        return _fail("membership", " · ".join(bits) or "could not count",
-                     fix="pm workstreams check")
     return _ok("membership", " · ".join(bits) or "no workstreams")
 
 
@@ -603,9 +610,8 @@ def _check_registers(cfg):
     from core import registers
     raw = cfg.get("registers") or []
     if not raw:
-        _warn("registers",
-              "none configured. Optional — leave them off if you do not keep one",
-              fix="pm setup --section registers")
+        _ok("registers", "none configured. Optional, leave them off if you do not keep one. "
+            "Run: pm setup --section registers to add one.")
         return 0
     problems = 0
     for reg in registers.settings(cfg):
@@ -627,9 +633,9 @@ def _check_registers(cfg):
             continue
         field = reg.get("status_field") or "Status"
         with_status = sum(bool(row.get("status")) for row in listed)
-        _ok("registers",
-            f"{name}: {root.get('title')} — {len(listed)} entries, "
-            f"{with_status} with {field}")
+        _ok("register access", f"{name} has {len(listed)} visible entries")
+        (_ok if with_status == len(listed) else _warn)(
+            "register fields", f"{name} has {with_status} with {field}")
     return problems
 
 

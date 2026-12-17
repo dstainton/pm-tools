@@ -5,7 +5,8 @@ import re
 import sqlite3
 import uuid
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from core.diagnostics import Fault, classify, explain
 from pathlib import Path
 
 from core import discovery_fts as fts, paths, sources
@@ -183,6 +184,7 @@ def _scan(db, cfg, source):
     if row["boundary"] != boundary(cfg, source):
         return {"status": "settings changed"}
     state = json.loads(row["state"])
+    state["expires"] = (datetime.fromisoformat(state["started"]) + timedelta(seconds=MAX_AGE)).isoformat()
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(state["started"])).total_seconds()
     if not 0 <= age <= MAX_AGE:
         if not state.get("finished"):
@@ -254,6 +256,10 @@ def _counts(db, state):
                  metadata_only=state["empty"] - (total-indexed))
 
 
+def _elapsed(state):
+    return max(0, int((datetime.now(timezone.utc) - datetime.fromisoformat(state["started"])).total_seconds()))
+
+
 def _new_scan(state, started, prior=None):
     return dict(generation=uuid.uuid4().hex, started=started, cursor=None, visited=[],
                 prior=prior, by_type={}, last_complete=state.get("finished") or state.get("last_complete"),
@@ -283,6 +289,15 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         _save(db, source, signature, state)
     pending = 0
     recovery = {}
+    stage = "inventory"
+    def progress(message):
+        nonlocal stage
+        for word in ("comment", "event", "indexing", "project", "documents", "membership"):
+            if word in message:
+                stage = word
+                break
+        note(message)
+
     try:
         def previous(kind, key):
             instance = str(Path(files[source]["path"])) if source in files else cfg[source]["base_url"].rstrip("/")
@@ -293,7 +308,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
 
         factory = file_sources.Feed if source in files else knowledge_sources.Feed
         inventory_start = now()
-        feed = factory(cfg, source, note, previous if state["prior"] else None)
+        feed = factory(cfg, source, progress, previous if state["prior"] else None)
         if source == "jira" and state["cursor"]:
             for row in db.execute("SELECT metadata FROM evidence WHERE source=? AND generation=?",
                                   (source, state["generation"])):
@@ -318,7 +333,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             feed.previous = None
             note(f"{source}: inventory changed. Rechecking this folder from the beginning once.")
         elif changed:
-            raise ValueError("Scope changed")
+            raise Fault("changed")
         if source in files:
             feed.notes["unreadable, encrypted or parser limit"] = state.get("excluded", 0)
             feed.notes = {k: v for k, v in feed.notes.items() if v}
@@ -327,11 +342,11 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         state["limitations"] = feed.limitations
         for _ in range(pages):
             cursor = state["cursor"]
+            stage = "inventory"
             batch, following, excluded = feed.page(cursor)
             pending = len(batch)
-            note(f"{source}: indexing {len(batch)} retrieved observations, {excluded} excluded")
+            progress(f"{source}: indexing {len(batch)} retrieved observations, {excluded} excluded")
             if following and digest(following) in state["visited"]:
-                from core.diagnostics import Fault
                 raise Fault("pagination", "continuation")
             with db:
                 db.execute("BEGIN IMMEDIATE")
@@ -343,7 +358,12 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     _put(db, state, item)
                 state["scanned"] += len(batch) + excluded
                 state["excluded"] += excluded
+                if source in files:
+                    state["files"] = dict(feed.coverage, unreadable=state["excluded"],
+                                          skipped_files=feed.coverage["skipped_files"] + state["excluded"])
                 state["pages"] += 1
+                state["duration_seconds"] = _elapsed(state)
+                state.update(stage="saved", cause=None)
                 state["cursor"] = following
                 state["visited"].append(digest(following))
                 _counts(db, state)
@@ -359,8 +379,15 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 return status(db, cfg, [source])[source]
         outcome, reason = "partial", "Page budget reached. Run sync again to continue."
     except KeyboardInterrupt:
+        with db:
+            saved = _scan(db, cfg, source)
+            if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
+                saved.update(cause="cancelled", stage=stage, duration_seconds=_elapsed(saved),
+                             reason="Interrupted. Run sync to continue from the last saved page.")
+                _save(db, source, signature, saved)
         raise
     except Exception as exc:
+        recovery.update(cause=classify(exc), stage=getattr(exc, "stage", None) or stage)
         code = getattr(getattr(exc, "response", None), "status_code", None)
         if isinstance(exc, file_sources.InventoryChanged):
             outcome = "unavailable"
@@ -384,12 +411,15 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         elif isinstance(exc, sqlite3.Error):
             outcome, reason = "unavailable", "Storage or indexing failed. Check local storage and retry sync."
         else:
-            outcome, reason = "unavailable", "Check source access and scope. Retry sync or use --restart."
+            outcome, reason = "unavailable", explain(exc) + " Run sync to continue."
+            if classify(exc) in ("pagination", "changed"):
+                recovery["restart_required"] = True
+                reason = explain(exc) + " Review the source before running sync --restart."
     with db:
         db.execute("BEGIN IMMEDIATE")
         saved = _scan(db, cfg, source)
         if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
-            saved.update(status=outcome, reason=reason, uncommitted=pending, failed=int(outcome != "partial"),
+            saved.update(status=outcome, duration_seconds=_elapsed(saved), reason=reason, uncommitted=pending, failed=int(outcome != "partial"),
                          **recovery)
             _save(db, source, signature, saved)
     return status(db, cfg, [source])[source]
