@@ -1,6 +1,5 @@
 """Replays for the final M6 review. No credentials or workplace services."""
 import io
-import json
 import os
 import sqlite3
 from contextlib import redirect_stdout
@@ -99,6 +98,16 @@ class Families(Case):
         self.f.issues.append(fixtures.issue("APP-2"))
         self.assertFalse(self.f.sync().get("held"))
 
+    def test_initial_agreement_before_lagging_inventory(self):
+        self.f.sync()
+        self.assertFalse(self.direct()["held"])
+        self.assertTrue(self.f.hits())
+        self.f.issues[0]["fields"]["updated"] = "2024-01-01"
+        self.assertEqual(self.f.sync()["held"], 1)
+        self.assertFalse(self.f.hits())
+        self.f.issues = [fixtures.issue()]
+        self.assertFalse(self.f.sync().get("held"))
+
     def test_denied_requires_direct_recheck(self):
         self.f.sync()
         with patch("core.sources.send", side_effect=PermissionError), self.assertRaises(PermissionError):
@@ -149,6 +158,34 @@ class Families(Case):
         self.f.events = events
         self.assertFalse(self.f.sync().get("held"))
         self.assertTrue(self.f.hits("Later"))
+
+    def test_missing_then_verified_absence_reappearance_stays_guarded(self):
+        self.f.sync()
+        response = fixtures.Response({})
+        response.status_code = 404
+        with patch("core.sources.send", return_value=response), self.assertRaises(ValueError):
+            live.read(self.db, self.cfg, "issue", ["APP-1"])
+        self.f.issues = []
+        self.assertEqual(self.f.sync(mode="incremental")["held"], 1)
+        result = self.f.sync()
+        self.assertEqual(result["confirmed_missing"], 1)
+        self.assertNotIn("held", result)
+        self.f.issues = [fixtures.issue()]
+        self.assertTrue(self.f.sync()["direct_required"])
+        self.assertFalse(self.f.hits())
+        self.direct()
+        self.assertFalse(self.f.sync().get("held"))
+        self.assertTrue(self.f.hits())
+
+    def test_identical_overlapping_read_cannot_reverse_denial(self):
+        self.f.sync()
+        before = live_checks.sequence(self.db)
+        with patch("core.sources.send", side_effect=PermissionError), self.assertRaises(PermissionError):
+            live.read(self.db, self.cfg, "issue", ["APP-1"])
+        with patch("core.live_checks.sequence", return_value=before):
+            self.direct()
+        self.assertTrue(self.f.sync()["direct_required"])
+        self.assertFalse(self.f.hits())
 
     def test_older_and_overlapping_direct_reads(self):
         self.f.sync()

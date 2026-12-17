@@ -1,5 +1,5 @@
 """Local, source-cited evidence without semantic discovery or inference."""
-from core.diagnostics import InputError
+from core.diagnostics import Fault, InputError
 import json
 import sqlite3
 import sys
@@ -262,7 +262,7 @@ def _print(data):
     for source, state in coverage.items():
         print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
         if state.get("activity"):
-            print("  " + state["activity"].capitalize() + ". " + _safe(state.get("detail", "")))
+            print(("  " + state["activity"].capitalize() + ". " + _safe(state.get("detail", ""))).rstrip())
         if state.get("mode"):
             print("  " + state["mode"].capitalize() + " collection. Last full scan began " +
                   (state.get("last_full") or "not yet verified"))
@@ -291,6 +291,8 @@ def _print(data):
             print("  Inventory changed. Restarted once with a fresh scan.")
         if state.get("decline"):
             print("  " + state["decline"])
+        if state.get("confirmed_missing"):
+            print("  Missing items also absent from full verification. Copies remain unavailable.")
         if state.get("resolved_live"):
             print(f"  Reconciled {state['resolved_live']} live checks in this scan.")
         if state.get("recovered") and not state.get("held"):
@@ -363,6 +365,9 @@ def run(cfg, args):
             data, code = {"error": "Access unavailable. Check the approved location and permissions."}, 1
         except InputError as exc:
             data, code = {"error": _safe(exc)}, 2
+        except Fault as exc:
+            from core.diagnostics import explain
+            data, code = {"error": explain(exc) + " Check the original and use guided Doctor to verify."}, 1
         except ValueError:
             data, code = {"error": "Invalid input or source record. Check settings and retry."}, 2
         except (sqlite3.Error, OSError, KeyError, TypeError):

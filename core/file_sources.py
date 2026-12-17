@@ -20,6 +20,10 @@ class FileProblem(ValueError):
     """The approved settings or a resource limit need attention."""
 
 
+class DocumentMissing(PermissionError):
+    """No matching entry in a successfully enumerated parent."""
+
+
 class Unavailable(PermissionError):
     def __init__(self, reason):
         self.reason = reason
@@ -273,7 +277,9 @@ class Feed:
                 raise PermissionError
             with os.scandir(parent) as entries:
                 entry = next((e for e in entries if e.name == part), None)
-                if entry is None or _unsafe(entry.stat(follow_symlinks=False)):
+                if entry is None:
+                    raise DocumentMissing
+                if _unsafe(entry.stat(follow_symlinks=False)):
                     raise PermissionError
             info = _check(path)
             if info.st_dev != device or os.path.ismount(path):

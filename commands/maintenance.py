@@ -60,7 +60,8 @@ def verify(cfg, source):
         print("Verification deferred. Doctor will show the current coverage when you return.")
         return
     with knowledge.connect(cfg) as db, knowledge.writer(cfg), progress.running():
-        result = knowledge.refresh(db, cfg, [source], 20, restart, False, progress.note, progress.start)
+        mode = "continue" if decision == "continue" and not current.get("finished") else "full"
+        result = knowledge.refresh(db, cfg, [source], 20, restart, False, progress.note, progress.start, mode=mode)
     cli._print({"coverage": result})
     if not health.limitation(result[source]):
         print("Collection verified. Review any source limitations above.")

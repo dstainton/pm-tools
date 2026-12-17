@@ -57,6 +57,7 @@ def _jira(cfg, kind, value, seen, note, budget):
         project_for(key)
     if kind == "epic":
         project = project_for(keys[0])
+        seen[keys[0]] = []
         related = sources.fetch_jira_keys(feed.block, "project = " + queries.quote(project)
                                           + " AND parent = " + queries.quote(keys[0]))
         if any(project_for(key) != project for key in related):
@@ -101,6 +102,8 @@ def _wiki(cfg, kind, value, seen, note, space):
     def read(pid):
         seen[pid] = []
         raw = feed.roots.get(pid) or sources.fetch_confluence_page(cfg, pid)
+        if raw is None:
+            raise Fault("missing")
         if (not raw or str(raw["id"]) != pid or raw.get("type") != "page"
                 or raw.get("status", "current") != "current" or "ancestors" not in raw
                 or (space and raw["space"]["key"] != space)):
@@ -155,6 +158,7 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
     seen = {}
     before = live_checks.sequence(db)
     held = 0
+    missing = False
     try:
         if source == "jira":
             _jira(cfg, kind, value, seen, note, pages * jira_refresh.BATCH)
@@ -167,10 +171,14 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
             if excluded or len(records) != 1:
                 raise Fault("record")
             seen[records[0]["key"]] = records
+    except (Fault, file_sources.DocumentMissing) as exc:
+        missing = (kind in ("page", "issue", "document") and len(seen) == 1
+                   and (isinstance(exc, file_sources.DocumentMissing) or exc.code == "missing"))
+        raise
     finally:
         if seen:
             direct = source != "jira" or kind == "issue" and len(seen) == 1
-            held = live_checks.observe(db, cfg, source, seen, before=before, direct=direct)
+            held = live_checks.observe(db, cfg, source, seen, before=before, direct=direct, missing=missing)
     if not knowledge._unchanged(cfg):
         raise Fault("changed")
     items = [r for rows in seen.values() for r in rows]

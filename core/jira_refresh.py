@@ -16,6 +16,8 @@ def issue(jira, key):
     response = sources.send("GET", sources._api(jira, "issue/" + quote(key, safe="")),
                             params={"fields": ",".join(FIELDS)}, auth=sources._auth(jira),
                             headers={"Accept": "application/json"}, timeout=60)
+    if getattr(response, "status_code", 200) == 404:
+        raise Fault("missing")
     response.raise_for_status()
     row = response.json()
     check(row, key)

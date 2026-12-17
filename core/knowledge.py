@@ -260,7 +260,8 @@ def status(db, cfg, sources=None):
             for s in sources}
     for source, state in result.items():
         checks = db.execute("""SELECT coalesce(episode,seq),direct FROM live_checks
-                             WHERE source=? AND (boundary IS NULL OR boundary=?) ORDER BY unit""",
+                             WHERE source=? AND (boundary IS NULL OR boundary=?)
+                             AND condition IN ('held','missing') ORDER BY unit""",
                             (source, boundary(cfg, source))).fetchall()
         if checks:
             state.update(held=len(checks), direct_required=sum(row[1] for row in checks),
