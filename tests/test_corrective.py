@@ -234,3 +234,24 @@ class Everyday(Case):
                 patch("commands.maintenance.invoke") as invoke:
             intentions.refresh(self.cfg)
         invoke.assert_called_once_with(self.cfg, "knowledge", "sync", "--issue=APP-1", "--question=meeting")
+
+
+class Diagnostic(Case):
+    def test_metadata_only(self):
+        from core import file_sources
+        lib = test_file_sources.Library()
+        self.addCleanup(lib.doCleanups)
+        lib.setUp()
+        self.cfg, self.db = lib.cfg, lib.db
+        (lib.folder / "Secret.txt").write_text("Contents")
+        (lib.folder / "Sub").mkdir()
+        (lib.folder / "Sub" / "canary.bin").write_bytes(b"X")
+        with patch("core.file_sources._read", side_effect=AssertionError), patch("subprocess.run") as run:
+            result = self.run_cli("diagnose", "--folder", "Plans")["diagnostic"]
+            self.assertEqual((result["eligible"], result["counts"]["directories_checked"]), (1, 2))
+            self.assertEqual(result["counts"]["unsupported"], 1)
+            self.assertNotIn("canary", json.dumps(result))
+            run.assert_not_called()
+        self.assertIn("placeholder", file_sources._flags(0x400, 0x9000301a))
+        with patch("core.file_sources._check", side_effect=PermissionError):
+            self.assertEqual(file_sources.diagnose(self.cfg, "files:Plans")["status"], "unavailable")

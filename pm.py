@@ -762,7 +762,7 @@ def build_parser():
 
     p_knowledge = sub.add_parser(
         "knowledge", parents=[help_opts], help="Sync, search and ask about approved Jira, Confluence and file evidence")
-    p_knowledge.add_argument("action", choices=("sync", "refresh", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
+    p_knowledge.add_argument("action", choices=("sync", "refresh", "diagnose", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
     p_knowledge.add_argument("--save", metavar="NAME", help="Keep this private question and citation numbers")
     p_knowledge.add_argument("--inspect", type=int, metavar="N", help="With resume, check original citation N")

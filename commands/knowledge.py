@@ -42,6 +42,12 @@ def _run(db, cfg, args):
     action = args.action
     saved = None
     targets = _targets(args)
+    if action == "diagnose":
+        if not args.folder or any((targets, args.source, args.full, args.incremental, args.restart,
+                                   args.question, args.value, args.product, args.workstream, args.project)):
+            raise InputError("Use knowledge diagnose --folder NAME for a metadata-only check.")
+        from core import file_sources
+        return {"diagnostic": file_sources.diagnose(cfg, "files:" + args.folder)}
     if getattr(args, "adaptive", False) and not (action == "refresh" and args.scheduled):
         raise InputError("Adaptive mode is reserved for approved scheduled refreshes.")
     folder = getattr(args, "folder", None)
@@ -207,6 +213,16 @@ def _print_answer(data):
 
 
 def _print(data):
+    if "diagnostic" in data:
+        report = data["diagnostic"]
+        print(_safe(report["guidance"]))
+        if "eligible" in report:
+            print(f"{report['eligible']} eligible. " + ", ".join(
+                f"{count} {key.replace('_', ' ')}" for key, count in report["counts"].items()
+                if type(count) is int and count))
+            for reason, count in report["exclusions"].items():
+                print(f"{count} skipped • {_safe(reason)}")
+        return
     if data.get("mode") == "targeted":
         print(_safe(data["message"]))
         print(f"Checked {data['checked']} resources. Read {data['records']} records.")
@@ -319,6 +335,8 @@ def run(cfg, args):
                         data = _run(db, cfg, args)
                 else:
                     data = _run(db, cfg, args)
+            if data.get("diagnostic", {}).get("status") == "unavailable":
+                code = 1
             if args.action in ("sync", "refresh") and "coverage" in data and any(s["status"] != "complete" for s in data["coverage"].values()):
                 code = 1
         except (KeyboardInterrupt, EOFError):

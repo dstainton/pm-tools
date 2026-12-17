@@ -123,7 +123,7 @@ def _problem(name, scan):
     if scan.get("inventory_changed") or scan.get("restarted") and scan.get("restart_required"):
         return "inventory", "sync " + name, 1 if decision == "restart" else 0
     if decision == "access" or code in ("login", "denied", "missing"):
-        return "access", "folder" if name.startswith("files:") else "check", 0
+        return "access", "diagnose" if name.startswith("files:") else "check", 0
     if code in ("scope", "pagination", "changed"):
         return "configuration", "settings", 0
     if status == "stale":

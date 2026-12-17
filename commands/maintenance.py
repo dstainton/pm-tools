@@ -126,6 +126,13 @@ def action(cfg, name, items, states):
         if item.until:
             health.defer(cfg, [item], "")
         return action(cfg, decision, [item], states)
+    if name == "diagnose":
+        choices = [(r["name"], r["name"]) for r in cfg.get("file_roots", [])]
+        if not choices:
+            print("No approved folder. Use Add or change a folder first.")
+            return
+        folder = choose("Check metadata without opening documents", choices)
+        return invoke(cfg, "knowledge", "diagnose", "--folder=" + folder)
     if name == "storage":
         print("Check space and permissions for private state. Preserve damaged files and restore a trusted "
               "backup before retrying. No settings or schedules changed.")
@@ -198,6 +205,7 @@ def run(cfg, args):
                     options.append(("Recommended • " + item.message, item.action))
                 options.append(("Manage individual checks and reminders", "incidents"))
             options += [("Refresh or read current information", "refresh"), ("Verify a source", "verify"), ("Add or change a folder", "folder"),
+                        ("Explain skipped documents", "diagnose"),
                         ("Manage Confluence links and registers", "wiki"), ("Show active settings", "settings"),
                         ("Review upgrade and optional settings", "review"), ("Check live access", "check"),
                         ("Add product or workstream", "setup"), ("Review automation", "timer"),

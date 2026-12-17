@@ -20,6 +20,12 @@ class FileProblem(ValueError):
     """The approved settings or a resource limit need attention."""
 
 
+class Unavailable(PermissionError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__("Local availability unverified")
+
+
 class InventoryChanged(FileProblem):
     """The observed bytes or inventory changed during this scan."""
 
@@ -75,13 +81,19 @@ def _unsafe(info):
 def availability(info):
     """Describe exclusion evidence. Attributes cannot prove hydrated byte ranges."""
     flags = getattr(info, "st_file_attributes", 0)
+    return _flags(flags, getattr(info, "st_reparse_tag", 0), stat.S_ISLNK(info.st_mode))
+
+
+def _flags(flags, tag=0, link=False):
     if flags & (_RECALL_ON_DATA_ACCESS | _RECALL_ON_OPEN | stat.FILE_ATTRIBUTE_OFFLINE):
         return "recall or offline"
     if flags & _UNPINNED:
         return "unpinned"
-    if flags & stat.FILE_ATTRIBUTE_REPARSE_POINT or getattr(info, "st_reparse_tag", 0):
+    if tag and tag & 0xffff0fff == 0x9000001a:
+        return "cloud placeholder, residency unverified"
+    if flags & stat.FILE_ATTRIBUTE_REPARSE_POINT or tag:
         return "pinned reparse unverified" if flags & 0x80000 else "unverified reparse"
-    if stat.S_ISLNK(info.st_mode):
+    if link:
         return "link"
     return "ordinary metadata"
 
@@ -90,11 +102,12 @@ def _check(path):
     for part in (*reversed(path.parents), path):
         if os.name == "nt" and part.name:
             from core.windows_files import attributes
-            if attributes(part) & _WITHHOLD:
-                raise PermissionError
+            flags = attributes(part)
+            if flags & _WITHHOLD:
+                raise Unavailable(_flags(flags))
         info = part.lstat()
         if _unsafe(info):
-            raise PermissionError
+            raise Unavailable(availability(info))
     return info
 
 
@@ -151,6 +164,28 @@ def verify(cfg, source, key, metadata):
     return hashlib.sha256(data).hexdigest() == metadata["sha256"]
 
 
+def diagnose(cfg, source):
+    """Run the collector's admission checks without opening a document."""
+    if source not in roots(cfg):
+        raise FileProblem("Choose an approved folder.")
+    try:
+        feed = Feed(cfg, source, lambda message: None, None)
+        if feed.coverage["intentional"]:
+            feed.notes["intentional exclusions (including format choices)"] = feed.coverage["intentional"]
+        return dict(status="checked", eligible=len(feed.files), counts=feed.coverage, exclusions=feed.notes,
+                    guidance="Metadata only. Eligible files still require safe local reads. No content opened. "
+                             "Skipped folders have unknown contents. For uncertain files, ask for an approved "
+                             "ordinary local copy and check again.")
+    except Unavailable as error:
+        reason = error.reason
+    except FileProblem as error:
+        reason = str(error)
+    except OSError:
+        reason = "Location, network, permissions or subfolder unavailable"
+    return dict(status="unavailable", guidance=reason + ". Cannot establish coverage. "
+                "Check the approved location or ask for an ordinary local copy. No content opened.")
+
+
 class Feed:
     def __init__(self, cfg, source, note, previous, only=None):
         self.only = only
@@ -168,7 +203,7 @@ class Feed:
         self.note(f"{len(self.files)} eligible files")
 
     def inventory(self):
-        self.coverage = dict(unsupported=0, intentional=0, size=0, uncertain=0,
+        self.coverage = dict(directories_checked=0, unsupported=0, intentional=0, size=0, uncertain=0,
                              skipped_files=0, skipped_directories=0, descendants_unknown=False)
         files = []
         if self.only is not None:
@@ -180,6 +215,7 @@ class Feed:
             folder = stack.pop()
             if _check(folder).st_dev != device:
                 raise PermissionError
+            self.coverage["directories_checked"] += 1
             with os.scandir(folder) as entries:
                 for entry in entries:
                     visited += 1
@@ -190,6 +226,7 @@ class Feed:
                     if any(fnmatch.fnmatchcase(s.casefold(), pat.casefold())
                            for s in (key, path.name) for pat in DEFAULT_EXCLUDES + self.root["exclude"]):
                         self.coverage["intentional"] += 1
+
                         self.omitted(entry.is_dir(follow_symlinks=False))
                         continue
                     # RECALL_ON_OPEN can be reported only during enumeration.
