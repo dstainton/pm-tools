@@ -1,5 +1,7 @@
 # M6 review | Coming back to work with pm-tools
 
+> [The product owner accepted M6](../../ROADMAP.md#authority-and-status) on 2026-12-17 for 0.17.0. Review status below is historical. Workplace and independent human validation remain open.
+
 [Extended corrective report and IR01 through IR14](corrective/README.md) supersede the earlier operational descriptions where they differ. The original review record follows.
 
 [Subsequent implementation and independent review](IMPLEMENTATION.md). The assessment below records the original baseline.

@@ -2,9 +2,9 @@
 
 ## Authority and status
 
-[Extended M6 corrections](docs/m6/corrective/README.md) remain under independent review alongside the original programme.
+The product owner accepted M6 on 2026-12-17 for release **0.17.0**. [#127](https://github.com/dstainton/pm-tools/pull/127) integrated local inference and installation guidance. [#128](https://github.com/dstainton/pm-tools/pull/128) integrated the [M6 implementation](docs/m6/IMPLEMENTATION.md), including [F01 through F26](docs/m6/IMPLEMENTATION.md#finding-dispositions) and [IR01 through IR21](docs/m6/corrective/README.md#independent-findings-register).
 
-The subsequent owner-authorized [M6 programme](docs/m6/IMPLEMENTATION.md) addresses cognitive accessibility and operational reliability. It is submitted for separate review. Earlier acceptance records remain historical. Independent adoption, workplace operation and synchronized-provider evidence remain open. No release or deployment follows from internal verification.
+[Earlier assessments](docs/m6/README.md) record the review at each stage. Acceptance covers the implementation within its documented restrictions. Workplace permissions and performance, synchronized providers, real schedules, assistive technology, and independent human adoption still require validation. See the [upgrade guide](docs/UPGRADE-0.17.md).
 
 Implementation of M0 through M5 is complete and accepted. **M1.3 human adoption validation remains pending** before wider adoption.
 
@@ -15,7 +15,7 @@ Implementation of M0 through M5 is complete and accepted. **M1.3 human adoption 
 - M5A (M5.1, M5.2 and personal M5.4 workflows) merged in [#124](https://github.com/dstainton/pm-tools/pull/124). The product owner accepted and closed M5A on 2026-12-16 with the documented limitations. [Everyday workflows](docs/EVERYDAY.md#current-matters) integrate current obligations, private follow-ups and cited topic retrieval for meeting preparation.
 - M5B (M5.3 and reporting for M5.4) merged in [#125](https://github.com/dstainton/pm-tools/pull/125). The product owner accepted M5B and closed M5 on 2026-12-16. The [M5 assessment](docs/M5-REVIEW.md) records the verification results and accepted limitations.
 
-The product owner accepted and closed the [operational maturity, cognitive accessibility and unified organizational knowledge follow-up](docs/OPERATIONS-REVIEW.md) on 2026-12-16. [PR #126](https://github.com/dstainton/pm-tools/pull/126) merged all four independent review corrections. [Workplace validation](docs/OPERATIONS-REVIEW.md#pending-operational-validation) and M1.3 remain pending. The separately authorized [local inference setup and onboarding](INSTALL.md#local-model) update is under review. It introduces no new milestone.
+The product owner accepted and closed the [operational maturity, cognitive accessibility and unified organizational knowledge follow-up](docs/OPERATIONS-REVIEW.md) on 2026-12-16. [PR #126](https://github.com/dstainton/pm-tools/pull/126) merged all four independent review corrections. [Workplace validation](docs/OPERATIONS-REVIEW.md#pending-operational-validation) and M1.3 remain pending.
 
 The next phase emphasizes operational use, installation and update validation, human adoption and evidence-driven improvement. [ADR 0003](docs/decisions/0003-hybrid-knowledge.md) remains authoritative. Further model-assisted interpretation, iterative gathering and generated synthesis are deferred pending demonstrated user need.
 
@@ -31,6 +31,7 @@ The [North Star](NORTH_STAR.md), [architecture](docs/ARCHITECTURE.md) and [ADR 0
 | M3 | Unified knowledge foundation | Reuse authorized evidence across workflows. |
 | M4 | Knowledge retrieval and intelligence | Answer product questions with applicable, verifiable evidence. |
 | M5 | Integrated product intelligence | Bring validated knowledge into daily decisions and communication. |
+| M6 | Cognitive accessibility and operational reliability | Resume daily work, check current evidence, and recover from interruptions with guidance. |
 
 ## Approved decisions
 
