@@ -1,0 +1,16 @@
+D same issue different pages {'status': 'complete', 'pages': 2, 'duplicates': 3, 'scanned': 6, 'committed': 3} 3
+D unparented complete {} ['11/60', '11']
+D file control complete 1
+D file changed {'status': 'settings changed'} 0
+  membership      P 1                                              ok
+D project failed 0
+Checking knowledge freshness
+D combined Knowledge incomplete | confluence unavailable | last verified UTC jira 2026-01-05T08:00. Run pm knowledge status for recovery.
+Checking knowledge freshness
+D different times Knowledge ready | verified since 2026-01-05T13:00 UTC 2026-01-05T08:00:00+00:00
+Checking knowledge freshness
+D after 25h Knowledge incomplete | jira stale | last verified UTC jira 2026-01-05T13:00, confluence 2026-01-05T13:00. Run pm knowledge status for recovery.
+Captured #1. Nothing else needed now.
+Captured #1. Nothing else needed now.
+R capture process exits and count [0, 0] 1
+J malformed history Reading APP event records unavailable Check source access and scope. Retry sync or use --restart. 0

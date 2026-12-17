@@ -1,0 +1,6 @@
+PTY 40 --plain maximum 107 longer than width 13 CR 15
+PTY 40 --json maximum 107 longer than width 13 CR 15
+PTY 80 --plain maximum 107 longer than width 3 CR 15
+PTY 80 --json maximum 107 longer than width 3 CR 15
+PTY 120 --plain maximum 107 longer than width 0 CR 15
+PTY 120 --json maximum 107 longer than width 0 CR 15
