@@ -1,5 +1,7 @@
 # M6 acceptance readiness | IR20 and IR21
 
+> [The product owner accepted M6](../../../ROADMAP.md#authority-and-status) on 2026-12-17 for 0.17.0. Review status below is historical. Workplace and independent human validation remain open.
+
 [PR #128 and exact review head](https://github.com/dstainton/pm-tools/pull/128) · [Register](README.md#independent-findings-register) · [Recovery guide](../../REFRESH.md) · [Earlier 15 to 19 review](FINAL.md) · [Original workplace scenarios](../SCENARIOS.md)
 
 This round starts at [311fe93](https://github.com/dstainton/pm-tools/commit/311fe93df20b9cc5eb4bacd6fa4499ca3bf42449). The [tested implementation](https://github.com/dstainton/pm-tools/commit/698b7fb147307cb1f77e378e71258bd7fc11c1f5) stays on #127. The PR records the final documentation revision, suite totals and hosted runs. Independent acceptance is outstanding. No version change, merge, release, production registration or workplace access.

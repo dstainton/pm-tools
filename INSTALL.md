@@ -131,11 +131,9 @@ For Qwen4 and Qwen3.5, the default ports select these request fields.
 
 ## Update an existing installation
 
-After independent acceptance, pause timers and writers first. Back up the private database, profile, inbox, decisions and comparison state together. Keep the approved settings path. The corrective update adds live verification markers and recovery fields on first database use. Where possible, older hashed checks regain private locators from the approved index. A marker without an indexed locator may require source verification after access returns. Protect the database and its backups. Never alternate application versions on one active database. It preserves existing scan deadlines, model and embedding choices and job definitions. Earlier whole-list reminder dates cannot safely be assigned to individual problems. Review reminders in Doctor. Confirm a known issue, page and file against their originals with [the refresh guide](docs/REFRESH.md) before renewing automation. Restore matching code and state together to roll back.
+**For 0.17.0, use the [Windows upgrade and recovery steps](docs/UPGRADE-0.17.md)** to select the exact version. The general update command below follows the latest Git revision.
 
-Use the accepted release when available. Before installing, use Doctor to check which file is active. For a custom file use the same `--config FILE` on each command, before the command name. Fix any stale `PM_CONFIG` override first. Follow the [maintenance walkthrough](docs/MAINTENANCE.md) to resume review, renew any approved schedule and check coverage. The first M6 verification must recheck Jira and Confluence and may need to recheck file roots. A previous completion time alone does not make older evidence eligible.
-
-Close running commands, pause scheduled work, and make a protected backup of the locations below. In your usual terminal or activated environment, run the preview, check the installation source and settings path, then update.
+Before installing, check the active settings path in Doctor. For a custom file, use the same `--config FILE` before each command name. Fix any stale `PM_CONFIG` override first. Close running commands, avoid scheduled runs, and [back up all working data](#protect-your-working-data). Check the installation source in the preview.
 
 ```text
 pm update --dry-run
@@ -144,7 +142,9 @@ pm setup --review
 pm doctor
 ```
 
-Before this M6 upgrade, close other pm-tools processes and back up the private state folder together with its settings. Allow free disk space for the previous database, the SQLite journal and the new index. The first knowledge command builds an index of related records from existing local metadata in one transaction. It can take longer on large installations. If interrupted, reopen the command after checking free space. Previously disputed records require a fresh individual read and verification. To roll back, restore a matching protected backup and verify access before using evidence. Never open the upgraded database with an earlier program.
+The first knowledge command builds an index of related records and upgrades live verification markers. Allow space for the previous database, the SQLite journal, and the new index. If interrupted, check available space and retry. Never alternate program versions on one active database. Restore matching code and state together to roll back.
+
+**Reverify earlier Jira and Confluence scans.** An old completion date alone cannot establish current coverage. Check file roots for changed settings. Doctor can retry temporary failures together. A confirmed denial requires a fresh individual check. A marker without a matching local record may require source verification after access returns. Earlier whole-list reminder dates cannot safely transfer to individual problems. Review reminders and legacy job status in [guided maintenance](docs/MAINTENANCE.md). Check a known issue, page, and file against their originals with the [refresh guide](docs/REFRESH.md) before renewing any approved automation.
 
 The normal Git installation updates the program, then fills missing settings. Review keeps existing values on Enter. Keep a working model, endpoint, credentials, and tuning. A changed template default is only a suggestion. Saved `local_models` lists can retain old recommendations. Check them against [current model guidance](#choose-a-chat-model) before loading a model. Check `pm inbox`, `pm today --refresh` once a workstream exists, and `pm knowledge status`. Check comparison dates. A changed model cache key may require fresh calls. Changed source settings may require a new sync.
 

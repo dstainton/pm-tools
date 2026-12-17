@@ -1,5 +1,7 @@
 # M6 extended corrections | independent review
 
+> [The product owner accepted M6](../../../ROADMAP.md#authority-and-status) on 2026-12-17 for 0.17.0. Review status below is historical. Workplace and independent human validation remain open.
+
 **[IR20 and IR21 acceptance readiness](READINESS.md)** supersedes earlier operational descriptions where they differ. [IR15 to IR19 report and measurements](FINAL.md).
 
 [PR #128](https://github.com/dstainton/pm-tools/pull/128) · [User guide](../../REFRESH.md) · [Measured results](PERFORMANCE.md) · [Architecture and API evidence](DESIGN.md) · [F01 through F26](../IMPLEMENTATION.md#finding-dispositions) · [Accepted assessment](../README.md)

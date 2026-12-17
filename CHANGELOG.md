@@ -2,13 +2,17 @@
 
 ## Unreleased
 
-- M6 corrections add [live issue, page and document reads](docs/REFRESH.md), batched Jira rechecks, optional adaptive scheduling, persistent coverage warnings and individual maintenance reminders. The ordinary Today screen offers tasks in an interactive terminal. Existing timers and version remain unchanged.
+## 0.17.0 - 2026-12-17
 
-### M6 cognitive accessibility and operational reliability
+- Start with `pm today` to choose a task, return to a saved investigation, or review a commitment. Guided Doctor helps you repair links, retry related failures together, and set separate reminders.
+- Check a current issue, page, or document [during a meeting](docs/REFRESH.md). Routine Jira checks batch requests and compare timestamps consistently. Interrupted scans can resume.
+- See incomplete coverage and withheld results. Older indexed copies stay out of answers when access or content is in doubt. Coordinated writes protect notes, daily numbers, settings, and comparison history.
+- Review local AI options with `pm setup --section model`. Existing model choices carry forward. New installations start with chat off.
 
-- Choose tasks and return to saved work with `pm today --guided`. Repair links, manage folders and verify collection in [guided Doctor](docs/MAINTENANCE.md).
-- Missing explicit settings now stop the command. Older remote snapshots need verification. Unrelated page edits preserve matching Jira and file work after verification. Scheduled starts from legacy jobs remain unconfirmed until renewed.
-- Protect captures, settings and comparison memory. Report uncertain coverage, bounded retries, deadlines and repeated failures. Keep unsupported synchronized storage excluded. [Review evidence and restrictions](docs/m6/IMPLEMENTATION.md).
+**Upgrading from 0.16.0?** [Back up your work and follow the upgrade steps](docs/UPGRADE-0.17.md). Reverify earlier Jira and Confluence scans before using their evidence. Allow extra time and disk space for the first database open. Check legacy job status and individual reminders in Doctor.
+
+<details>
+<summary>More changes since 0.16.0</summary>
 
 ### Getting started and everyday work
 
@@ -110,6 +114,8 @@
   `APS-4958`, a Confluence page title, and a SharePoint file name are the
   clickable link. The address is not printed beside the name. A pipe and
   `--plain` still show the address after the name.
+
+</details>
 
 ## 0.16.0 - 2026-09-29
 

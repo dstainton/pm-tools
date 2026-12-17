@@ -2,7 +2,7 @@
 
 [Corrective verification and concurrent live reads](m6/corrective/DESIGN.md) extend the M6 collection path. Only completed eligible generations can supply indexed evidence. Refresh planning is per source. The local family index and outstanding live observations further restrict eligible rows. The next independent verification checks parent identity, child membership, revisions and file bytes. [Collective recovery and Jira history](m6/corrective/READINESS.md) extend these rules. A confirmed denial requires a fresh individual check. A temporary failure can be retried in an authorized batch. Recovery can confirm exact copies in a current generation. Changed content enters the index through independent verification. History uses canonical dates for comparison and preserves the source representation separately.
 
-## Current implementation at 0.16.0
+## Current implementation at 0.17.0
 
 - `pm.py` routes the Python CLI and applies scope. `commands/` coordinates workflows. Setup, review and doctor use configuration editing, validation and migrations in `core/`.
 - `core/sources.py` provides Jira, Confluence and optional SharePoint access. Workstream membership uses anchors, Epics, components and selectors. Whole-project inventory and assessment can include issues outside those filters.
