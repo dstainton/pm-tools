@@ -1,4 +1,4 @@
-<img src="docs/branding/pm-tools-logo.png" width="380" alt="pm-tools">
+<img src="docs/branding/pm-tools-logo.webp" width="380" alt="pm-tools">
 
 # Less searching. Less remembering. More doing.
 
