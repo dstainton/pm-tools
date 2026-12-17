@@ -80,10 +80,16 @@ def recheck(cfg, source):
         return verify(cfg, source)
     if state.get("live_wait"):
         return
+    details = False
     while True:
-        choice = choose("Read up to 200 items and 400 requests. Matching verified copies can return.",
+        choice = choose("Recheck up to 200 items with up to 400 requests. Matching verified copies can return.",
                         [("Recheck affected items now", "recover"), ("Continue working", "later"),
-                         ("Show private check details", "details")])
+                         ("Show private check details", "details")] +
+                        ([("Verify the source after confirming access and changes", "verify")]
+                         if state["live_causes"].keys() & {"changed", "missing", "disputed", "legacy", "identity"}
+                         else []))
+        if choice == "verify":
+            return verify(cfg, source)
         if choice == "later":
             print("Checks kept in Doctor. Affected evidence remains unavailable.")
             return
@@ -93,13 +99,22 @@ def recheck(cfg, source):
             for row in checks:
                 print("Check " + row["unit"][:10] + " | " + live_recovery.LABELS.get(row["cause"], "unverified")
                       + (" | individual check by pm-tools" if row["direct"] else ""))
-            print("Names and contents hidden until access is verified.")
+            details = True
+            print("Recheck to see the identifiers of items confirmed available. Titles and contents stay hidden.")
             continue
         with knowledge.connect(cfg) as db, knowledge.writer(cfg), progress.running():
             result = live_recovery.run(db, cfg, source, progress.note)
+            if details:
+                for row in checks:
+                    current = db.execute("""SELECT target FROM live_checks WHERE unit=? AND source=? AND boundary=?
+                                          AND condition='matching' AND seq>?""",
+                                         (row["unit"], source, knowledge.boundary(cfg, source), row["seq"])).fetchone()
+                    if current and current["target"] and knowledge._scan(db, cfg, source)["status"] == "complete":
+                        print(cli._safe("Confirmed " + row["unit"][:10] + " | " + current["target"]))
         cli._print(result)
         after = result["coverage"][source]
-        if after.get("held") and after["live_causes"].keys() <= live_recovery.VERIFY:
+        if after.get("held") and after["live_causes"].keys() & live_recovery.VERIFY:
+            print("Source verification can check changed or missing items. Denied items stay protected.")
             verify(cfg, source)
         return
 

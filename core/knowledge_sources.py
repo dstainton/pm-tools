@@ -237,9 +237,14 @@ class Feed:
         for kind in ("comment", "event"):
             self.note(f"Reading {project} {kind} records")
             rows = (children or {}).get(kind)
+            route = "individual" if rows is None else children.get("history_route", "expanded")
             if kind == "event" and rows and any(jira_time.normalized(r.get("created")) is None for r in rows):
                 self.note("Checking uncertain history dates against the individual Jira history")
-                rows = None
+                route = "individual after " + route
+                expected = {_id(r) for r in rows}
+                rows = list(_jira_children(self.block, key, kind))
+                if {_id(r) for r in rows} != expected:
+                    raise Fault("pagination", "Jira history fallback disagreed")
             if rows is None:
                 rows = _jira_children(self.block, key, kind)
             for item in rows:
@@ -258,12 +263,16 @@ class Feed:
                         continue
                     item = dict(id=cid, created=item.get("created"), items=changes)
                     stamp = jira_time.normalized(item["created"])
-                    data.update(event_at=stamp, created_at=stamp, historical=True)
+                    data.update(event_at=stamp, created_at=stamp, historical=True,
+                                updated_at=jira_time.normalized(data["updated_at"]))
                     text = "\n".join("{}: {} -> {}".format(c["field"], c.get("fromString") or "?",
                                                            c.get("toString") or "?") for c in changes)
                     structure, link = changes, url
-                yield self._record(kind, meta["source_id"] + "/" + cid, item, f"{key} {kind} {cid}", link,
-                                   data, scopes, structure, text)
+                record = self._record(kind, meta["source_id"] + "/" + cid, item, f"{key} {kind} {cid}", link,
+                                      data, scopes, structure, text)
+                if kind == "event":
+                    record["history_route"] = route
+                yield record
 
     def _wiki_plan(self):
         plan = []

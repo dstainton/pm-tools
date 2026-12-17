@@ -118,7 +118,12 @@ def refresh(cfg):
     print("Live read only. Older conflicting copies will be withheld. No changes to the source.")
     question = setup._ask("Question or words to find (Enter for all extracts, q to cancel) ")
     if question.lower() != "q":
-        maintenance.invoke(cfg, "knowledge", "sync", *flags, "--question=" + question)
+        try:
+            maintenance.invoke(cfg, "knowledge", "sync", *flags, "--question=" + question)
+        except SystemExit as exc:
+            if exc.code != 1:
+                raise
+            print("Live read incomplete. Checking what can be recovered.")
         source = ("files:" + name if kind == "folder" else
                   "confluence" if kind in ("register", "tree") or flags[0].startswith("--page=") else "jira")
         if flags[0].startswith("--url="):

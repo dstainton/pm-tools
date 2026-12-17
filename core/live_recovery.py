@@ -29,14 +29,20 @@ def summary(source, state):
     message += "Affected evidence withheld. Other verified records remain usable. "
     if state.get("live_wait"):
         return message + "Wait until " + state["live_wait"] + " before retrying."
+    if "budget" in causes:
+        message += "Continue in Doctor. For a very large item increase --pages with knowledge recover. "
     if "login" in causes:
         message += "Restore sign-in first. "
-    if "denied" in causes or state.get("direct_required"):
+    if "denied" in causes or state.get("direct_required") and not causes:
         message += "Check permissions and scope. "
     if causes.keys() & {"disputed", "older", "identity", "scope"}:
         message += "Confirm the current location and revision with the owner before retrying. "
-    if causes and causes.keys() <= VERIFY:
-        return message + "Approve source verification in guided Doctor."
+    if causes.keys() & VERIFY:
+        message += "Approve source verification for changed or missing items in guided Doctor. "
+        if causes.keys() <= VERIFY:
+            return message.rstrip()
+    if causes and causes.keys() <= {"disputed", "older", "identity", "scope"}:
+        return message + "In guided Doctor, recheck only after that review."
     return message + "Guided Doctor can recheck affected items together with your approval."
 
 
@@ -69,13 +75,16 @@ def run(db, cfg, source, note=lambda message: None, pages=20):
     if state["status"] != "complete" or k.recovery(state) == "wait":
         return dict(coverage={source: state}, message=(
             "Service wait in effect." if k.recovery(state) == "wait" else "Finish source verification first."))
-    selected, singles = [], []
+    selected, singles, unknown = [], [], 0
     for check in pending(db, cfg, source):
         if check["cause"] in VERIFY:
             continue
         name = _target(db, source, check)
-        if name:
-            (singles if source != "jira" or check["direct"] else selected).append(name)
+        if not name:
+            unknown += 1
+        else:
+            individual = check["direct"] or check["cause"] in ("conflict", "lag", "disputed")
+            (singles if source != "jira" or individual else selected).append(name)
         if len(selected) + len(singles) >= pages * 10:
             break
     batches = [selected[i:i+jira_refresh.BATCH] for i in range(0, len(selected), jira_refresh.BATCH)]
@@ -94,6 +103,9 @@ def run(db, cfg, source, note=lambda message: None, pages=20):
     result = k.status(db, cfg, [source])[source]
     left = result.get("held", 0)
     message = f"Outstanding checks before {state.get('held', 0)}, now {left}. "
+    if unknown:
+        message += (f"{unknown} earlier checks have no approved locator. Check the original scope with its owner. "
+                    "Verify the source after access returns. ")
     if left:
         message += "Progress saved. Open guided Doctor for remaining checks."
     else:

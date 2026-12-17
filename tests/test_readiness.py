@@ -160,6 +160,17 @@ class Recovery(Case):
                 self.assertTrue(self.f.sync().get("held"), change)
                 self.assertFalse(self.recover().get("held"), change)
 
+    def test_alias_collision_follows_stable_identity(self):
+        self.seed(2)
+        self.failure(["APP-1"], PermissionError)
+        self.f.issues[0]["key"] = "APP-99"
+        self.failure(["APP-99"])
+        self.assertEqual(self.f.sync()["live_causes"], {"moved": 1})
+        self.assertFalse(self.f.hits("APP-99"))
+        with patch("core.sources.send", self.service):
+            self.assertFalse(self.recover().get("held"))
+        self.assertTrue(self.f.hits("APP-99"))
+
     def test_wiki_move_and_same_clock_file(self):
         self.f.sync("confluence")
         live.read(self.db, self.cfg, "page", "11")
@@ -179,7 +190,146 @@ class Recovery(Case):
         self.assertFalse(live_recovery.run(lib.db, lib.cfg, "files:Plans")["coverage"]["files:Plans"].get("held"))
 
 
+    def test_stale_bulk_cannot_overrule_individual_children(self):
+        self.seed(2)
+        comments, self.f.comments = self.f.comments, []
+        with patch("core.sources.send", self.service):
+            for key in self.keys:
+                live.read(self.db, self.cfg, "issue", [key])
+        self.f.comments = comments
+        self.assertEqual(self.f.sync()["held"], 2)
+        def stale(method, url, **kwargs):
+            if url.endswith("/comment"):
+                return fixtures.Response(dict(comments=[], total=0))
+            return self.service(method, url, **kwargs)
+        with patch("core.sources.send", side_effect=stale) as reads:
+            self.assertEqual(self.recover()["live_causes"], {"disputed": 2})
+            self.assertTrue(all(call.args[0] == "GET" for call in reads.call_args_list))
+        self.assertFalse(self.f.hits("comment"))
+
+    def test_real_partial_errors_are_isolated(self):
+        self.seed(100)
+        self.failure(self.keys)
+        def partial(method, url, **kwargs):
+            if url.endswith("/APP-100"):
+                raise PermissionError
+            data = self.service(method, url, **kwargs).json()
+            data["issues"].pop()
+            data["issueErrors"] = [{"failedElementNumber": 99, "status": 403}]
+            return fixtures.Response(data)
+        with patch("core.sources.send", side_effect=partial) as calls:
+            self.assertEqual(self.recover()["live_causes"], {"omitted": 1})
+            self.assertEqual(self.recover()["live_causes"], {"denied": 1})
+            self.assertEqual(calls.call_count, 2)
+
+    def test_provider_issue_errors_cannot_contradict_returned_ids(self):
+        self.seed(3)
+        for failed, held in (("APP-3", 1), ("APP-1", 3)):
+            self.failure(self.keys)
+            rows = [expanded(self.f, row) for row in self.f.issues[:2]]
+            response = fixtures.Response(dict(issues=rows, issueErrors=[dict(id=failed, errorMessage="private")]))
+            with patch("core.sources.send", return_value=response):
+                self.assertEqual(self.recover()["held"], held)
+            self.assertNotIn("private", str(self.state()))
+            with patch("core.sources.send", self.service):
+                self.assertFalse(self.recover().get("held"))
+
+    def test_unavailable_bulk_never_confirms_a_search_copy(self):
+        self.seed(2)
+        self.failure(self.keys)
+        unsupported = fixtures.Response({})
+        unsupported.status_code = 404
+        with patch("core.sources.send", return_value=unsupported) as calls:
+            self.assertEqual(self.recover()["live_causes"], {"ambiguous": 2})
+            calls.assert_called_once()
+        self.assertFalse(self.f.hits())
+        with patch("core.sources.send", self.service):
+            self.assertFalse(self.recover().get("held"))
+
+    def test_return_from_today_mixed_denial_and_verification(self):
+        from commands import intentions
+        self.seed(2)
+        self.f.sync("confluence")
+        self.run_cli("ask", "Orchid", "--source", "jira", "--save", "daily")
+        self.failure(["APP-1"], PermissionError)
+        self.f.comments[0]["body"] = "Orchid revision"
+        with patch("core.sources.send", self.service):
+            live.read(self.db, self.cfg, "issue", ["APP-2"])
+        def deny(method, url, **kwargs):
+            if url.endswith("/APP-1"):
+                raise PermissionError
+            return self.service(method, url, **kwargs)
+        out = io.StringIO()
+        with patch("core.sources.send", deny), patch("commands.setup._ask", side_effect=["1", "y"]), redirect_stdout(out):
+            maintenance.recheck(self.cfg, "jira")
+        self.assertEqual(self.state()["live_causes"], {"denied": 1})
+        self.assertTrue(self.f.hits("revision"))
+        self.assertNotIn("APP-1", str(self.run_cli("resume", "daily")["citations"]))
+        with patch("commands.setup._ask", side_effect=["1", "APP-1", "", "1"]), patch(
+                "commands.maintenance.invoke", side_effect=SystemExit(1)), patch("core.sources.send", self.service):
+            intentions.refresh(self.cfg)
+        self.assertFalse(self.state().get("held"))
+
+    def test_rate_wait_before_membership_and_during_other_read(self):
+        self.seed(2)
+        response = requests.Response()
+        response.status_code = 429
+        response.headers["Retry-After"] = "120"
+        error = requests.HTTPError(response=response)
+        with patch("core.sources.fetch_jira_keys", side_effect=error), self.assertRaises(requests.HTTPError):
+            live.read(self.db, self.cfg, "workstream", "W")
+        self.assertGreater(self.state()["live_wait"], k.now())
+        with self.db:
+            self.db.execute("DELETE FROM live_waits")
+        self.failure(self.keys)
+        def race(*args, **kwargs):
+            with patch("core.sources.send", side_effect=error), self.assertRaises(requests.HTTPError):
+                live.read(self.db, self.cfg, "issue", self.keys)
+            return self.service(*args, **kwargs)
+        with patch("core.sources.send", side_effect=race) as reads:
+            self.recover()
+            self.assertGreater(self.recover()["live_wait"], k.now())
+            reads.assert_called_once()
+        self.assertFalse(self.f.hits())
+
+    def test_authorized_file_disappears(self):
+        from core import live_recovery
+        lib = test_file_sources.Library()
+        self.addCleanup(lib.doCleanups)
+        lib.setUp()
+        path = lib.folder / "Plan.txt"
+        path.write_text("Initial")
+        lib.sync()
+        live.read(lib.db, lib.cfg, "document", "Plan.txt", root="files:Plans")
+        path.unlink()
+        self.assertEqual(lib.sync()["live_causes"], {"lag": 1})
+        state = live_recovery.run(lib.db, lib.cfg, "files:Plans")["coverage"]["files:Plans"]
+        self.assertEqual(state["live_causes"], {"missing": 1})
+        self.assertFalse(lib.sync().get("held"))
+        path.write_text("Restored")
+        self.assertEqual(lib.sync()["live_causes"], {"returned": 1})
+        self.assertFalse(lib.find("Restored"))
+
+
 class Dates(Case):
+    def test_bad_update_and_conflicting_individual_fallback(self):
+        from commands import knowledge as cli
+        self.f.events[0].update(created=1492071429, updated=1492071429)
+        self.f.sync()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            cli._print(self.run_cli("ask", "Orchid", "--source", "jira"))
+        self.assertNotIn("1492071429", out.getvalue())
+        def different(method, url, **kwargs):
+            if url.endswith("/issue/bulkfetch"):
+                return fixtures.Response(dict(issues=[expanded(self.f, self.f.issues[0])]))
+            if url.endswith("/changelog"):
+                return fixtures.Response(dict(values=[], total=0))
+            return self.f.send(method, url, **kwargs)
+        with patch("core.sources.send", different):
+            self.assertNotEqual(self.f.sync(mode="incremental")["status"], "complete")
+        self.assertFalse(self.f.hits())
+
     def test_original_citation_exception(self):
         self.f.sync()
         event = next(r for r in self.f.hits() if r["kind"] == "event")
@@ -212,6 +362,8 @@ class Dates(Case):
                 state = self.f.sync(mode="incremental")
                 self.assertFalse(state.get("held"))
                 self.assertEqual(state["unchanged"], 6)
+                routes = {r["metadata"]["history_route"] for r in self.f.hits() if r["kind"] == "event"}
+                self.assertEqual(routes, {"individual after expanded" if expansion else "individual after bulk"})
                 self.assertEqual(sum(c.args[1].endswith("/changelog") for c in reads.call_args_list), 4)
             self.assertEqual(self.f.sync()["unchanged"], 6)
             self.assertEqual({r["reference"] for r in self.f.hits()}, before)

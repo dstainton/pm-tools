@@ -189,7 +189,7 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
         error = exc
         raise
     finally:
-        if seen:
+        if seen or error and classify(error) in ("rate", "server"):
             direct = source != "jira" or kind == "issue" and len(seen) == 1
             held = live_checks.observe(db, cfg, source, seen, before=before, direct=direct,
                                        failures=failures, error=error, recovering=recovering)

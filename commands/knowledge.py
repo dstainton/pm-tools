@@ -223,7 +223,7 @@ def _print_answer(data):
         print(_safe(f"[{item['number']}] {item['source']} {item['kind']} {item['source_key']} | "
                     f"{item['location']} | revision {item['revision'] or 'unknown'}"))
         if item["updated_at"]:
-            print(_safe("Modified " + item["updated_at"]))
+            print(_safe(f"Modified {item['updated_at']}"))
         if item["reused_content"]:
             print(_safe("Reused " + item["reused_content"]))
         print(_safe(item["url"]))
@@ -306,8 +306,8 @@ def _print(data):
             print(f"  Reconciled {state['resolved_live']} live checks in this scan.")
         if state.get("recovered") and not state.get("held"):
             print("  Collection verified again.")
-        if state.get("retry_at"):
-            print("  Earliest retry " + state["retry_at"])
+        if state.get("retry_at") or state.get("live_wait"):
+            print("  Earliest retry " + max(state.get("retry_at") or "", state.get("live_wait") or ""))
         if state.get("automatic"):
             print("  " + state["automatic"])
         if state.get("reason"):

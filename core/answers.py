@@ -256,6 +256,7 @@ def _citation(row, terms, number, window=None, expansions=()):
                                             "body_empty", "reused_content")})
     if kind == "event":
         item["created_at"] = item["event_at"] = jira_time.normalized(item["event_at"])
+        item["updated_at"] = jira_time.normalized(item["updated_at"])
     status = item["status"]
     if item["body_empty"]:
         label = "Metadata only"

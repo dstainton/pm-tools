@@ -57,6 +57,9 @@ def bulk(jira, inventory, *, by_key=False, partial=False, unsupported=None, note
     response = _batch(jira, "issue", dict(issueIdsOrKeys=list(expected), fields=FIELDS + ["comment"],
                                          expand=["changelog"]), unsupported)
     if response is None:
+        if partial:
+            # Search cannot independently corroborate a search inventory.
+            raise Fault("record", "Individual Jira checks required")
         note("Bulk issue reads unavailable. Checking issues and children separately. This can take longer.")
         # Deployments without this capability must prove every identity
         # through the original, independently authorized search route.
@@ -72,11 +75,12 @@ def bulk(jira, inventory, *, by_key=False, partial=False, unsupported=None, note
                 raise Fault("scope")
             check(row, row["key"])
             rows.append((row, {}))
-        if expected and not partial:
+        if expected:
             raise Fault("missing")
         return rows
     payload = response.json()
-    if payload.get("errors") or payload.get("issueErrors") or not isinstance(payload.get("issues"), list):
+    failures = payload.get("issueErrors") or []
+    if payload.get("errors") or failures and not partial or not isinstance(payload.get("issues"), list):
         raise Fault("record", "Jira batch errors")
     result = []
     pending = {}
@@ -97,6 +101,21 @@ def bulk(jira, inventory, *, by_key=False, partial=False, unsupported=None, note
         total = page.get("total") if isinstance(page, dict) else None
         if history is None and type(total) is int and 0 < total <= 10000:
             pending[str(item["id"])] = (total, children)
+    if failures:
+        # Check identified successes independently. Omission alone never
+        # establishes denial. Reject errors that might refer to a success.
+        missing = {i for i, row in enumerate(inventory) if row["key"] in expected}
+        if (not by_key or not isinstance(failures, list) or len(failures) > len(missing)
+                or any(not isinstance(f, dict) for f in failures)):
+            raise Fault("record", "Jira batch errors")
+        ids = {f["id"] for f in failures if isinstance(f.get("id"), str) and f["id"].strip()}
+        returned = {str(i[field]) for i, _ in result for field in ("id", "key")}
+        identified = len(ids) == len(failures) and not ids.intersection(returned)
+        positional = (all(type(f.get("failedElementNumber")) is int and f.get("status") in (403, 404)
+                          and "id" not in f for f in failures)
+                      and {f["failedElementNumber"] for f in failures} == missing)
+        if not identified and not positional:
+            raise Fault("record", "Jira batch errors")
     if expected and not partial:
         raise Fault("missing", "Jira batch incomplete")
     if len(pending) > 1:
@@ -151,6 +170,7 @@ def _histories(jira, pending, unsupported, note):
             for uid, (total, children) in pending.items():
                 if len(histories[uid]) == total:
                     children["event"] = list(histories[uid].values())
+                    children["history_route"] = "bulk"
             return
         if not isinstance(token, str) or not token.strip() or token in tokens or not received:
             raise Fault("pagination", "Jira history")

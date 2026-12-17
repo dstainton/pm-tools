@@ -217,6 +217,7 @@ def purge(db, sources=None):
         sources = available(db, {})
     with db:
         db.execute("BEGIN IMMEDIATE")
+        db.executemany('DELETE FROM live_waits WHERE source=?', [(s,) for s in sources])
         db.executemany('DELETE FROM live_checks WHERE source=?', [(s,) for s in sources])
         removed = sum(_remove(db, s) for s in sources)
         db.executemany("DELETE FROM scans WHERE source=?", [(s,) for s in sources])
@@ -259,7 +260,11 @@ def status(db, cfg, sources=None):
                 if k not in ("before_live", "bound_plan", "generation", "cursor", "visited", "plan", "prior")}
             for s in sources}
     for source, state in result.items():
-        checks = db.execute("""SELECT coalesce(episode,seq),direct,cause,retry_at FROM live_checks
+        from core import live_checks
+        wait = live_checks.wait_until(db, cfg, source)
+        if wait:
+            state["live_wait"] = wait
+        checks = db.execute("""SELECT coalesce(episode,seq),direct,cause FROM live_checks
                              WHERE source=? AND (boundary IS NULL OR boundary=?)
                              AND condition IN ('held','missing') ORDER BY unit""",
                             (source, boundary(cfg, source))).fetchall()
@@ -267,9 +272,6 @@ def status(db, cfg, sources=None):
             from core import live_recovery
             from collections import Counter
             state["live_causes"] = dict(Counter(row["cause"] for row in checks))
-            wait = max((row["retry_at"] or "" for row in checks), default="")
-            if wait > now():
-                state["live_wait"] = wait
             state.update(held=len(checks), direct_required=sum(row[1] for row in checks),
                          live_episode=digest([row[0] for row in checks]))
             state.setdefault("limitations", []).append(live_recovery.summary(source, state))
@@ -303,6 +305,8 @@ def _put(db, state, item):
     state["empty"] += int(meta["body_empty"])
     stored = dict(meta, reused_content=item["reused"], locator=dict(
         kind=kind, source_key=key, title=item["title"], url=item["url"]))
+    if item.get("history_route"):
+        stored["history_route"] = item["history_route"]
     text = item["text"]
     if not prior or prior["reference"] != ref:
         if text or item["title"].strip():
@@ -708,6 +712,8 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
             from core import jira_time
             stamp = jira_time.normalized(row["metadata"].get("event_at"))
             row["metadata"].update(event_at=stamp, created_at=stamp)
+            for key in ("updated_at", "revision"):
+                row["metadata"][key] = jira_time.normalized(row["metadata"].get(key))
         if row["metadata"]["body_empty"]:
             if reference is None:
                 row["metadata_match"] = row["passage"]

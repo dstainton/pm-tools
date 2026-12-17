@@ -171,6 +171,9 @@ def concerns(cfg, coverage):
             items.append(Incident(kind, source, f"{source} {detail}{repeat}. Evidence withheld.",
                                   action, priority, episode))
         boundary = knowledge.boundary(cfg, source)
+        if v.get("live_wait") and not v.get("held"):
+            items.append(Incident("delay", source, f"{source} service wait until {v['live_wait']}.",
+                                  "sync " + source, 1, knowledge.digest([boundary, v["live_wait"]])))
         if v.get("decline"):
             episode = knowledge.digest([boundary, v.get("incident") or v.get("last_counts") or v["decline"]])
             items.append(Incident("coverage", source, f"{source} limited. " + v["decline"], "coverage", 2, episode))
