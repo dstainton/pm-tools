@@ -95,6 +95,8 @@ def connect(cfg):
                 doc_id TEXT, project TEXT, product TEXT, stream TEXT,
                 PRIMARY KEY(doc_id,project,product,stream));
         """)
+        from core import live_checks
+        live_checks.create(db)
         yield db
     finally:
         db.close()
@@ -189,6 +191,7 @@ def purge(db, sources=None):
         sources = available(db, {})
     with db:
         db.execute("BEGIN IMMEDIATE")
+        db.executemany('DELETE FROM live_checks WHERE source=?', [(s,) for s in sources])
         removed = sum(_remove(db, s) for s in sources)
         db.executemany("DELETE FROM scans WHERE source=?", [(s,) for s in sources])
     return removed
@@ -227,9 +230,15 @@ def status(db, cfg, sources=None):
     if sources is None:
         sources = available(db, cfg)
     result = {s: {k: v for k, v in _scan(db, cfg, s).items()
-                if k not in ("bound_plan", "generation", "cursor", "visited", "plan", "prior")}
+                if k not in ("before_live", "bound_plan", "generation", "cursor", "visited", "plan", "prior")}
             for s in sources}
-    for state in result.values():
+    for source, state in result.items():
+        if state["status"] == "complete":
+            held = db.execute("SELECT count(*) FROM live_checks WHERE source=?", (source,)).fetchone()[0]
+            if held:
+                state["held"] = held
+                state.setdefault("limitations", []).append(
+                    f"{held} live checks differ. Older indexed records withheld. Verify this source again.")
         if state.get("started"):
             state["recovery"] = recovery(state)
     return result
@@ -363,7 +372,7 @@ def recovery(state):
 @http.bounded_reads
 def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *, scheduled=False, mode="full"):
     """Commit each inventory page, its children and its continuation as a unit."""
-    from core import knowledge_sources, file_sources
+    from core import knowledge_sources, file_sources, live_checks
     files = file_sources.roots(cfg)
     if source not in (*SOURCES, *files) or pages < 1:
         raise InputError("Choose a supported source and a positive page budget")
@@ -386,7 +395,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             retry_inventory = restart and state.get("inventory_changed")
             full = state.get("last_full") or (state.get("started") if state.get("finished") else None)
             state = _new_scan(state, now(), prior)
-            state.update(mode="full" if restart else mode, last_full=full)
+            state.update(before_live=live_checks.sequence(db), mode="full" if restart else mode, last_full=full)
             if retry_inventory:
                 state["restarted"] = True
         else:
@@ -442,7 +451,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 if current.get("generation") != state["generation"] or current["status"] != "interrupted":
                     raise Fault("changed")
                 state = _new_scan(state, inventory_start)
-                state.update(restarted=True, plan=feed.signature)
+                state.update(restarted=True, plan=feed.signature, before_live=live_checks.sequence(db))
                 _save(db, source, signature, state)
             feed.previous = None
             note(f"{source}: inventory changed. Rechecking this folder from the beginning once.")
@@ -497,6 +506,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     if state.get("mode", "full") == "full":
                         state["last_full"] = state["started"]
                     state["recovered"] = state.pop("recovering", False)
+                    live_checks.reconcile(db, source, state)
                     _compare(state)
                 _save(db, source, signature, state)
             pending = 0

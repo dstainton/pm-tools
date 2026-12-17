@@ -53,6 +53,23 @@ def bulk(jira, inventory):
                             json=dict(issueIdsOrKeys=list(expected), fields=FIELDS + ["comment"],
                                       expand=["changelog"]), auth=sources._auth(jira),
                             headers={"Accept": "application/json"}, timeout=60)
+    if getattr(response, "status_code", 200) in (404, 405, 501):
+        # Deployments without this capability must prove every identity
+        # through the original, independently authorized search route.
+        if any(not KEY.fullmatch(key) for key in expected.values()):
+            raise Fault("scope")
+        jql = "key IN (" + ", ".join(expected.values()) + ")"
+        fallback = sources.search_issues(jira, jql, fields=FIELDS, max_items=0, with_metadata=True)
+        if not fallback["complete"]:
+            raise Fault("pagination")
+        rows = []
+        for row in fallback["issues"]:
+            if row["key"] != expected.pop(str(row["id"]), None):
+                raise Fault("scope")
+            rows.append((row, {}))
+        if expected:
+            raise Fault("missing")
+        return rows
     response.raise_for_status()
     payload = response.json()
     if payload.get("issueErrors") or not isinstance(payload.get("issues"), list):

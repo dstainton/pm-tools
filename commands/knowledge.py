@@ -23,9 +23,44 @@ def _scope(rows, value):
     return matches[0]
 
 
+def _targets(args):
+    names = ["issue", "epic", "url", "page", "tree", "register", "document"]
+    if args.action == "sync":
+        names.extend(["product", "workstream"])
+    return [(key, getattr(args, key)) for key in names if getattr(args, key, None) is not None]
+
+
+def _mode(args):
+    if getattr(args, "full", False) or args.restart:
+        return "full"
+    if getattr(args, "incremental", False):
+        return "incremental"
+    return "auto" if args.action == "sync" or getattr(args, "adaptive", False) else "full"
+
+
 def _run(db, cfg, args):
     action = args.action
     saved = None
+    targets = _targets(args)
+    folder = getattr(args, "folder", None)
+    question = getattr(args, "question", None)
+    if action not in ("sync", "refresh") and (targets or folder or question or
+            getattr(args, "incremental", False) or getattr(args, "full", False)):
+        raise InputError("Use refresh options with knowledge sync.")
+    if args.restart and getattr(args, "incremental", False):
+        raise InputError("Restart uses a fresh full scan. Omit --incremental.")
+    if targets or question is not None:
+        if (action != "sync" or len(targets) != 1 or args.source or args.project or args.value or
+                args.restart or args.full or args.incremental or args.scheduled or args.save or args.inspect or
+                args.context or args.as_of or args.assist or args.offset or args.retrieval != "auto" or
+                bool(folder) != (targets[0][0] == "document")):
+            raise InputError("Choose one live target with sync. Use --folder with --document.")
+        from core import live
+        kind, value = targets[0]
+        if kind in ("product", "workstream"):
+            value = _scope(cfg.get(kind + "s"), value)
+        return live.read(db, cfg, kind, value, root="files:" + folder if folder else None,
+                         question=question, note=progress.note)
     if action == "forget":
         if not args.yes:
             raise InputError("Use pm knowledge forget NAME --yes to remove a saved private selection.")
@@ -62,6 +97,10 @@ def _run(db, cfg, args):
     if args.source == "files":
         selected = [s for s in (all_sources if action in ("status", "purge") else configured)
                     if s.startswith("files:")]
+    if folder is not None:
+        if action != "sync" or args.source or "files:" + folder not in configured:
+            raise InputError("Use sync --folder with one approved folder name.")
+        selected = ["files:" + folder]
     retrieval = getattr(args, "retrieval", "auto")
     if action != "ask" and retrieval != "auto":
         raise InputError("Use --lexical and --hybrid only with ask.")
@@ -95,8 +134,8 @@ def _run(db, cfg, args):
             health.remember(cfg, timer=knowledge.now())
         progress.start("Refreshing authorized evidence")
         coverage = knowledge.refresh(db, cfg, selected, args.pages, args.restart,
-                                     action == "refresh", progress.note, progress.start)
-        return {"coverage": coverage}
+                                     action == "refresh", progress.note, progress.start, mode=_mode(args))
+        return {"coverage": coverage, "mode": _mode(args)}
     if not args.value:
         raise InputError("Enter a question, search words or a reference from pm knowledge search")
     if args.project and args.project.upper() not in {p.upper() for p in knowledge_sources.projects(cfg)}:
@@ -166,6 +205,18 @@ def _print_answer(data):
 
 
 def _print(data):
+    if data.get("mode") == "targeted":
+        print(_safe(data["message"]))
+        print(f"Checked {data['checked']} resources. Read {data['records']} records.")
+        if not data["results"]:
+            print("No matching live extracts in this selection.")
+        for row in data["results"][:12]:
+            print(_safe(row["title"]) + " | " + _safe(row["retrieved"]))
+            print(_safe(row["text"][:1500]) + (" (excerpt)" if len(row["text"]) > 1500 else ""))
+            print(_safe(row["url"]))
+        if len(data["results"]) > 12:
+            print("Showing the first 12. Narrow the question or use --json for all selected extracts.")
+        return
     if "configured" in data:
         print(data["configured"])
         return
@@ -180,6 +231,9 @@ def _print(data):
     coverage = data["coverage"]
     for source, state in coverage.items():
         print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
+        if state.get("mode"):
+            print("  " + state["mode"].capitalize() + " collection. Last full scan began " +
+                  (state.get("last_full") or "not yet verified"))
         if state.get("recovery") and state["status"] != "complete":
             print("  Recovery " + state["recovery"] + ". Open guided Doctor for help.")
         if state.get("started"):
@@ -258,15 +312,15 @@ def run(cfg, args):
         try:
             progress.start("Checking local knowledge and source scope")
             with knowledge.connect(cfg) as db:
-                if args.action in ("sync", "refresh", "purge"):
+                if args.action in ("sync", "refresh", "purge") and not _targets(args):
                     with knowledge.writer(cfg):
                         data = _run(db, cfg, args)
                 else:
                     data = _run(db, cfg, args)
-            if args.action in ("sync", "refresh") and any(s["status"] != "complete" for s in data["coverage"].values()):
+            if args.action in ("sync", "refresh") and "coverage" in data and any(s["status"] != "complete" for s in data["coverage"].values()):
                 code = 1
         except (KeyboardInterrupt, EOFError):
-            message = "Cancelled. Run pm knowledge sync to resume." if args.action in ("sync", "refresh") else "Cancelled."
+            message = "Live read cancelled. No extracts saved." if _targets(args) else "Cancelled. Run pm knowledge sync to resume." if args.action in ("sync", "refresh") else "Cancelled."
             data, code = {"error": message}, 130
         except InputError as exc:
             data, code = {"error": _safe(exc)}, 2

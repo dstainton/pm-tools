@@ -379,7 +379,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
 
     def coverage_state():
         return {source: {key: value for key, value in state.items()
-                         if key in ("status", "started", "finished", "limitations", "reason", "decline", "files", "unindexed", "indexed")}
+                         if key in ("status", "started", "finished", "limitations", "reason", "decline", "held", "files", "unindexed", "indexed")}
                 for source, state in knowledge.status(db, cfg, sources).items()}
 
     coverage = coverage_state()
@@ -449,6 +449,8 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         gaps.append("Some files were skipped or unavailable. Check pm knowledge status.")
     if any(v.get("decline") for v in coverage.values()):
         gaps.append("Fewer records are available than expected.")
+    if any(v.get("held") for v in coverage.values()):
+        gaps.append("Older indexed records withheld after live checks. Verify again.")
     if not coverage or any(state["status"] != "complete" for state in coverage.values()):
         gaps.append("Coverage incomplete. Unverified sources withheld.")
         result["next_action"] = "Check pm knowledge status and run pm knowledge sync."

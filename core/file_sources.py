@@ -152,7 +152,8 @@ def verify(cfg, source, key, metadata):
 
 
 class Feed:
-    def __init__(self, cfg, source, note, previous):
+    def __init__(self, cfg, source, note, previous, only=None):
+        self.only = only
         self.source = source
         self.root = roots(cfg)[source]
         self.folder = validate(cfg, self.root)
@@ -170,6 +171,8 @@ class Feed:
         self.coverage = dict(unsupported=0, intentional=0, size=0, uncertain=0,
                              skipped_files=0, skipped_directories=0, descendants_unknown=False)
         files = []
+        if self.only is not None:
+            return self._single()
         stack = [self.folder]
         visited = 0
         device = _check(self.folder).st_dev
@@ -218,6 +221,32 @@ class Feed:
                         if len(files) > self.root["max_files"]:
                             raise FileProblem("File limit reached. Narrow the folder or increase the approved limit.")
         return sorted(files)
+
+    def _single(self):
+        parts = self.only.replace(chr(92), "/").split("/")
+        parent = self.folder
+        device = _check(parent).st_dev
+        for part in parts:
+            if not part or part in (".", "..") or ":" in part or part.endswith((".", " ")):
+                raise PermissionError
+            path = parent / part
+            if any(fnmatch.fnmatchcase(s.casefold(), rule.casefold())
+                   for s in (path.relative_to(self.folder).as_posix(), part)
+                   for rule in DEFAULT_EXCLUDES + self.root["exclude"]):
+                raise PermissionError
+            with os.scandir(parent) as entries:
+                entry = next((e for e in entries if e.name == part), None)
+                if entry is None or _unsafe(entry.stat(follow_symlinks=False)):
+                    raise PermissionError
+            info = _check(path)
+            if info.st_dev != device or os.path.ismount(path):
+                raise PermissionError
+            parent = path
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink > 1
+                or path.suffix.lower()[1:] not in self.root["formats"]
+                or info.st_size > self.root["max_mb"] * 1024 ** 2):
+            raise PermissionError
+        return [(path.relative_to(self.folder).as_posix(), _stamp(info))]
 
     def omitted(self, directory, uncertain=False):
         self.coverage["skipped_directories" if directory else "skipped_files"] += 1

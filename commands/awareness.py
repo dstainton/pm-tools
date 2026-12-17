@@ -74,7 +74,7 @@ def snapshot(cfg, args):
                     return ("Knowledge incomplete | " + ", ".join(issues)
                             + (" | last verified UTC " + last if last else "")
                             + ". Run pm knowledge status for recovery.")
-                skipped = [s for s, v in coverage.items() if v.get("decline") or v.get("unindexed") or
+                skipped = [s for s, v in coverage.items() if v.get("decline") or v.get("held") or v.get("unindexed") or
                            (s.startswith("files:") and v.get("limitations"))]
                 return ("Knowledge " + ("limited" if skipped else "ready") + " | earliest scan start " + verified[:16] + " UTC"
                         + (" | gaps in " + ", ".join(skipped) + ". See pm knowledge status." if skipped else ""))

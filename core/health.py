@@ -84,7 +84,7 @@ def _timer(cfg, now=None):
 
 def limitation(v):
     files = v.get("files") or {}
-    return (v.get("status") != "complete" or v.get("decline") or v.get("unindexed")
+    return (v.get("status") != "complete" or v.get("decline") or v.get("held") or v.get("unindexed")
             or files.get("skipped_files") or files.get("skipped_directories")
             or ("files" in v and not v.get("indexed")))
 
@@ -152,7 +152,7 @@ def concerns(cfg, coverage):
             episode = knowledge.digest([knowledge.boundary(cfg, source), v.get("incident"), counts,
                                         files.get("skipped_files"), files.get("skipped_directories")])
             items.append(Incident("coverage", source, f"{source} limited. " +
-                                  (v.get("decline") or "Check skipped content."), "coverage", 2, episode))
+                                  (v.get("decline") or ("Newer live information. Verify again." if v.get("held") else "Check skipped content.")), "coverage", 2, episode))
     timer = _timer(cfg)
     if timer:
         items.append(timer)

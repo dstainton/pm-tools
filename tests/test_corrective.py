@@ -138,3 +138,68 @@ class Batched(Case):
             state = self.f.sync(mode="incremental")
             self.assertEqual(state["watermark"], prior)
             self.assertFalse(self.f.hits())
+
+
+class Immediate(Case):
+    def get(self, method, url, **kwargs):
+        if "/issue/" in url and url.endswith("APP-1"):
+            return fixtures.Response(fixtures.issue(title="Meeting change"))
+        return self.f.send(method, url, **kwargs)
+
+    def test_immediate_and_withdrawn(self):
+        self.f.sync()
+        with k.writer(self.cfg), patch("core.sources.send", side_effect=self.get) as calls:
+            data = self.run_cli("sync", "--url", "https://example.org/browse/APP-1", "--question", "Meeting")
+            self.assertEqual(calls.call_count, 3)
+            self.assertFalse(data["indexed"])
+            self.assertIn("Meeting change", data["results"][0]["title"])
+        self.assertFalse(self.f.hits())
+        self.f.sync()
+        self.assertFalse(self.f.hits())
+        self.f.issues = [fixtures.issue(title="Meeting change")]
+        self.f.sync()
+        self.assertTrue(self.f.hits())
+        with patch("core.sources.send", side_effect=PermissionError), self.assertRaises(PermissionError):
+            self.run_cli("sync", "--issue", "APP-1")
+        self.assertFalse(self.f.hits())
+        with self.assertRaises(ValueError):
+            self.run_cli("sync", "--url", "https://elsewhere.test/browse/APP-1")
+
+    def test_older_writer_cannot_publish(self):
+        def concurrent(method, url, **kwargs):
+            if method == "POST":
+                with k.connect(self.cfg) as reader, patch("core.sources.send", side_effect=self.get):
+                    from core import live
+                    self.assertEqual(live.read(reader, self.cfg, "issue", ["APP-1"])["records"], 3)
+            return self.f.send(method, url, **kwargs)
+        with k.writer(self.cfg), patch("core.sources.send", concurrent):
+            state = self.f.sync()
+        self.assertEqual(state["held"], 1)
+        self.assertFalse(self.f.hits(source="jira"))
+
+    def test_one_wiki_page_and_root(self):
+        self.f.sync("confluence")
+        with k.writer(self.cfg), patch("core.sources.list_confluence_inventory") as inventory:
+            data = self.run_cli("sync", "--url", "https://example.org/wiki/spaces/DOC/pages/11")
+            self.assertEqual(data["records"], 2)
+            inventory.assert_not_called()
+        self.f.pages["11"]["space"]["key"] = "OTHER"
+        with self.assertRaises(ValueError):
+            self.run_cli("sync", "--page", "11")
+        self.assertFalse(self.f.hits(page_id="11", query=None, source="confluence"))
+        self.assertTrue(self.f.hits(page_id="12", query=None, source="confluence"))
+        with patch("core.sources.list_confluence_page_descendants", return_value=([], None)):
+            self.assertEqual(self.run_cli("sync", "--register", "Choices")["checked"], 1)
+
+    def test_document_and_scope(self):
+        lib = test_file_sources.Library()
+        self.addCleanup(lib.doCleanups)
+        lib.setUp()
+        self.cfg, self.db = lib.cfg, lib.db
+        (lib.folder / "Plan.txt").write_text("New meeting notes")
+        with k.writer(self.cfg):
+            result = self.run_cli("sync", "--folder", "Plans", "--document", "Plan.txt")
+            self.assertIn("meeting", result["results"][0]["text"])
+            with self.assertRaises(PermissionError):
+                self.run_cli("sync", "--folder", "Plans", "--document", "../Plan.txt")
+        self.assertEqual(self.run_cli("sync", "--folder", "Plans")["coverage"]["files:Plans"]["indexed"], 1)
