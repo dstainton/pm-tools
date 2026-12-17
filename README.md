@@ -1,3 +1,5 @@
+<img src="docs/branding/pm-tools-logo.png" width="380" alt="pm-tools">
+
 # Less searching. Less remembering. More doing.
 
 **pm-tools is a free-to-use product from [Sixern Software](https://sixern.ca).**

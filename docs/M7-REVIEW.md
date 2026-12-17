@@ -8,7 +8,7 @@ This change starts at [0.17.0](https://github.com/dstainton/pm-tools/commit/25d5
 
 | Indicator | 0.17.0 walkthrough | M7 walkthrough |
 |---|---|---|
-| Introduction | 546 lines | 155 lines before branding |
+| Introduction | 546 lines | 157 lines including the logo |
 | Commands after installation to see the assessment | 4 including init and Doctor | 1 guided session |
 | Commands through product, workstream, check, and daily view | 8 | 1 |
 | Questions through first assessment with an existing token variable | 4 | 6 including explicit destination and local report approval |
@@ -44,6 +44,12 @@ Use a synthetic project and isolated state. The automated [first session](../tes
 | 13. Existing profile | Install over 0.17.0. Compare settings, working files, saved citations, and database integrity. |
 | 14. Return after time away | Use Today to reopen a saved selection by description and review a follow-up. |
 | 15. First-time navigation | Check help, menu labels, cancellation defaults, and direct recovery links. Observe unaided readers separately. |
+
+## Review findings and checks
+
+An independent agent tried the first session against synthetic sources and challenged the documentation and recovery steps. The review found that an unmapped Jira field made estimated stories look incomplete. The guided field choice now requires approval. Lint, readiness, Today, and saved report tables distinguish unverified values. The same leadership report showed **Unverified** before mapping and 11 open points after mapping. The [regression](../tests/test_onboarding.py) reads the saved table.
+
+Other corrections cover Windows starter files, returning from optional setup, missing model keys, sign-in after a timeout, hidden token entry, optional search coverage, and assigned issues grouped by direct component. The [investigation](INVESTIGATE.md) identifies the separate decision to collect more evidence after a live check.
 
 ## Boundaries
 
