@@ -5,7 +5,7 @@
 #
 #  First install (no clone):
 #      pipx install git+https://github.com/dstainton/pm-tools.git
-#      pm init
+#      pm setup --guided
 #
 #  Development, from a clone:
 #      pip install -e .
@@ -14,8 +14,7 @@
 #  will not git-pull an editable checkout; you pull it yourself.
 #
 #  Uninstall: pipx uninstall pm-tools
-#  An older pm-helper can leave Scripts\pm.exe ahead of pipx on PATH:
-#      python -m pip uninstall -y pm-helper
+#  Check command conflicts in INSTALL.md before making changes.
 # ============================================================================
 
 [build-system]
@@ -25,7 +24,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pm-tools"
 version = "0.17.0"
-description = "pm-tools — products, today, triage, refine, inbox, metrics, brief, publish, doctor, workstreams, report, lint, ready, daily, me, coverage, release-notes, warm"
+description = "Local-first work and knowledge assistant for Jira, Confluence, and approved documents"
 requires-python = ">=3.9"
 dependencies = [
     "requests",

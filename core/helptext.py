@@ -354,6 +354,9 @@ def discovery_page(role=None, subs=None):
         lines.append("What should I type?")
     lines.append("")
 
+    lines.extend(["Start or resume work        pm today",
+                  "Connect Jira or change setup  pm setup --guided",
+                  "Fix a problem                pm doctor --guided", ""])
     groups = [(title, [name for name in ordered if name in members])
               for title, members in INTENTS]
     grouped = {name for _title, names in groups for name in names}

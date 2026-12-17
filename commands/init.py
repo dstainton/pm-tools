@@ -61,6 +61,6 @@ def run(args):
     path = f' --path "{dest}"' if getattr(args, "path", None) else ""
     config = f' --config "{dest}"' if path else ""
     print(f"  1. Have your Jira Cloud project link ready and run pm setup --guided{path}")
-    print(f"  2. Check access with pm doctor{config}")
-    print(f"  3. Review your project with pm assess{config}")
+    print(f"  2. Check access and choose the assessment in setup. For help, use pm doctor --guided{config}")
+    print(f"  3. Return with pm today{config}. You can also run pm assess{config} directly.")
     print("Run guided setup again to add products, workstreams or documentation.")

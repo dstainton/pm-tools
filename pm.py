@@ -146,7 +146,7 @@ def resolve_config_path(explicit):
 
     sys.exit(
         "No config file found. Get started with:\n"
-        "  pm init                     # creates ~/.pm-tools/config.yaml\n\n"
+        "  pm setup --guided           # connect Jira and review your project\n\n"
         "Or point pm at an existing config by any of:\n"
         "  * running from a folder containing config.yaml\n"
         "  * setting PM_CONFIG=/path/to/config.yaml\n"
@@ -388,7 +388,7 @@ def build_parser():
                     "--section registers adds one register. --review steps "
                     "through settings an update added or changed.")
     p_setup.add_argument("--guided", action="store_true",
-                         help="Start with a Jira Cloud project link or add a scope to existing settings")
+                         help="Connect Jira, assess the project, set up Today, or add optional tools")
     p_setup.add_argument("--project-url", help="Jira Cloud project URL for guided setup")
     p_setup.add_argument("--path", default=None, help="Config file to edit")
     p_setup.add_argument("--section", default=None,
