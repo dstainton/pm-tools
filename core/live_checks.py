@@ -1,5 +1,7 @@
 """Live reads can invalidate local material, never grant indexed access."""
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from core import http
+from core.diagnostics import Fault, classify
 import json
 
 from core import knowledge as k
@@ -11,7 +13,8 @@ def create(db):
         UNIQUE(source,unit))""")
 
     additions = {"proof": "TEXT", "boundary": "TEXT", "episode": "INTEGER",
-                 "direct": "INTEGER DEFAULT 1", "condition": "TEXT DEFAULT 'held'"}
+                 "cause": "TEXT DEFAULT 'legacy'", "target": "TEXT", "retry_at": "TEXT",
+                 "attempts": "INTEGER DEFAULT 0", "direct": "INTEGER DEFAULT 1", "condition": "TEXT DEFAULT 'held'"}
 
     def pending():
         return (additions.keys() - {r[1] for r in db.execute("PRAGMA table_info(live_checks)")},
@@ -138,10 +141,47 @@ def _visibility(db, source, token, proof, visible=False):
                    (source, proof["identity"], token))
 
 
-def observe(db, cfg, source, observations, *, before=None, direct=True, missing=False):
-    """Prepare fingerprints outside the writer. Retry the indexed lookup on a competing commit."""
+def wait_until(db, cfg, source):
+    return db.execute("""SELECT max(retry_at) FROM live_checks WHERE source=? AND
+                       (boundary IS NULL OR boundary=?) AND retry_at>?""",
+                      (source, k.boundary(cfg, source), k.now())).fetchone()[0]
+
+
+def _failure(stage, error):
+    from core.file_sources import DocumentMissing
+    if stage in ("unreached", "omitted", "denied", "record"):
+        return stage
+    if isinstance(error, (KeyboardInterrupt, EOFError)):
+        return "cancelled"
+    if isinstance(error, http.RequestLimit):
+        return "budget"
+    if isinstance(error, DocumentMissing):
+        return "missing"
+    code = classify(error)
+    if stage == "batch" and code in ("denied", "missing", "scope", "pagination", "record"):
+        return "ambiguous"
+    if code == "missing" and (stage == "child" or not isinstance(error, Fault)):
+        return "record"
+    return code
+
+
+def _delay(cause, error, failures):
+    seconds = 0
+    if cause in ("rate", "server"):
+        seconds = http.retry_after_seconds(getattr(error, "response", None))
+    if failures > 1 and cause in ("timeout", "connection", "server", "rate"):
+        seconds = max(seconds, min(300, 5 * 2 ** min(failures-2, 6)))
+    if seconds:
+        try:
+            return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
+        except OverflowError:
+            return datetime.max.replace(tzinfo=timezone.utc).isoformat()
+
+
+def observe(db, cfg, source, observations, *, before=None, direct=True, failures=None, error=None, recovering=False):
+    """Keep network work and normal fingerprinting outside the write transaction."""
     signature = k.boundary(cfg, source)
-    proofs = {k.digest(name): _observed(source, records) for name, records in observations.items()}
+    proofs = {k.digest(name): (name, _observed(source, rows)) for name, rows in observations.items()}
     version = db.execute("PRAGMA data_version").fetchone()[0]
     groups = _units(db, source, proofs)
     held = 0
@@ -150,45 +190,64 @@ def observe(db, cfg, source, observations, *, before=None, direct=True, missing=
         if version != db.execute("PRAGMA data_version").fetchone()[0]:
             groups = _units(db, source, proofs)
         current = k._scan(db, cfg, source)
-        for token, proof in proofs.items():
+        complete = current["status"] == "complete"
+        for token, (name, observation) in proofs.items():
             group = groups.get(token)
             old = db.execute("""SELECT * FROM live_checks WHERE source=? AND unit=?
                              AND (boundary IS NULL OR boundary=?)""", (source, token, signature)).fetchone()
-            # A matching read needs no restriction now. Protect it through
-            # the next independent verification in case search lags later.
-            matching = (proof and proof == group and current["status"] == "complete"
-                        and (not old or old["condition"] == "matching"))
-            if not old and not group and not proof and current["status"] in ("not collected", "settings changed"):
+            if not old and not group and not observation and current["status"] in ("not collected", "settings changed"):
                 continue
             known = json.loads(old["proof"]) if old and old["proof"] else None
             overlap = old and before is not None and old["seq"] > before
-            blocked = not proof or bool(overlap and (proof != known or old["direct"]))
-            if old:
-                # Only an independent successful direct read can reset a
-                # denial, resolve an ambiguous overlap or replace a conflict.
-                if (old["direct"] and not direct or known and not direct and not _matches(proof, known)
-                        or proof and (source in k.SOURCES and _older(proof["stamp"], old["stamp"])
-                                      or known and _regressed(proof, known))):
-                    blocked = True
-                    proof = known
-                if not proof:
-                    proof = known
-            if blocked and not proof:
-                proof = group
+            cause, blocked, attempts = "changed", False, 0
+            proof = observation or known or group
+            if not observation:
+                cause = _failure((failures or {}).get(name), error)
+                blocked = bool(old and old["direct"]) or cause in (
+                    "denied", "missing", "scope", "ambiguous", "omitted", "unknown")
+                attempts = (old["attempts"] if old else 0) + 1
+            elif old and old["direct"] and not direct:
+                cause, blocked, proof = old["cause"], True, known
+            elif (known and known["identity"] != observation["identity"]
+                  or group and group["identity"] != observation["identity"]):
+                cause, blocked, proof = "identity", True, known or group
+            elif ((old and source in k.SOURCES and _older(observation["stamp"], old["stamp"]))
+                  or any(_regressed(observation, floor) for floor in (known, group) if floor)):
+                cause, blocked, proof = "older", True, known or group
+            elif known and not direct and not recovering and not _matches(observation, known):
+                cause, blocked, proof = "conflict", True, known
+            if overlap and (observation != known or old["direct"]):
+                cause, blocked = "overlap", True
+            # Only an approved fresh recheck can confirm an existing complete
+            # generation in place. Never insert content or extend its lifetime.
+            matching = (not blocked and observation and observation == group and complete
+                        and (recovering or not old or old["condition"] == "matching"))
             condition = "matching" if matching else "held"
-            if missing and direct and not overlap:
+            if matching:
+                cause = "matching"
+            elif cause == "missing" and direct:
                 condition = "missing"
-            same = old and proof == known and blocked == bool(old["direct"]) and old["condition"] == condition
+            elif recovering and cause == "changed" and old and old["cause"] in ("conflict", "lag", "disputed") and proof == known:
+                cause = "disputed"
+            same = old and proof == known and blocked == bool(old["direct"]) and old["condition"] == condition and old["cause"] == cause
             stamp = proof["stamp"] if proof else None
             if old and source in k.SOURCES and _older(stamp, old["stamp"]):
                 stamp = old["stamp"]
+            # Only approved Jira keys and page IDs. File paths come exclusively
+            # from already indexed locators, never from arbitrary user input.
+            target = name if source in k.SOURCES and condition != "matching" else None
+            retry = _delay(cause, error, attempts)
             db.execute("""INSERT OR REPLACE INTO live_checks
-                       (source,unit,stamp,parent,proof,boundary,direct,episode,condition) VALUES(?,?,?,?,?,?,?,?,?)""",
+                       (source,unit,stamp,parent,proof,boundary,direct,episode,condition,cause,target,attempts,retry_at)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                        (source, token, stamp, proof and proof["parent"], k.encode(proof) if proof else None,
-                        signature, int(blocked), (old["episode"] or old["seq"]) if same else None, condition))
+                        signature, int(blocked), (old["episode"] or old["seq"]) if same else None, condition,
+                        cause, target, attempts, retry))
             if not matching:
                 _visibility(db, source, token, proof)
                 held += 1
+            elif recovering:
+                _visibility(db, source, token, proof, True)
     return held
 
 
@@ -203,17 +262,28 @@ def reconcile(db, source, state, signature):
         # An omission is not a negative direct read. Keep the gap even
         # when the candidate generation contains no rows to withhold.
         if check["boundary"] in (None, signature) and (
-                check["seq"] > state.get("before_live", 0) or check["direct"] or not _matches(group, proof)):
+                check["seq"] > state.get("before_live", 0) or check["direct"]
+                or check["attempts"] or not _matches(group, proof)):
+            # A completed inventory may locate a moved stable Jira identity.
+            # Carry its restriction to the new key before trying a direct read.
+            if source == "jira" and proof and not group:
+                moved = db.execute("SELECT family,metadata FROM evidence WHERE doc_id=?", (proof["identity"],)).fetchone()
+                if moved and moved["family"] != token:
+                    key = json.loads(moved["metadata"])["issue_key"]
+                    db.execute("""UPDATE OR IGNORE live_checks SET unit=?,target=?,direct=1,
+                               condition='held',cause='moved' WHERE seq=?""", (moved["family"], key, check["seq"]))
+                    unresolved.append((token, proof))
+                    continue
             # A specific missing response plus a subsequent comprehensive
             # omission retires the reminder only. Preserve the denial fence.
-            if check["condition"] == "matching":
-                db.execute("UPDATE live_checks SET condition='held' WHERE seq=?", (check["seq"],))
+            if not check["direct"] and check["cause"] in ("matching", "changed", "legacy"):
+                cause = "lag" if not group or proof and _regressed(group, proof) else "conflict"
+                db.execute("UPDATE live_checks SET condition='held',cause=? WHERE seq=?", (cause, check["seq"]))
             elif check["condition"] in ("missing", "absent"):
                 alias = source == "jira" and proof and db.execute(
                     "SELECT 1 FROM evidence WHERE doc_id=?", (proof["identity"],)).fetchone()
                 if group or alias:
-                    if check["condition"] == "absent":
-                        db.execute("UPDATE live_checks SET condition='held' WHERE seq=?", (check["seq"],))
+                    db.execute("UPDATE live_checks SET condition='held',cause='returned' WHERE seq=?", (check["seq"],))
                 elif (check["condition"] == "missing" and state.get("mode", "full") == "full"
                       and check["seq"] <= state.get("before_live", 0)):
                     db.execute("UPDATE live_checks SET condition='absent' WHERE seq=?", (check["seq"],))

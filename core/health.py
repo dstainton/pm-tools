@@ -177,10 +177,12 @@ def concerns(cfg, coverage):
         if v.get("held"):
             episode = knowledge.digest([boundary, v.get("live_episode"), v["held"], v.get("direct_required")])
             direct = bool(v.get("direct_required"))
-            message = ("Check access and read the item individually." if direct else "Verify this source again.")
-            items.append(Incident("live", source, f"{source} has {v['held']} unresolved live checks. "
-                                  "Affected evidence withheld. " + message,
-                                  "live" if direct else "sync " + source, 0 if direct else 1, episode))
+            from core import live_recovery
+            causes = v.get("live_causes", {})
+            critical = direct or "login" in causes
+            verify = causes and causes.keys() <= live_recovery.VERIFY
+            items.append(Incident("live", source, live_recovery.summary(source, v),
+                                  "sync " + source if verify else "live", 0 if critical else 1, episode))
         files = v.get("files", {})
         gaps = v.get("omissions")
         if gaps or status == "complete" and (v.get("unindexed") or files.get("skipped_files")

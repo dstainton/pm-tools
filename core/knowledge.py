@@ -259,16 +259,20 @@ def status(db, cfg, sources=None):
                 if k not in ("before_live", "bound_plan", "generation", "cursor", "visited", "plan", "prior")}
             for s in sources}
     for source, state in result.items():
-        checks = db.execute("""SELECT coalesce(episode,seq),direct FROM live_checks
+        checks = db.execute("""SELECT coalesce(episode,seq),direct,cause,retry_at FROM live_checks
                              WHERE source=? AND (boundary IS NULL OR boundary=?)
                              AND condition IN ('held','missing') ORDER BY unit""",
                             (source, boundary(cfg, source))).fetchall()
         if checks:
+            from core import live_recovery
+            from collections import Counter
+            state["live_causes"] = dict(Counter(row["cause"] for row in checks))
+            wait = max((row["retry_at"] or "" for row in checks), default="")
+            if wait > now():
+                state["live_wait"] = wait
             state.update(held=len(checks), direct_required=sum(row[1] for row in checks),
                          live_episode=digest([row[0] for row in checks]))
-            state.setdefault("limitations", []).append(
-                f"{len(checks)} live checks unresolved. Missing or conflicting records withheld. "
-                "Read the affected item directly, then choose Verify a source in guided Doctor.")
+            state.setdefault("limitations", []).append(live_recovery.summary(source, state))
         if state.get("started"):
             state["recovery"] = recovery(state)
     return result
@@ -292,7 +296,9 @@ def _put(db, state, item):
         state["by_type"][kind] = state["by_type"].get(kind, 0) + 1
     meta = item["metadata"]
     raw = item["raw"]
-    ref = digest([identity, raw, meta, item["url"]])
+    from core import jira_time
+    revision = jira_time.semantic(raw) if kind == "event" else raw
+    ref = digest([identity, revision, meta, item["url"]])
     # How we acquired this revision can change without changing its identity.
     state["empty"] += int(meta["body_empty"])
     stored = dict(meta, reused_content=item["reused"], locator=dict(
@@ -402,7 +408,7 @@ def accept_counts(db, cfg, source, observed):
 
 def recovery(state):
     """An instruction, independent of wording. Never grants read access."""
-    if state.get("retry_at") and now() < state["retry_at"]:
+    if state.get("live_wait") or state.get("retry_at") and now() < state["retry_at"]:
         return "wait"
     if state.get("stalls", 0) >= 3 or (state.get("restart_required") and state.get("restarted")):
         return "intervene"
@@ -434,7 +440,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         if state.get("cause") == "changed" and not state.get("started"):
             return state
         decision = recovery(state)
-        if decision == "wait":
+        if decision == "wait" or live_checks.wait_until(db, cfg, source):
             return status(db, cfg, [source])[source]
         if scheduled and not restart and decision in ("intervene", "access"):
             return status(db, cfg, [source])[source]
@@ -698,6 +704,10 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
             if key in row and row[key] is not None:
                 row[key] = json.loads(row[key])
         row.update(row["metadata"].pop("locator"))
+        if row["kind"] == "event":
+            from core import jira_time
+            stamp = jira_time.normalized(row["metadata"].get("event_at"))
+            row["metadata"].update(event_at=stamp, created_at=stamp)
         if row["metadata"]["body_empty"]:
             if reference is None:
                 row["metadata_match"] = row["passage"]

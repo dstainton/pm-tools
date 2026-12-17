@@ -53,7 +53,7 @@ def verify(cfg, source):
     if restart:
         print("This replaces only this source's checkpoint. Evidence stays withheld until verification finishes.")
     if decision == "wait":
-        print("Service wait in effect until " + current["retry_at"])
+        print("Service wait in effect until " + (current.get("live_wait") or current["retry_at"]))
         return
     verb = "Restart this inventory" if restart else "Verify now from the last eligible checkpoint"
     if not consent(f"{verb} for {cli._safe(source)}? Read up to 20 pages and update local evidence."):
@@ -67,6 +67,41 @@ def verify(cfg, source):
         print("Collection verified. Review any source limitations above.")
     else:
         print("Coverage still limited. You can continue here.")
+
+
+def recheck(cfg, source):
+    from core import live_recovery
+    state = health.inspect(cfg).get(source, {})
+    if not state.get("held"):
+        print("No outstanding live checks for this source.")
+        return
+    print(cli._safe(live_recovery.summary(source, state)))
+    if state["status"] != "complete" or state["live_causes"].keys() <= live_recovery.VERIFY:
+        return verify(cfg, source)
+    if state.get("live_wait"):
+        return
+    while True:
+        choice = choose("Read up to 200 items and 400 requests. Matching verified copies can return.",
+                        [("Recheck affected items now", "recover"), ("Continue working", "later"),
+                         ("Show private check details", "details")])
+        if choice == "later":
+            print("Checks kept in Doctor. Affected evidence remains unavailable.")
+            return
+        if choice == "details":
+            with knowledge.connect(cfg) as db:
+                checks = live_recovery.pending(db, cfg, source)
+            for row in checks:
+                print("Check " + row["unit"][:10] + " | " + live_recovery.LABELS.get(row["cause"], "unverified")
+                      + (" | individual check by pm-tools" if row["direct"] else ""))
+            print("Names and contents hidden until access is verified.")
+            continue
+        with knowledge.connect(cfg) as db, knowledge.writer(cfg), progress.running():
+            result = live_recovery.run(db, cfg, source, progress.note)
+        cli._print(result)
+        after = result["coverage"][source]
+        if after.get("held") and after["live_causes"].keys() <= live_recovery.VERIFY:
+            verify(cfg, source)
+        return
 
 
 def reloaded(cfg):
@@ -150,8 +185,7 @@ def action(cfg, name, items, states):
                 return
         return verify(cfg, source)
     if name == "live":
-        print("Read the affected issue, page or document individually. Then verify its source.")
-        name = "refresh"
+        return recheck(cfg, items[0].source)
     if name == "refresh":
         from commands import intentions
         return intentions.refresh(cfg)

@@ -762,7 +762,7 @@ def build_parser():
 
     p_knowledge = sub.add_parser(
         "knowledge", parents=[help_opts], help="Sync, search and ask about approved Jira, Confluence and file evidence")
-    p_knowledge.add_argument("action", choices=("sync", "refresh", "diagnose", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
+    p_knowledge.add_argument("action", choices=("sync", "refresh", "recover", "diagnose", "status", "search", "show", "ask", "purge", "add-folder", "resume", "forget"))
     p_knowledge.add_argument("value", nargs="?", help="Quoted question, search words or exact revision reference")
     p_knowledge.add_argument("--save", metavar="NAME", help="Keep this private question and citation numbers")
     p_knowledge.add_argument("--inspect", type=int, metavar="N", help="With resume, check original citation N")
@@ -794,7 +794,7 @@ def build_parser():
     p_knowledge.add_argument("--folder", help="Collect one configured folder by name")
     p_knowledge.add_argument("--document", help="Read just this relative path within --folder")
     p_knowledge.add_argument("--question", help="Find relevant live extracts for this question")
-    p_knowledge.add_argument("--pages", type=int, default=20, help="Inventory page budget per source for sync")
+    p_knowledge.add_argument("--pages", type=int, default=20, help="Inventory pages for sync. Each recover page allows 10 items and 20 requests")
     p_knowledge.add_argument("--adaptive", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--restart", action="store_true", help="Restart an unfinished sync")

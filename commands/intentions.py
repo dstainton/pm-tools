@@ -127,12 +127,7 @@ def refresh(cfg):
         state = health.inspect(cfg).get(source, {})
         if state.get("held"):
             print("Saved investigations still exclude unverified records.")
-            if state.get("direct_required"):
-                print("Check access and read the affected item individually before verification.")
-            elif state["status"] == "complete":
-                maintenance.verify(cfg, source)
-            else:
-                print("Finish any open check, then choose Verify one source here.")
+            maintenance.recheck(cfg, source)
 
 
 def home(cfg):

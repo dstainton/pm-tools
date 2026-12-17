@@ -47,6 +47,15 @@ def _run(db, cfg, args):
     if getattr(args, "continue_only", False) and (
             action != "sync" or targets or args.restart or args.scheduled):
         raise InputError("Use --continue with sync alone or select a source or folder.")
+    if action == "recover":
+        from core import live_recovery
+        if (bool(args.folder) == bool(args.source) or args.source == "files" or
+                any((targets, args.project, args.product, args.workstream, args.value, args.question,
+                     args.full, args.incremental, args.scheduled, args.restart, args.save, args.inspect,
+                     args.context, args.as_of, args.assist, args.offset, args.retrieval != "auto", args.adaptive))):
+            raise InputError("Use knowledge recover with --source jira, --source confluence or --folder NAME.")
+        source = "files:" + args.folder if args.folder else args.source
+        return live_recovery.run(db, cfg, source, progress.note, args.pages)
     if action == "diagnose":
         if not args.folder or any((targets, args.source, args.full, args.incremental, args.restart,
                                    args.question, args.value, args.product, args.workstream, args.project)):
@@ -335,7 +344,7 @@ def _print(data):
         print(_safe(row["url"]))
         print("Reference " + row["reference"])
     if data.get("message"):
-        print(data["message"])
+        print(_safe(data["message"]))
     if data.get("more"):
         print("More matches available. Increase --offset by the number shown.")
     if data.get("results"):
@@ -348,18 +357,20 @@ def run(cfg, args):
         try:
             progress.start("Checking local knowledge and source scope")
             with knowledge.connect(cfg) as db:
-                if args.action in ("sync", "refresh", "purge") and not _targets(args):
+                if args.action in ("sync", "refresh", "recover", "purge") and not _targets(args):
                     with knowledge.writer(cfg):
                         data = _run(db, cfg, args)
                 else:
                     data = _run(db, cfg, args)
             if data.get("diagnostic", {}).get("status") == "unavailable":
                 code = 1
-            if args.action in ("sync", "refresh") and "coverage" in data and any(
+            if args.action in ("sync", "refresh", "recover") and "coverage" in data and any(
                     s["status"] != "complete" or s.get("full_due") or s.get("held") for s in data["coverage"].values()):
                 code = 1
         except (KeyboardInterrupt, EOFError):
             message = "Live read cancelled. No extracts saved." if _targets(args) else "Cancelled. Run pm knowledge sync to resume." if args.action in ("sync", "refresh") else "Cancelled."
+            if args.action == "recover":
+                message = "Recovery stopped. Completed groups saved. Return to guided Doctor."
             data, code = {"error": message}, 130
         except PermissionError:
             data, code = {"error": "Access unavailable. Check the approved location and permissions."}, 1

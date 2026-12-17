@@ -1,4 +1,5 @@
 """One retry layer. Only source reads may repeat, never remote mutations."""
+from contextlib import contextmanager
 import math
 import time
 from contextvars import ContextVar
@@ -13,9 +14,27 @@ import requests
 _budget = ContextVar("knowledge_read_retries", default=None)
 
 
+_limit = ContextVar("recovery_requests", default=None)
+
+
+class RequestLimit(Exception):
+    pass
+
+
+@contextmanager
+def limited_requests(count):
+    token = _limit.set(count)
+    try:
+        yield
+    finally:
+        _limit.reset(token)
+
+
 def bounded_reads(fn):
     @wraps(fn)
     def collect(*args, **kwargs):
+        if _budget.get() is not None:
+            return fn(*args, **kwargs)
         token = _budget.set(3)
         try:
             return fn(*args, **kwargs)
@@ -43,6 +62,11 @@ def request(call, method, url, **kwargs):
                                urlsplit(url).path.endswith(("/rest/api/3/search/jql", "/rest/api/3/issue/bulkfetch",
                                                               "/rest/api/3/changelog/bulkfetch")))
     for attempt in range(2):
+        remaining = _limit.get()
+        if remaining is not None:
+            if not remaining:
+                raise RequestLimit
+            _limit.set(remaining - 1)
         left = _budget.get()
         retry = read and not attempt and left != 0
         try:

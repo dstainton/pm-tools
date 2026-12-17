@@ -3,7 +3,7 @@ import re
 from urllib.parse import urlsplit, parse_qs
 
 from core import file_sources, http, jira_refresh, knowledge, knowledge_sources, live_checks, queries, sources, workstreams
-from core.diagnostics import Fault, InputError
+from core.diagnostics import Fault, InputError, classify
 
 
 def link(cfg, value):
@@ -28,7 +28,7 @@ def link(cfg, value):
     raise InputError("Use a Jira issue or Confluence page link on the configured site.")
 
 
-def _jira(cfg, kind, value, seen, note, budget):
+def _jira(cfg, kind, value, seen, note, budget, failures, recovering):
     feed = knowledge_sources.Feed(cfg, "jira", note)
     projects = {p.upper(): p for p in feed.plan}
     keys = []
@@ -68,22 +68,33 @@ def _jira(cfg, kind, value, seen, note, budget):
     # A project-scoped direct read makes no claim of workstream membership.
     if kind in ("issue", "epic"):
         feed.members = {p: {} for p in feed.plan}
+    seen.update({key: [] for key in keys})
+    failures.update(dict.fromkeys(keys, "unreached"))
     ids = set()
     for start in range(0, len(keys), jira_refresh.BATCH):
         portion = keys[start:start + jira_refresh.BATCH]
-        seen.update({key: [] for key in portion})
+        failures.update(dict.fromkeys(portion, "batch" if len(portion) > 1 else "parent"))
         if len(portion) == 1:
             rows = [(jira_refresh.issue(feed.block, portion[0]), {})]
         else:
-            rows = jira_refresh.bulk(feed.block, [{"key": key} for key in portion], by_key=True,
+            rows = jira_refresh.bulk(feed.block, [{"key": key} for key in portion], by_key=True, partial=recovering,
                                      unsupported=feed.unsupported, note=note)
+        received = {row["key"] for row, _ in rows}
+        for key in portion:
+            failures[key] = "unreached" if key in received else "omitted"
         for row, children in rows:
             key = row["key"]
+            failures[key] = "child"
             jira_refresh.check(row, key)
             if str(row["id"]) in ids:
                 raise Fault("pagination")
             ids.add(str(row["id"]))
-            seen[key] = [r for r in feed._issue(row, project_for(key), children) if r]
+            try:
+                seen[key] = [r for r in feed._issue(row, project_for(key), children) if r]
+            except Exception as exc:
+                if not recovering or classify(exc) not in ("denied", "missing", "record", "pagination"):
+                    raise
+                failures[key] = "denied" if classify(exc) == "denied" else "record"
 
 
 def _wiki(cfg, kind, value, seen, note, space):
@@ -142,7 +153,7 @@ def _wiki(cfg, kind, value, seen, note, space):
 
 
 @http.bounded_reads
-def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message: None, root=None, pages=20):
+def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message: None, root=None, pages=20, recovering=False):
     if not 1 <= pages <= 100:
         raise InputError("Choose 1 to 100 live batches.")
     cfg = knowledge._uncached(cfg)
@@ -158,10 +169,13 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
     seen = {}
     before = live_checks.sequence(db)
     held = 0
-    missing = False
+    failures = {}
+    error = None
+    if live_checks.wait_until(db, cfg, source) or knowledge.recovery(knowledge._scan(db, cfg, source)) == "wait":
+        raise InputError("Service wait in effect. See pm knowledge status for the retry time.")
     try:
         if source == "jira":
-            _jira(cfg, kind, value, seen, note, pages * jira_refresh.BATCH)
+            _jira(cfg, kind, value, seen, note, pages * jira_refresh.BATCH, failures, recovering)
         elif source == "confluence":
             _wiki(cfg, kind, value, seen, note, space)
         else:
@@ -171,14 +185,16 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
             if excluded or len(records) != 1:
                 raise Fault("record")
             seen[records[0]["key"]] = records
-    except (Fault, file_sources.DocumentMissing) as exc:
-        missing = (kind in ("page", "issue", "document") and len(seen) == 1
-                   and (isinstance(exc, file_sources.DocumentMissing) or exc.code == "missing"))
+    except (Exception, KeyboardInterrupt) as exc:
+        error = exc
         raise
     finally:
         if seen:
             direct = source != "jira" or kind == "issue" and len(seen) == 1
-            held = live_checks.observe(db, cfg, source, seen, before=before, direct=direct, missing=missing)
+            held = live_checks.observe(db, cfg, source, seen, before=before, direct=direct,
+                                       failures=failures, error=error, recovering=recovering)
+    if recovering:
+        return
     if not knowledge._unchanged(cfg):
         raise Fault("changed")
     items = [r for rows in seen.values() for r in rows]
@@ -194,5 +210,5 @@ def read(db, cfg, kind, value, *, question=None, space=None, note=lambda message
                 results=extracts, question=question, held=held,
                 message="Live extracts only. No source writes. Broader coverage unverified. "
                         + (f"{held} selected resources need verification. Conflicting copies withheld. "
-                           "Choose Verify a source in guided Doctor before reopening saved work. " if held else "")
+                           "Open guided Doctor before reopening saved work. " if held else "")
                         + "A missing match does not establish absence.")

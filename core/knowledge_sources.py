@@ -1,7 +1,7 @@
 """Authorized page reads and deterministic conversion to organizational evidence."""
 from urllib.parse import quote, urlsplit
 
-from core import (discovery_confluence_index, discovery_evidence, discovery_fts, discovery_inventory,
+from core import (jira_time, discovery_confluence_index, discovery_evidence, discovery_fts, discovery_inventory,
                   discovery_jira_checkpoint, discovery_jira_history, discovery_jira_inventory,
                   discovery_records, knowledge, queries, registers, sources, workstreams)
 
@@ -137,7 +137,7 @@ class Feed:
     def _record(self, kind, key, raw, title, url, metadata, scopes, structure, text):
         metadata.setdefault("body_empty", not text.strip())
         metadata.update(instance=self.base, revision=metadata.get("revision") or metadata.get("updated_at"),
-                        content_digest=knowledge.digest(raw))
+                        content_digest=knowledge.digest(jira_time.semantic(raw) if kind == "event" else raw))
         return dict(source=self.source, instance=self.base, kind=kind, key=key, raw=raw,
                     title=title, url=url, metadata=metadata, scopes=scopes, structure=structure,
                     text=text.strip(), retrieved=knowledge.now(),
@@ -237,6 +237,9 @@ class Feed:
         for kind in ("comment", "event"):
             self.note(f"Reading {project} {kind} records")
             rows = (children or {}).get(kind)
+            if kind == "event" and rows and any(jira_time.normalized(r.get("created")) is None for r in rows):
+                self.note("Checking uncertain history dates against the individual Jira history")
+                rows = None
             if rows is None:
                 rows = _jira_children(self.block, key, kind)
             for item in rows:
@@ -254,7 +257,8 @@ class Feed:
                         yield None
                         continue
                     item = dict(id=cid, created=item.get("created"), items=changes)
-                    data.update(event_at=item["created"], historical=True)
+                    stamp = jira_time.normalized(item["created"])
+                    data.update(event_at=stamp, created_at=stamp, historical=True)
                     text = "\n".join("{}: {} -> {}".format(c["field"], c.get("fromString") or "?",
                                                            c.get("toString") or "?") for c in changes)
                     structure, link = changes, url

@@ -44,7 +44,7 @@ def _expanded(page, field):
     return rows
 
 
-def bulk(jira, inventory, *, by_key=False, unsupported=None, note=lambda message: None):
+def bulk(jira, inventory, *, by_key=False, partial=False, unsupported=None, note=lambda message: None):
     """Reconcile by stable identity, irrespective of response order."""
     if not inventory:
         return []
@@ -72,7 +72,7 @@ def bulk(jira, inventory, *, by_key=False, unsupported=None, note=lambda message
                 raise Fault("scope")
             check(row, row["key"])
             rows.append((row, {}))
-        if expected:
+        if expected and not partial:
             raise Fault("missing")
         return rows
     payload = response.json()
@@ -97,7 +97,7 @@ def bulk(jira, inventory, *, by_key=False, unsupported=None, note=lambda message
         total = page.get("total") if isinstance(page, dict) else None
         if history is None and type(total) is int and 0 < total <= 10000:
             pending[str(item["id"])] = (total, children)
-    if expected:
+    if expected and not partial:
         raise Fault("missing", "Jira batch incomplete")
     if len(pending) > 1:
         _histories(jira, pending, unsupported, note)
