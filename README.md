@@ -1,4 +1,7 @@
-<img src="docs/branding/pm-tools-logo.webp" width="380" alt="pm-tools">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/branding/pm-tools-logo-light.webp">
+  <img src="docs/branding/pm-tools-logo.webp" width="380" alt="pm-tools">
+</picture>
 
 # Less searching. Less remembering. More doing.
 
