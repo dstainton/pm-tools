@@ -4,7 +4,7 @@
 
 Invite consenting non-technical colleagues to use a clean account on a supported machine and an approved training project. Provide the [installation instructions](../INSTALL.md) and [setup guide](../README.md#set-it-up). Keep credentials, private notes and project content out of observation records.
 
-For a pre-merge trial, use a disposable environment and install the reviewed checkout with `pipx install .` from its root. Leave the checkout before running `pm setup --guided` so its sample configuration cannot override personal settings. Use `pm update --config-only` for this trial. Repeat installation from the published instructions and the normal `pm update` after the reviewed version is available. A configuration check alone leaves software updating unverified.
+Use the [published installation instructions](../README.md#install) outside any checkout. Test the normal `pm update` in a disposable profile during the update exercise. A configuration check alone leaves software updating unverified.
 
 1. Observe installation and opening help from a new terminal. Record prerequisite and PATH problems.
 2. Ask the participant to connect a project, cancel the preview and try again. Check redaction and recovery from an invalid link or denied access.

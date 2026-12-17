@@ -2,7 +2,9 @@
 
 [Introduction](../README.md) · [Guide index](README.md) · [Licensing decision](LICENSING.md) · [Adoption protocol](ADOPTION.md)
 
-This change starts at [0.17.0](https://github.com/dstainton/pm-tools/commit/25d5926f9a64e4b689845036b57b78292c876f9d), after [#127](https://github.com/dstainton/pm-tools/pull/127), [#128](https://github.com/dstainton/pm-tools/pull/128), and [#129](https://github.com/dstainton/pm-tools/pull/129) merged. It keeps the production version, credential boundaries, and [evidence rules](decisions/0003-hybrid-knowledge.md). It requires no new service or data migration. This is a candidate for review. The production install commands follow main. Before merge, use a disposable account with `pipx install .` from the reviewed checkout and leave the checkout before setup. On Windows, the equivalent helper invocation is `.\install.ps1 -FromPath`.
+The product owner accepted [M7 at 17a0a05](https://github.com/dstainton/pm-tools/commit/17a0a05e6dad6316992a95c3d4a9d80d722fa064) on 2026-12-17 for **0.18.0**. [#130](https://github.com/dstainton/pm-tools/pull/130) merged at [5ea9a20](https://github.com/dstainton/pm-tools/commit/5ea9a20802fad96f0ba0f196f4dd6d310f9e04d8) with the same tree. The [0.17.0 baseline](https://github.com/dstainton/pm-tools/commit/25d5926f9a64e4b689845036b57b78292c876f9d) includes [#127](https://github.com/dstainton/pm-tools/pull/127), [#128](https://github.com/dstainton/pm-tools/pull/128), and [#129](https://github.com/dstainton/pm-tools/pull/129). The [evidence rules](decisions/0003-hybrid-knowledge.md) still apply. M7 requires no new service or data migration.
+
+All six [PR jobs](https://github.com/dstainton/pm-tools/actions/runs/50110459220) passed. The duplicate push workflow lacked a macOS runner. The measurements below describe synthetic walkthroughs. Independent adoption, assistive technology, and workplace qualification remain open.
 
 ## What changed for a first visit
 

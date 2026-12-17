@@ -1,6 +1,6 @@
 # Install or update pm-tools
 
-**Already using pm-tools?** Go to [Update an existing installation](#update-an-existing-installation). For a pre-merge trial, use the [M7 review checkout](docs/M7-REVIEW.md) and [adoption checklist](docs/ADOPTION.md).
+**Already using pm-tools?** Go to [Update an existing installation](#update-an-existing-installation).
 
 ## What you need
 
@@ -106,7 +106,7 @@ For Qwen4 and Qwen3.5, the default ports select these request fields.
 
 ## Update an existing installation
 
-**For 0.17.0, use the [Windows upgrade and recovery steps](docs/UPGRADE-0.17.md)** to select the exact version. The general update command below follows the latest Git revision.
+**For 0.18.0, use the [Windows upgrade and recovery steps](docs/UPGRADE-0.18.md)** to select the exact version. The general update command below follows the latest Git revision.
 
 Before installing, check the active settings path in Doctor. For a custom file, use the same `--config FILE` before each command name. Fix any stale `PM_CONFIG` override first. Close running commands, avoid scheduled runs, and [back up all working data](#protect-your-working-data). Check the installation source in the preview.
 
@@ -117,9 +117,11 @@ pm setup --review
 pm doctor
 ```
 
-The first knowledge command builds an index of related records and upgrades live verification markers. Allow space for the previous database, the SQLite journal, and the new index. If interrupted, check available space and retry. Never alternate program versions on one active database. Restore matching code and state together to roll back.
+**From 0.17.0**, check `pm knowledge status`. This release introduces no new database migration. Reverify sources where coverage, permissions, or scope require it.
 
-**Reverify earlier Jira and Confluence scans.** An old completion date alone cannot establish current coverage. Check file roots for changed settings. Doctor can retry temporary failures together. A confirmed denial requires a fresh individual check. A marker without a matching local record may require source verification after access returns. Earlier whole-list reminder dates cannot safely transfer to individual problems. Review reminders and legacy job status in [guided maintenance](docs/MAINTENANCE.md). Check a known issue, page, and file against their originals with the [refresh guide](docs/REFRESH.md) before renewing any approved automation.
+**From 0.16.0**, the first knowledge command builds an index of related records and upgrades live verification markers. Allow space for the previous database, the SQLite journal, and the new index. If interrupted, check available space and retry. Never alternate program versions on one active database. Restore matching code and state together to roll back.
+
+**Reverify Jira and Confluence scans from 0.16.0.** An old completion date alone cannot establish current coverage. Check file roots for changed settings. Doctor can retry temporary failures together. A confirmed denial requires a fresh individual check. A marker without a matching local record may require source verification after access returns. Earlier whole-list reminder dates cannot safely transfer to individual problems. Review reminders and legacy job status in [guided maintenance](docs/MAINTENANCE.md). Check a known issue, page, and file against their originals with the [refresh guide](docs/REFRESH.md) before renewing any approved automation.
 
 The normal Git installation updates the program, then fills missing settings. Review keeps existing values on Enter. Keep a working model, endpoint, credentials, and tuning. A changed template default is only a suggestion. Saved `local_models` lists can retain old recommendations. Check them against [current model guidance](#choose-a-chat-model) before loading a model. Check `pm inbox`, `pm today --refresh` once a workstream exists, and `pm knowledge status`. Check comparison dates. A changed model cache key may require fresh calls. Changed source settings may require a new sync.
 
