@@ -77,7 +77,7 @@ def _jira(cfg, kind, value, seen, note, budget, failures, recovering):
         if len(portion) == 1:
             rows = [(jira_refresh.issue(feed.block, portion[0]), {})]
         else:
-            rows = jira_refresh.bulk(feed.block, [{"key": key} for key in portion], by_key=True, partial=recovering,
+            rows = jira_refresh.bulk(feed.block, [{"key": key} for key in portion], by_key=True, recovering=recovering,
                                      unsupported=feed.unsupported, note=note)
         received = {row["key"] for row, _ in rows}
         for key in portion:
@@ -95,6 +95,8 @@ def _jira(cfg, kind, value, seen, note, budget, failures, recovering):
                 if not recovering or classify(exc) not in ("denied", "missing", "record", "pagination"):
                     raise
                 failures[key] = "denied" if classify(exc) == "denied" else "record"
+        if not recovering and len(received) != len(portion):
+            raise Fault("record", "Jira batch incomplete")
 
 
 def _wiki(cfg, kind, value, seen, note, space):

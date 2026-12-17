@@ -207,6 +207,27 @@ class Recovery(Case):
             self.assertTrue(all(call.args[0] == "GET" for call in reads.call_args_list))
         self.assertFalse(self.f.hits("comment"))
 
+    def test_duplicate_stable_identity_blocks_whole_recheck(self):
+        self.seed(2)
+        self.failure(self.keys)
+        rows = [expanded(self.f, row) for row in self.f.issues]
+        rows[1]["id"] = rows[0]["id"]
+        with patch("core.sources.send", return_value=fixtures.Response(dict(issues=rows))):
+            self.assertEqual(self.recover()["live_causes"], {"ambiguous": 2})
+        self.assertFalse(self.f.hits())
+
+    def test_initial_partial_batch_keeps_disjoint_successes(self):
+        self.seed(100)
+        response = fixtures.Response(dict(issues=[expanded(self.f, r) for r in self.f.issues[:-1]],
+                                          issueErrors=[dict(failedElementNumber=99, status=403)]))
+        with patch("core.sources.send", return_value=response), self.assertRaises(ValueError):
+            live.read(self.db, self.cfg, "issue", self.keys)
+        self.assertEqual(self.state()["live_causes"], {"omitted": 1})
+        with patch("core.sources.send", side_effect=PermissionError) as calls:
+            self.assertEqual(self.recover()["live_causes"], {"denied": 1})
+            calls.assert_called_once()
+            self.assertTrue(calls.call_args.args[1].endswith("/APP-100"))
+
     def test_real_partial_errors_are_isolated(self):
         self.seed(100)
         self.failure(self.keys)

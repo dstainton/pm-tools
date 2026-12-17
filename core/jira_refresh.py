@@ -44,7 +44,7 @@ def _expanded(page, field):
     return rows
 
 
-def bulk(jira, inventory, *, by_key=False, partial=False, unsupported=None, note=lambda message: None):
+def bulk(jira, inventory, *, by_key=False, recovering=False, unsupported=None, note=lambda message: None):
     """Reconcile by stable identity, irrespective of response order."""
     if not inventory:
         return []
@@ -57,7 +57,7 @@ def bulk(jira, inventory, *, by_key=False, partial=False, unsupported=None, note
     response = _batch(jira, "issue", dict(issueIdsOrKeys=list(expected), fields=FIELDS + ["comment"],
                                          expand=["changelog"]), unsupported)
     if response is None:
-        if partial:
+        if recovering:
             # Search cannot independently corroborate a search inventory.
             raise Fault("record", "Individual Jira checks required")
         note("Bulk issue reads unavailable. Checking issues and children separately. This can take longer.")
@@ -80,15 +80,19 @@ def bulk(jira, inventory, *, by_key=False, partial=False, unsupported=None, note
         return rows
     payload = response.json()
     failures = payload.get("issueErrors") or []
-    if payload.get("errors") or failures and not partial or not isinstance(payload.get("issues"), list):
+    if payload.get("errors") or (failures and not by_key) or not isinstance(payload.get("issues"), list):
         raise Fault("record", "Jira batch errors")
     result = []
     pending = {}
+    identities = set()
     for item in payload["issues"]:
         key = expected.pop(item["key"] if by_key else str(item["id"]), None)
         if not key:
             raise Fault("pagination", "Jira batch identity")
         check(item, key)
+        if str(item["id"]) in identities:
+            raise Fault("pagination", "Duplicate Jira issue identity")
+        identities.add(str(item["id"]))
         fields = dict(item["fields"])
         comments = _expanded(fields.pop("comment", None), "comments")
         history = _expanded(item.get("changelog"), "histories")
@@ -116,7 +120,7 @@ def bulk(jira, inventory, *, by_key=False, partial=False, unsupported=None, note
                       and {f["failedElementNumber"] for f in failures} == missing)
         if not identified and not positional:
             raise Fault("record", "Jira batch errors")
-    if expected and not partial:
+    if expected and not by_key:
         raise Fault("missing", "Jira batch incomplete")
     if len(pending) > 1:
         _histories(jira, pending, unsupported, note)

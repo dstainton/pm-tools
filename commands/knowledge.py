@@ -295,7 +295,7 @@ def _print(data):
             if details["skipped_files"] or details["skipped_directories"] or not state["indexed"]:
                 print("  Limited coverage. Check originals before drawing conclusions.")
         for limitation in state.get("limitations", []):
-            print("  " + limitation)
+            print("  " + _safe(limitation))
         if state.get("restarted"):
             print("  Inventory changed. Restarted once with a fresh scan.")
         if state.get("decline"):
