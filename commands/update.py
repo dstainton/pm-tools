@@ -27,9 +27,9 @@ comment (a shared Confluence space, registers, role) are not inserted
 either; `pm setup --section confluence` can write the space.
 """
 
-from core import resources
+from functools import wraps
+from core import resources, next_steps
 from core.diagnostics import explain
-import difflib
 import os
 import re
 import shutil
@@ -44,11 +44,6 @@ from core.migrations import (MigrationError, apply_migrations,
                              bundled_template_path, read_version,
                              template_version)
 from core.paths import config_file
-
-
-SECRET_KEYS = ("api_token", "client_secret", "webhook", "api_key")
-_SECRET_RE = re.compile(
-    r"^(\s*(?:" + "|".join(SECRET_KEYS) + r"):\s*)(.*)$", re.M)
 
 
 def user_config_path(explicit=None):
@@ -142,9 +137,16 @@ def continue_with_new_code(args):
     sys.exit(completed.returncode)
 
 
-def redact(text):
-    """Hide secret values in a preview."""
-    return _SECRET_RE.sub(r"\1<redacted>", text)
+def _safe_settings(operation):
+    """Parser and migration exceptions can contain complete source lines."""
+    @wraps(operation)
+    def checked(*args, **kwargs):
+        try:
+            return operation(*args, **kwargs)
+        except (yaml.YAMLError, MigrationError, UnicodeError, OSError, ValueError,
+                KeyError, TypeError, RecursionError):
+            sys.exit("Cannot read or migrate these settings. Check YAML, permissions and version.")
+    return checked
 
 
 def bring_up_to_date(text, template_text, migrations, target):
@@ -173,6 +175,7 @@ def review_report(text, template_text, record, fill=((), (), ())):
     return report
 
 
+@_safe_settings
 def upgrade_config(path, dry_run=False, migrations=None, target=None,
                    template_path=None, args=None):
     """Migrate `path` and fill in missing settings. True when the file changes."""
@@ -204,13 +207,18 @@ def upgrade_config(path, dry_run=False, migrations=None, target=None,
         if dry_run:
             if changed:
                 print(f"Would update {path}:")
-                diff = difflib.unified_diff(
-                    redact(original).splitlines(), redact(updated).splitlines(),
-                    fromfile=path, tofile=path, lineterm="")
-                print("\n".join(diff))
+                if version != target:
+                    print(f"Settings version {version} to {target}.")
+                for label, items in (("Would add", report.added),
+                                     ("Needs details", report.needs_details),
+                                     ("Review by hand", report.by_hand),
+                                     ("Changed defaults", [item["path"] for item in report.changed])):
+                    if items:
+                        print(label + ": " + ", ".join(map(config_template.dotted, items)))
+                next_steps.suggest({"_config_path": path}, "Values and comments hidden. Review after updating",
+                                   "setup --review")
             else:
                 print(f"Would not change {path}.")
-            _tell(report, template_text, updated, args, would=True)
             return False
 
         if changed:
@@ -225,21 +233,19 @@ def upgrade_config(path, dry_run=False, migrations=None, target=None,
             print(f"Config is current (config_version {version}).")
         if first_record:
             config_template.write_record(path, record)
-    _tell(report, template_text, updated, args)
+    _tell(report, template_text, updated, path, args)
     return changed
 
 
-def _tell(report, template_text, text, args, would=False):
+def _tell(report, template_text, text, path, args):
     if report.empty():
         print("It has every setting this version ships, and no shipped "
               "default has changed since your last review.")
         return
     body = config_template.summary(report, template_text, config_template.load(text))
-    if would:
-        body = body.replace("Added ", "Would add ", 1)
     terminal.show(body, args)
     if config_template.pending(report):
-        print("Keep or change each of these, one at a time:  pm setup --review")
+        next_steps.suggest({"_config_path": path}, "Keep or change one setting at a time", "setup --review")
 
 
 def _valid(text):
@@ -253,9 +259,8 @@ def _valid(text):
                  "The file was not changed.")
     try:
         config_core.validate(data)
-    except SystemExit as err:
-        message = err.code if isinstance(err.code, str) else err
-        sys.exit(f"Refusing to write: {message}\nThe file was not changed.")
+    except SystemExit:
+        sys.exit("Refusing to write invalid settings. The file was not changed.")
     return True
 
 
@@ -265,6 +270,7 @@ def _atomic_write(path, text):
         fh.write(text)
 
 
+@_safe_settings
 def preflight(path):
     """Older settings may only validate after their documented migrations."""
     from core.migrations import MIGRATIONS
@@ -314,7 +320,7 @@ def run(args):
         current = config_core.load_config(path)
         print("Configuration migrated." if changed else "Configuration unchanged.")
         print("Existing settings retained. Optional local inference and embeddings require your choice.")
-        print("Review optional settings and verification with pm doctor --guided.")
+        next_steps.suggest(current, "Review optional settings and verification", "doctor --guided")
         warning = health.summary(current)
         if warning:
             print(warning)

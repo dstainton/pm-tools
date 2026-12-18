@@ -901,6 +901,8 @@ def _main(argv=None):
         sys.exit("Use pm --perspective for one overview or pm setup --perspective to save.")
     if command == "setup":
         setup.select_flow(args)
+        if args.save_view and not args.path and chosen is None and "PM_CONFIG" not in os.environ:
+            chosen = resolve_config_path(None)
     if command == "today" and args.guided:
         if not credentials.private() or any((args.json, args.product, args.workstream,
                                              args.cached, args.refresh, args.all, args.out)):
@@ -998,16 +1000,25 @@ def _main(argv=None):
 
 def _help(parser, topic, advanced, explicit):
     subs = parser._pm_subs
+    from core.next_steps import command
+    pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
+    if pin is None and os.path.isfile("config.yaml"):
+        from core.migrations import bundled_template_path
+        if not os.path.samefile("config.yaml", bundled_template_path()):
+            pin = "config.yaml"
+    elif pin is None and os.path.isfile(os.path.expanduser(config_file())):
+        pin = config_file()
+    prefix = command({"_config_path": os.path.expanduser(pin)}, "") if pin else "pm"
     if topic == "all" or not topic and advanced:
         page = helptext_core.all_page(subs)
     elif topic == "roles":
-        page = helptext_core.roles_page()
+        page = helptext_core.roles_page(prefix)
     elif topic:
         if topic not in subs:
             sys.exit(f"Unknown command {topic}. Run: pm help all")
         page = helptext_core.command_page(subs[topic], topic, advanced)
     else:
-        page = helptext_core.discovery_page(_optional_role(explicit), subs)
+        page = helptext_core.discovery_page(_optional_role(explicit), subs, prefix)
     print(page, end="")
 
 

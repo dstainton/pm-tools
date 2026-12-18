@@ -631,7 +631,8 @@ def _perspective(path, original, args):
     if not updated or yaml.safe_load(updated) != dict(data, perspective=view):
         sys.exit("Cannot safely change the perspective. Nothing saved.")
     if _save(path, original, updated, args, [f"Working perspective: {view}. Report defaults unchanged."]):
-        print("Perspective saved. Open pm to see the overview.")
+        from core.next_steps import suggest
+        suggest({"_config_path": str(path)}, "Perspective saved. Reopen this overview", "")
 
 
 def run(args, dest):

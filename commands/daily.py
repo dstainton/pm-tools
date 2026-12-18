@@ -107,7 +107,15 @@ def build_markdown(cfg, results, days, group_by):
         # --- In progress now ----------------------------------------------
         impediments = [c for c in wip if blocked.is_blocked(c, cfg)]
         lines.append("### Confirmed blocker markers in retrieved work in progress")
-        lines.append(", ".join(c["key"] for c in impediments) or "None returned. Check coverage with the team.")
+        missing = sum(blocked.unavailable(c, cfg) for c in wip)
+        if impediments:
+            lines.append(", ".join(c["key"] for c in impediments))
+        elif not any(blocked.names(cfg)):
+            lines.append("Blocker markers disabled.")
+        elif not missing:
+            lines.append("None returned. Check coverage with the team.")
+        if missing:
+            lines.append(f"Blocker check unavailable for {missing} cards. Check the missing fields.")
         lines.append("")
         lines.append("### In progress now")
         lines.append("")

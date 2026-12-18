@@ -528,6 +528,19 @@ class LintTests(CliTestCase):
 
 
 class DailyTests(CliTestCase):
+    @classmethod
+    def setUpClass(cls):
+        data = backlog()
+        next(issue for issue in data if issue["key"] == "APS-11")["labels"] = ["blocked"]
+        cls.jira = FakeJira(data, PROJECT_COMPONENTS, pages())
+        cls.jira.__enter__()
+
+    def test_label_only_blocker_reaches_screen_and_file(self):
+        shown = self.run_pm("daily", "-w", "SDX", "--plain", "--print")
+        for text in (shown, self.read_output(r"daily_.*\.md")):
+            section = text.split("Confirmed blocker markers")[1].split("In progress now")[0]
+            self.assertIn("APS-11", section)
+
     def test_movement_and_work_in_progress(self):
         before = len(self.jira.calls)
         self.run_pm("daily", "-w", "SDX")
@@ -785,12 +798,32 @@ class TodayTests(CliTestCase):
         self.assertIn("pm do", out)
         self.assertTrue(os.path.exists(os.path.join(self.dir, "today.json")))
 
-        before = len([c for c in self.jira.calls if c[0] == "PUT"])
+        self.assertIn("original folder", out)
+        self.assertNotIn(" do 1 --dry-run", out)
+        self.assertIn("Would PUT", self.run_pm("do", "1", "--dry-run"))
+
+    def test_absolute_daily_continuation_from_another_folder(self):
         import shlex
+        from pathlib import Path
+        profile = Path(self.dir, "config.yaml")
+        original = profile.read_text(encoding="utf-8")
+        selected = original.replace('state_file: "today.json"', "state_file: " + json.dumps(str(profile.parent / "today.json")))
+        for key in ("shared_path", "local_path"):
+            selected = selected.replace(key + ': "."', key + ": " + json.dumps(self.dir))
+        profile.write_text(selected, encoding="utf-8")
+        out = self.run_pm("today")
+        before = len([c for c in self.jira.calls if c[0] == "PUT"])
         command = next(l for l in out.splitlines() if l.startswith("  pm ") and " do 1 --dry-run" in l)
         arguments = shlex.split(command)[1:]
         self.assertEqual(arguments[:2], ["--config", os.path.join(self.dir, "config.yaml")])
-        preview = self.run_pm(*arguments[2:])
+        with tempfile.TemporaryDirectory() as other:
+            foreign = Path(other, "today.json")
+            foreign.write_text("{}")
+            result = subprocess.run([sys.executable, PM, *arguments], cwd=other, capture_output=True,
+                                    encoding="utf-8", timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(foreign.read_text(), "{}")
+            preview = result.stdout
         self.assertIn("Would PUT", preview)
         self.assertIn("--dry-run: nothing was sent.", preview)
         self.assertIn("/rest/api/3/issue/", preview)
@@ -1065,6 +1098,23 @@ class BriefTests(CliTestCase):
 
 
 class PublishTests(CliTestCase):
+    @classmethod
+    def setUpClass(cls):
+        parent = {"id": "4500", "space": "APS", "title": "Weekly Reports"}
+        cls.jira = FakeJira(backlog(), PROJECT_COMPONENTS, pages() + [parent])
+        cls.jira.__enter__()
+
+    def test_publish_brief_keeps_personal_preparation_private(self):
+        self.run_pm("note", "private-brief-marker")
+        before = len(self.jira.calls)
+        self.run_pm("brief", "--for", "review", "-w", "SDX", "--note", "1",
+                    "--facts", "--publish", "--yes")
+        sends = [c for c in self.jira.calls[before:] if c[0] in ("POST", "PUT")
+                 and ("/content" in c[1] or "/webhook" in c[1])]
+        self.assertGreaterEqual(len(sends), 2)
+        self.assertNotIn("private-brief-marker", str(sends))
+
+
     def test_publish_dry_run_hits_neither_destination(self):
         path = os.path.join(self.dir, "update.md")
         with open(path, "w", encoding="utf-8") as fh:

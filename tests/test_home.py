@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 import io
+import json
 import os
 from pathlib import Path
 import shlex
@@ -168,3 +169,107 @@ class Overview(unittest.TestCase):
         self.assertIn("pm help all", self.cli("--help"))
         for name in ("$(test)", "x'y", "x\ny", "x;test", 'x"y', "a\x1b", "RUNNER~1/profile.yaml"):
             self.assertIsNone(next_steps.command({"_config_path": name}, "inbox list 1"))
+
+    def test_storage_continuations(self):
+        import tempfile
+        first = self.path.parent / "first place"
+        first.mkdir()
+        with tempfile.TemporaryDirectory() as other, patch("commands.setup._tty", return_value=True):
+            previous = os.getcwd()
+            self.addCleanup(os.chdir, previous)
+            for key, value in (("local_path", "work"), ("shared_path", "shared work"),
+                               ("shared_path", str(first / "shared place"))):
+                data = yaml.safe_load(self.path.read_text())
+                data["state"] = {"local_path": str(first), key: value}
+                self.path.write_text(yaml.safe_dump(data))
+                os.chdir(first)
+                output = self.cli("note", "original")
+                os.chdir(other)
+                lines = [s for s in output.splitlines() if "--follow-up" in s]
+                if os.path.isabs(value):
+                    pm._main(shlex.split(lines[0])[1:])
+                    self.assertTrue(json.loads((Path(value) / "inbox.json").read_text())["notes"][0]["follow_up"])
+                else:
+                    self.assertIn("original folder", output)
+                    self.assertFalse(lines)
+                    self.cli("note", "other")
+                    self.assertFalse(json.loads((Path(value) / "inbox.json").read_text())["notes"][0].get("follow_up"))
+                    self.assertFalse(json.loads((first / value / "inbox.json").read_text())["notes"][0].get("follow_up"))
+            os.chdir(previous)
+        self.assertIsNone(next_steps.command({"today": {"state_file": "work/actions.json"}}, "do 1 --dry-run"))
+
+    def test_active_profile_and_role_help(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root).resolve()
+            personal = folder / ".pm-tools" / "config.yaml"
+            personal.parent.mkdir()
+            original = self.path.read_bytes() + b"role: partner\n"
+            personal.write_bytes(original)
+            working = folder / "config.yaml"
+            working.write_bytes(original)
+            previous = os.getcwd()
+            try:
+                os.chdir(folder)
+                with patch.dict(os.environ, HOME=str(folder), USERPROFILE=str(folder)), \
+                        patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", return_value="y"):
+                    os.environ.pop("PM_CONFIG", None)
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        pm._main(["setup", "--perspective", "analyst"])
+                    self.assertEqual(personal.read_bytes(), original)
+                    self.assertEqual(config.load_config(working)["perspective"], "analyst")
+                    self.assertIn("Business analyst", self.cli(path=working))
+                    self.assertIn(str(working), out.getvalue())
+                    self.assertIn(str(self.path), self.cli("help", "roles"))
+                    os.environ["PM_CONFIG"] = str(personal)
+                    pm._main(["setup", "--perspective", "developer"])
+                    self.assertEqual(config.load_config(personal)["perspective"], "developer")
+                    self.assertEqual(config.load_config(working)["role"], "partner")
+            finally:
+                os.chdir(previous)
+
+    def test_source_recovery(self):
+        f = self.fixture
+        state = knowledge._scan(f.db, f.cfg, "jira")
+        for status, flags, expected in (
+                ("partial", {"restart_required": True}, "doctor --guided"),
+                ("interrupted", {}, "--continue"),
+                ("restricted", {}, "doctor --guided"),
+                ("unavailable", {"retry_at": "2999-01-01"}, "Wait")):
+            with f.db:
+                knowledge._save(f.db, "jira", knowledge.boundary(f.cfg, "jira"),
+                                dict(state, status=status, finished=None, **flags))
+            out = self.cli()
+            self.assertIn(expected, out)
+            self.assertIn("Confluence verification", out)
+            if expected != "--continue":
+                self.assertNotIn("sync --source jira", out)
+
+    def test_structured_coverage_and_return(self):
+        for state, ok, command in [
+                (dict(status="not collected"), False, "knowledge sync --source jira"),
+                (dict(status="complete", held=1), True, "doctor --guided"),
+                (dict(status="settings changed"), False, "doctor --guided"),
+                (dict(status="complete", limitations=["limited"]), True, "knowledge status --source jira"),
+                (dict(status="complete"), False, "knowledge status --source jira"),
+                (dict(status="stale", finished="yes"), False, "knowledge sync --source jira"),
+                (dict(status="stale"), False, "doctor --guided")]:
+            self.assertEqual(home._continuation("jira", state, ok)[1], command)
+        f = self.fixture
+        with f.db:
+            f.db.execute("DELETE FROM scans WHERE source='jira'")
+        out = self.cli("--perspective", "developer")
+        line, = [line for line in out.splitlines() if "knowledge sync --source jira" in line]
+        with redirect_stdout(io.StringIO()):
+            pm._main(shlex.split(line)[1:])
+        self.assertIn("marked blocked", self.cli("--perspective", "developer"))
+
+    def test_label_only_overview(self):
+        f = self.fixture
+        f.issues[0]["fields"].update(status={"name": "Unblocked", "statusCategory": {"key": "new"}},
+                                      labels=["blocked"])
+        self.assertEqual(f.sync()["status"], "complete")
+        self.assertIn("1 marked blocked", self.cli())
+        self.path.write_text(self.path.read_text() + "blocked: {statuses: [], labels: []}\n")
+        self.assertIn("Blocker markers disabled", self.cli())

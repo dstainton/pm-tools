@@ -191,3 +191,69 @@ class MeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScopeTests(unittest.TestCase):
+    def test_scoped_window_and_ambiguity(self):
+        from pathlib import Path
+        cfg = _cfg()
+        cfg["products"] = [dict(abbrev="P", project="ALT")]
+        ws = cfg["workstreams"][0]
+        ws.update(product="P", abbrev="WT", _membership="project = ALT")
+        cfg["_workstreams"] = [ws]
+        sprint = dict(id=19, state="active", name="ALT Sprint", start="2026-12-14", end="2026-12-28")
+        with tempfile.TemporaryDirectory() as folder, patch("core.sources.fetch_sprints", return_value=[sprint]) as sp, \
+                patch("commands.me.sources.fetch_jira_detailed", return_value=[]) as fetch, \
+                patch("commands.me.comments.attach"), patch("commands.me.workstreams.selected_membership", return_value="project = ALT"):
+            for select in (dict(workstream="WT", sprint="open"), dict(product="P", summary=True),
+                           dict(workstream="WT", sprint="19")):
+                sp.reset_mock()
+                me.run(cfg, MeTests()._args(folder, **select))
+                self.assertEqual([c.args[1] for c in sp.call_args_list], ["ALT"])
+                query = fetch.call_args.args[1]
+                self.assertIn("ALT", query)
+                self.assertIn("2026-12-14", query)
+                self.assertIn("ALT Sprint", next(Path(folder).glob("*.md")).read_text(encoding="utf-8"))
+            for rows in ([], [sprint, dict(sprint, id=20, name="Other")]):
+                sp.return_value = rows
+                fetch.reset_mock()
+                with self.assertRaises(SystemExit):
+                    me.run(cfg, MeTests()._args(folder, workstream="WT", sprint="open"))
+                fetch.assert_not_called()
+
+    def test_card_markers_and_personal_rules(self):
+        from commands import daily
+        from core import sources, blocked
+        cfg = _cfg()
+        cfg["blocked"] = dict(statuses=["Waiting"], labels=["hold"])
+        ws = cfg["workstreams"][0]
+        rows = [{"key": "APS-2", "fields": {"status": {"name": "Unblocked"}, "labels": ["hold"]}}]
+        with patch("core.sources.search_issues", return_value=rows) as search:
+            cards = sources.fetch_jira_cards(cfg["jira"], "query")
+            self.assertIn("labels", search.call_args.kwargs["fields"])
+        self.assertTrue(blocked.is_blocked(cards[0], cfg))
+        self.assertTrue(blocked.is_blocked({"status": "Waiting"}, cfg))
+        self.assertTrue(blocked.is_blocked({"status": "Blocked"}))
+        self.assertFalse(blocked.is_blocked({"status": "Unblocked", "labels": []}))
+        self.assertTrue(blocked.unavailable({"status": "Open"}, cfg))
+        self.assertFalse(blocked.unavailable({"status": "Open", "labels": []}, cfg))
+        text = daily.build_markdown(cfg, [(ws, [], cards)], 1, "workstream")
+        self.assertIn("APS-2", text.split("### In progress now")[0])
+        issues = _open_issues()
+        issues[0]["labels"] = ["hold"]
+        issues[1].pop("labels")
+        report = me.render_snapshot(cfg, issues, None, _Today.today(), None)
+        self.assertIn("1 blocked", report)
+        import io
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as shown, \
+                patch("core.sources.fetch_jira_detailed", return_value=issues), \
+                patch("core.sources.fetch_jira_keys", return_value=[]), \
+                patch("core.sources.fetch_active_sprints", return_value=[]):
+            me.run(cfg, MeTests()._args(folder))
+            for result in (shown.getvalue(), next(Path(folder).glob("*.md")).read_text(encoding="utf-8")):
+                self.assertIn("1 blocked", result)
+                self.assertIn("blocker check unavailable", result)
+        self.assertIn("unavailable", report)
+        self.assertFalse(blocked.is_blocked(cards[0], {"blocked": {"statuses": [], "labels": []}}))

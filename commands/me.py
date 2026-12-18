@@ -16,15 +16,11 @@ _OUTSIDE = "No direct component match"
 
 
 def _projects(cfg):
-    found = []
-    project = (cfg.get("jira") or {}).get("project")
-    if project:
-        found.append(project)
-    for ws in cfg.get("workstreams") or []:
-        extra = ws.get("project")
-        if extra and extra not in found:
-            found.append(extra)
-    return found
+    scoped = cfg.get("_person_scope")
+    projects = [] if scoped else [(cfg.get("jira") or {}).get("project")]
+    streams = cfg.get("_workstreams" if scoped else "workstreams") or []
+    projects.extend(workstreams.project_of(cfg, ws) for ws in streams)
+    return list(dict.fromkeys(p for p in projects if p))
 
 
 def _person(cfg, args):
@@ -113,7 +109,7 @@ def _epic_heading(cfg, epic, rows):
     return render.markdown_link(epic, render.browse_url(cfg, epic, sample))
 
 
-def _line(issue, today, sprint_name, in_sprint):
+def _line(issue, today, sprint_name, in_sprint, cfg=None):
     bits = [_key(issue), issue.get("summary") or ""]
     detail = [issue.get("issuetype") or "", issue.get("status") or ""]
     if in_sprint and sprint_name:
@@ -124,8 +120,10 @@ def _line(issue, today, sprint_name, in_sprint):
     age = _days_since(issue, today)
     if age is not None:
         detail.append(f"updated {age}d ago")
-    if blocked.is_blocked(issue):
+    if blocked.is_blocked(issue, cfg):
         detail.append("blocked")
+    elif blocked.unavailable(issue, cfg):
+        detail.append("blocker check unavailable")
     return "- " + " — ".join(part for part in bits if part) + " (" + ", ".join(
         part for part in detail if part) + ")"
 
@@ -188,7 +186,12 @@ def render_snapshot(cfg, issues, person, today, sprint):
     open_n = len(issues)
     progressing = sum(1 for issue in issues
                       if (issue.get("status_category") or "") == "indeterminate")
-    blocked_n = sum(1 for issue in issues if blocked.is_blocked(issue))
+    blocked_n = sum(1 for issue in issues if blocked.is_blocked(issue, cfg))
+    unknown = sum(blocked.unavailable(issue, cfg) for issue in issues)
+    if unknown:
+        lines.append(f"Blocker check unavailable for {unknown} issues. Counts cover confirmed markers only.")
+    elif not any(blocked.names(cfg)):
+        lines.append("Blocker markers disabled.")
     overdue_n = sum(1 for issue in issues if _overdue(issue, today))
     lines.append(
         f"{open_n} open, {progressing} in progress, {blocked_n} blocked, "
@@ -205,7 +208,7 @@ def render_snapshot(cfg, issues, person, today, sprint):
             lines.append(f"### {_epic_heading(cfg, epic, rows)}")
             lines.append("")
             for issue in rows:
-                lines.append(_line(issue, today, sprint_name, issue.get("key") in in_sprint))
+                lines.append(_line(issue, today, sprint_name, issue.get("key") in in_sprint, cfg))
             lines.append("")
     return "\n".join(lines)
 
@@ -240,6 +243,8 @@ def render_summary(cfg, open_issues, finished, person, window, today):
         "## Finished",
         "",
     ]
+    if window.get("sprint_id"):
+        lines.insert(2, f"Sprint window {start_day} to {window['end']}.")
     if finished:
         for _label, block in _group(cfg, finished):
             lines.append(f"### {block['title']}")
@@ -305,12 +310,13 @@ def run(cfg, args):
         keys = _in_open_sprint(cfg, clause, project_clause)
         sprints = []
         try:
-            projects = ({workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"]}
-                        if cfg["_person_scope"] else set(_projects(cfg)))
+            projects = _projects(cfg)
             if len(projects) != 1:
                 raise ValueError
-            project = next(iter(projects))
-            sprints = sources.fetch_active_sprints(jira, project)
+            limits = set()
+            sprints = sources.fetch_active_sprints(dict(jira, _report_limits=limits), projects[0])
+            if limits or len(sprints) != 1:
+                raise ValueError
         except Exception:                              # noqa: BLE001
             print("A single active sprint could not be verified for this selection.")
             sprints = []
@@ -323,7 +329,7 @@ def run(cfg, args):
 
     try:
         window = window_core.resolve(
-            cfg, args, default_start=None, projects=_projects(cfg), today=today)
+            cfg, args, default_start=None, projects=_projects(cfg), today=today, strict_sprint=True)
     except window_core.WindowError as exc:
         sys.exit(str(exc))
     status_open = queries.render(cfg, "status.open")

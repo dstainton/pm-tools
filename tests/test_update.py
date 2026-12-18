@@ -142,8 +142,8 @@ class UpdateCommandTests(unittest.TestCase):
                 self.assertEqual(fh.read(), before)
             shown = out.getvalue()
             self.assertNotIn("secret-token", shown)
-            self.assertIn("marker", shown)
-            self.assertIn("<redacted>", update.redact('  api_token: "secret-token"\n'))
+            self.assertIn("Settings version 1 to 2", shown)
+            self.assertNotIn("# keep this comment", shown)
 
     def test_invalid_migration_is_not_written(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -246,3 +246,53 @@ class WheelUpgradeTests(unittest.TestCase):
                 patch.object(update.subprocess, "run") as run:
             self.assertEqual(update.upgrade_code(wheel="unknown", digest="fake"), "stop")
             run.assert_not_called()
+
+
+class SecretPreview(unittest.TestCase):
+    def test_nested_preview(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+        import pm
+        for extra in ['confluence: {"api_token": CONF_MARK}', 'publish: {teams_webhook: HOOK_MARK}',
+                      'publish: {teams: {webhook: OTHER_MARK}}', 'endpoints: [{api_key: KEY_MARK}]',
+                      'client_secret: |\n  CLIENT_MARK\n  LINE_MARK', '"api_key": >\n  FOLD_MARK',
+                      'broken: [ERROR_MARK']:
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, "settings.yaml")
+                path.write_text(LIVE.replace("secret-token", "JIRA_MARK") + extra + "\n")
+                before = path.read_bytes()
+                out = StringIO()
+                with redirect_stdout(out), redirect_stderr(out):
+                    try:
+                        pm._main(["--config", str(path), "update", "--config-only", "--dry-run"])
+                    except SystemExit as exc:
+                        self.assertIn("broken", extra)
+                        print(exc)
+                self.assertNotIn("_MARK", out.getvalue())
+                self.assertEqual(before, path.read_bytes())
+
+    def test_review_and_migration_diagnostics(self):
+        from core import config_template
+        from pathlib import Path
+        for path in (("publish", "teams_webhook"), ("model", "endpoints", 0, "api_key"),
+                     ("model", "endpoints"), ("sharepoint", "client_secret")):
+            self.assertNotIn("SECRET_MARK", config_template.shown([{"api_key": "SECRET_MARK"}], path))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "settings.yaml")
+            path.write_text(LIVE)
+            with patch("commands.update.apply_migrations", side_effect=migrations.MigrationError("SECRET_MARK")):
+                with self.assertRaises(SystemExit) as exc:
+                    update.upgrade_config(str(path), dry_run=True)
+            self.assertNotIn("SECRET_MARK", str(exc.exception))
+            self.assertEqual(path.read_text(), LIVE)
+
+    def test_bad_encoding_does_not_print_partial_credentials(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "config.yaml")
+            raw = b"jira: {api_token: PARTIAL_MARK}\n#\xff"
+            path.write_bytes(raw)
+            with self.assertRaises(SystemExit) as exc:
+                update.preflight(str(path))
+            self.assertNotIn("PARTIAL_MARK", str(exc.exception))
+            self.assertEqual(path.read_bytes(), raw)

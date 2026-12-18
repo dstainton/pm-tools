@@ -90,7 +90,7 @@ def resolve_sprint(sprints, token):
 
 
 def resolve(cfg, args=None, *, default_start=None, default_days=None,
-            projects=None, today=None):
+            projects=None, today=None, strict_sprint=False):
     """Return start, end, jql, label, and whether the user named a window.
 
     `default_start` is the command's existing memory (last report, last
@@ -108,10 +108,25 @@ def resolve(cfg, args=None, *, default_start=None, default_days=None,
         explicit = True
         found = []
         for project in projects or []:
-            found.extend(sources.fetch_sprints(
-                cfg.get("jira") or cfg, project,
-                states=("active", "closed", "future")))
+            jira = cfg.get("jira") or cfg
+            limits = set()
+            rows = sources.fetch_sprints(
+                dict(jira, _report_limits=limits) if strict_sprint else jira, project,
+                states=("active", "closed", "future"))
+            if strict_sprint and (limits or not rows):
+                raise WindowError("Cannot verify sprints for this selection. Check access or use --since.")
+            found.extend(rows)
+        if strict_sprint:
+            found = sources.dedupe_sprints(found)
+            exact = [s for s in found if str(s.get("id")) == str(sprint_token) and s.get("id") is not None]
+            if exact:
+                found = exact
+            if str(sprint_token or "open").lower() == "open" and sum(
+                    (s.get("state") or "active") == "active" for s in found) > 1:
+                raise WindowError("Multiple active sprints. Select one by name or ID with --sprint.")
         chosen = resolve_sprint(found, "" if sprint_token is True else sprint_token)
+        if strict_sprint and not parse_date(chosen.get("start")):
+            raise WindowError("Sprint start unavailable. Choose --since explicitly.")
         start = parse_date(chosen.get("start")) or today
         end = parse_date(chosen.get("end")) or today
         sprint_id = chosen.get("id")

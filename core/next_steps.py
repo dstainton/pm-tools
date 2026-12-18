@@ -2,25 +2,30 @@
 import os
 import re
 
+from core import paths
+
 
 def command(cfg, operation):
-    if not operation:
+    if operation is None or paths.depends_on_folder(cfg):
         return None
     path = cfg.get("_config_path")
     if not path:
-        return "pm " + operation
+        return ("pm " + operation).rstrip()
     path = os.path.abspath(path)
     # Single quotes have the same meaning in PowerShell and POSIX for this subset.
     # Never try to escape shell syntax, terminal controls or embedded quotes.
     if not re.fullmatch(r"[A-Za-z0-9_./ :\\-]+", path):
         return None
-    return f"pm --config '{path}' {operation}"
+    return f"pm --config '{path}' {operation}".rstrip()
 
 
 def suggest(cfg, purpose, operation):
     example = command(cfg, operation)
     if example:
         print(f"{purpose}\n  {example}")
+    elif paths.depends_on_folder(cfg):
+        print(f"{purpose}. Return to the original folder with this profile. "
+              "Storage is relative. Check the saved item there before acting.")
     else:
         print(f"{purpose} with the same profile and scope. Use pm help for syntax.")
 

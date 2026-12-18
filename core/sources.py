@@ -968,6 +968,7 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
                                                       "Unassigned"),
             **audience.restriction_flag(iss, f),
             "labels": f.get("labels") or [],
+            "_labels_unavailable": not isinstance(f.get("labels"), list),
             "epic": epic_key,
             "story_points": f.get(sp) if sp else None,
             "estimate_unverified": not sp or sp not in f,
@@ -997,7 +998,7 @@ def fetch_jira_cards(cfg, jql, max_results=None):
     if not jql:
         return []
 
-    fields = ["summary", "status", "assignee", "issuetype", "updated"]
+    fields = ["summary", "status", "assignee", "issuetype", "updated", "labels"]
 
     out = []
     for iss in search_issues(cfg, jql, fields=fields, max_items=max_results):
@@ -1006,6 +1007,8 @@ def fetch_jira_cards(cfg, jql, max_results=None):
             "key": iss["key"],
             "url": f"{cfg['base_url'].rstrip('/')}/browse/{iss['key']}",
             "summary": f.get("summary") or "",
+            "labels": f.get("labels") or [],
+            "_labels_unavailable": not isinstance(f.get("labels"), list),
             "status": (f.get("status") or {}).get("name", "Unknown"),
             "assignee": (f.get("assignee") or {}).get("displayName",
                                                       "Unassigned"),

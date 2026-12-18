@@ -85,8 +85,35 @@ def _jira_detail(cfg, view, rows, items, active, start, observed):
     return []
 
 
-def _findings(db, cfg, source, view):
-    state = knowledge.status(db, cfg, [source])[source]
+def _continuation(source, state, has_records):
+    """Select a read or review from the same state used by the sync planner."""
+    label = "Jira" if source == "jira" else "Confluence"
+    decision = knowledge.recovery(state)
+    status = state["status"]
+    sync = f"knowledge sync --source {source}"
+    check = f"knowledge status --source {source}"
+    if decision == "wait":
+        return f"Wait for {label} before retrying. Check the service delay", check
+    if decision in ("restart", "intervene") or decision == "expired" and not state.get("finished"):
+        return f"Review the interrupted {label} scan before restarting. Choose Verify a source", "doctor --guided"
+    if decision == "access":
+        return f"Check {label} access with the source owner and review sign-in", "doctor --guided"
+    if decision == "settings":
+        return f"Review changed {label} settings and authorization", "doctor --guided"
+    if state.get("held"):
+        return f"Review outstanding {label} live checks", "doctor --guided"
+    if decision == "continue" and not state.get("finished"):
+        return f"Continue unfinished {label} verification", sync + " --continue"
+    if decision == "expired":
+        return f"Refresh expired {label} verification if approved", sync
+    if status == "not collected":
+        return f"If approved, index {label} locally for next visit", sync
+    if not has_records or state.get("decline") or state.get("limitations") or state.get("full_due"):
+        return f"Check {label} coverage and omissions", check
+    return None
+
+
+def _findings(db, cfg, source, view, state):
     label = "Jira" if source == "jira" else "Confluence"
     if state["status"] != "complete" or not state.get("finished"):
         reason = state["status"]
@@ -103,7 +130,7 @@ def _findings(db, cfg, source, view):
     if state.get("limitations"):
         lines.append("Coverage limits apply. Check source status for details.")
     # Same visibility boundary as knowledge.retrieve, no text, credentials or IDs displayed.
-    include_raw = source == "jira" and view in ("analyst", "scrum-master")
+    include_raw = source == "jira"
     rows = db.execute("""SELECT metadata, CASE WHEN ? THEN raw END AS raw
                          FROM evidence WHERE source=? AND generation=?
                          AND visibility='organizational' LIMIT 101""",
@@ -116,10 +143,19 @@ def _findings(db, cfg, source, view):
     if not records:
         return lines + [f"No {kind} observations here. Activity unknown."], False
     if source == "jira":
+        for row, item in zip(rows, items):
+            if item["locator"]["kind"] == "issue":
+                fields = json.loads(row["raw"])["fields"]
+                item["_labels_unavailable"] = not isinstance(fields.get("labels"), list)
         active = [r for r in records if r.get("status_category") in ("new", "indeterminate")]
         marks = sum(blocked.is_blocked(r, cfg) for r in active)
         unknown = len(records) - len(active) - sum(r.get("status_category") == "done" for r in records)
         lines.append(f"Outstanding in {len(records)} issues reviewed: {len(active)} open, {marks} marked blocked.")
+        missing = sum(blocked.unavailable(r, cfg) for r in active)
+        if missing:
+            lines.append(f"Blocker check unavailable for {missing} open issues.")
+        elif not any(blocked.names(cfg)):
+            lines.append("Blocker markers disabled.")
         if unknown:
             lines.append(f"Unknown status category on {unknown}.")
         lines.extend(_jira_detail(cfg, view, rows, items, active, start, observed))
@@ -139,8 +175,11 @@ def snapshot(cfg, view):
     sources = [s for s in knowledge_sources.configured(cfg) if s in knowledge.SOURCES]
     if view == "service-designer":
         sources.reverse()
-    if path.is_symlink() or not path.is_file():
-        return ["No verified local overview available."], False
+    if path.is_symlink():
+        raise ValueError
+    if not path.is_file():
+        return ["No verified local overview available."], [
+            _continuation(source, {"status": "not collected"}, False) for source in sources]
     # The product uses rollback journals. Avoid opening a WAL database, which
     # can create shared-memory files even for a read-only connection.
     with path.open("rb") as f:
@@ -151,15 +190,17 @@ def snapshot(cfg, view):
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         lines = []
-        jira = False
+        actions = []
         for source in sources:
-            facts, ok = _findings(db, cfg, source, view)
+            state = knowledge.status(db, cfg, [source])[source]
+            facts, ok = _findings(db, cfg, source, view, state)
             lines.extend(facts)
-            if source == "jira":
-                jira = ok
+            step = _continuation(source, state, ok)
+            if step:
+                actions.append(step)
         if not knowledge._unchanged(cfg):
             raise ValueError
-        return lines, jira
+        return lines, actions
 
 
 def run(explicit, perspective=None):
@@ -203,6 +244,8 @@ def run(explicit, perspective=None):
     except (Exception, SystemExit):
         sys.exit("Selected settings incomplete or invalid. Check the file or restore a backup. "
                  "No other settings used. Offline commands: pm help")
+    profile.update(cfg)
+    profile["_config_path"] = str(path)
     streams = len(cfg["workstreams"])
     print(f"{title} | All Jira projects in settings ({len(projects)}) | Workstreams {streams}")
     print("Saved scope only. No live check or comparison since your last visit.")
@@ -216,19 +259,20 @@ def run(explicit, perspective=None):
     if cfg.get("file_roots"):
         print("Folder evidence excluded. Use a private search to recheck file access.")
     try:
-        lines, verified = snapshot(cfg, view)
+        lines, steps = snapshot(cfg, view)
     except (Exception, SystemExit):
-        lines, verified = ["Local coverage unavailable. Check storage and settings."], False
+        lines, steps = ["Local coverage unavailable. Check storage and settings."], [("Review storage", "doctor --guided")]
     print(*lines, sep="\n")
     if streams:
         suggest(profile, purpose, action)
     else:
         suggest(profile, "Assess the connected project", "assess")
         suggest(profile, "Add a workstream", "setup --guided")
-    if not verified and projects:
-        suggest(profile, "If approved, index Jira locally for next visit",
-                "knowledge sync --source jira")
-    elif verified:
+    if steps:
+        for reason, operation in steps:
+            suggest(profile, reason, operation)
+        suggest(profile, "After verification return to this overview", "--perspective " + view)
+    else:
         suggest(profile, "Review coverage and omissions", "knowledge status")
     if streams:
-        print("See other perspectives\n  pm help roles")
+        suggest(profile, "See other perspectives", "help roles")

@@ -61,7 +61,7 @@ MINIMAL = textwrap.dedent("""\
 class Folder:
     def __enter__(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.dir = self._tmp.name
+        self.dir = os.path.realpath(self._tmp.name)
         self.path = os.path.join(self.dir, "config.yaml")
         return self
 
@@ -99,7 +99,7 @@ class FillTests(unittest.TestCase):
             self.assertIn("secret-token", text)
             self.assertIn("audiences.work", shown)
             self.assertIn("lint.estimate_types", shown)
-            self.assertIn("pm setup --review", shown)
+            self.assertIn("setup --review", shown)
             self.assertNotIn("secret-token", shown)
             self.assertEqual(text, _filled_template())
             again = _update(f.path)
@@ -131,7 +131,7 @@ class FillTests(unittest.TestCase):
             f.write(_without(_filled_template(), WORK))
             shown = _update(f.path, dry_run=True)
             self.assertNotIn(WORK, f.read())
-            self.assertIn("+  work:", shown)
+            self.assertIn("audiences.work", shown)
             self.assertIn("Would add", shown)
             self.assertFalse(os.path.exists(ct.record_path(f.path)))
 

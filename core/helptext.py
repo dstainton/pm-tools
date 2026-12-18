@@ -332,19 +332,22 @@ def _help_line(action):
     return text
 
 
-def discovery_page(role=None, subs=None):
+def discovery_page(role=None, subs=None, prefix="pm"):
+    suffix = prefix[2:] if prefix else ""
     lines = ["usage: pm", "Open a read-only overview. Each task returns to the shell.", "",
-             "Connect or change one setting   pm setup --guided",
-             "Check access or repair sign-in  pm doctor --guided",
-             "Review numbered work            pm today",
-             "Capture a thought privately     pm note",
-             "Return to saved work            pm knowledge resume",
-             "Check source coverage           pm knowledge status",
-             "Prepare a sprint report         pm report --sprint",
-             "Choose a working perspective    pm help roles",
+             "Connect or change one setting   pm setup --guided" + suffix,
+             "Check access or repair sign-in  pm doctor --guided" + suffix,
+             "Review numbered work            pm today" + suffix,
+             "Capture a thought privately     pm note" + suffix,
+             "Return to saved work            pm knowledge resume" + suffix,
+             "Check source coverage           pm knowledge status" + suffix,
+             "Prepare a sprint report         pm report --sprint" + suffix,
+             "Choose a working perspective    " + (prefix or "pm") + " help roles",
              "All commands                    pm help all",
              "Example and complete syntax     pm report -h",
              "                                pm report -h --advanced"]
+    if not prefix:
+        lines.insert(2, "Syntax examples only. Keep the original folder and supply the selected file with --config.")
     if role in ROLE_COMMANDS:
         lines.extend(["", ROLE_BLURB[role], "  " + ", ".join("pm " + n for n in ROLE_COMMANDS[role])])
     return "\n".join(lines) + "\n"
@@ -386,12 +389,12 @@ def all_page(subs):
     return "\n".join(lines).rstrip() + "\n"
 
 
-def roles_page():
+def roles_page(prefix="pm"):
     lines = [
         "usage: pm help roles",
         "",
-        "For one visit use pm --perspective scrum-master",
-        "To save use pm setup --perspective analyst",
+        f"For one visit use {prefix} --perspective scrum-master" if prefix else "Keep the same profile and folder.",
+        f"To save use {prefix} setup --perspective analyst" if prefix else "Select the file with --config before saving a perspective.",
         "Choose mixed, pm, analyst, scrum-master, developer or service-designer.",
         "The separate role setting controls help and default reports.",
         "",

@@ -79,3 +79,8 @@ def briefs_dir(cfg):
 
 def schedule_path(cfg):
     return _join(local_dir(cfg), "schedule.json")
+
+
+def depends_on_folder(cfg):
+    """Moving the shell can select another store even with a pinned profile."""
+    return any(not os.path.isabs(path) for path in (local_dir(cfg), shared_dir(cfg), today_path(cfg)))
