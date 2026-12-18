@@ -36,6 +36,20 @@ def location(pipx, key):
     return Path(value)
 
 
+def backend_args(pipx):
+    """Choose pip for this invocation only. Existing venv metadata wins in pipx."""
+    if os.environ.get("PIPX_DEFAULT_BACKEND", "").strip() not in ("", "pip"):
+        sys.exit("Unsupported pipx backend. Use a pip-backed environment. Nothing replaced.")
+    options = subprocess.check_output([*pipx, "install", "--help"], text=True)
+    if "--backend" in options:
+        return ["--backend", "pip"]
+    # Before selectable backends, pipx used pip exclusively.
+    version = subprocess.check_output([*pipx, "--version"], text=True).strip()
+    if re.fullmatch(r"1\.[0-8]\.\d+", version):
+        return []
+    sys.exit("Cannot verify the pipx backend. Check your pipx version. Nothing replaced.")
+
+
 def ownership(pipx, expected=None):
     folder = location(pipx, "PIPX_HOME") / "venvs" / "pm-tools"
     bin_dir = location(pipx, "PIPX_BIN_DIR")
@@ -50,6 +64,8 @@ def ownership(pipx, expected=None):
         if metadata.is_symlink() or not metadata.is_file():
             sys.exit("Missing pipx ownership. Ask the installation owner before replacing anything.")
         record = json.loads(metadata.read_text(encoding="utf-8"))
+        if record.get("backend", "pip") != "pip":
+            sys.exit("Existing pipx backend cannot verify the wheel digest. Keep this environment intact.")
         package = record["main_package"]
         suffix = ".exe" if os.name == "nt" else ""
         if (package["package"] != "pm-tools" or package.get("suffix") or package.get("pinned")
@@ -87,6 +103,7 @@ def ownership(pipx, expected=None):
 
 def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None):
     wheel, version = check_wheel(wheel, digest)
+    backend = backend_args(pipx)
     bin_dir, current = ownership(pipx, expected)
     if current:
         origin = str(current["package_or_url"])
@@ -97,13 +114,14 @@ def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None)
             print("Installed SHA-256 " + current["_digest"])
         if not replace and (current["package_version"] != version or current.get("_digest") != digest.lower()):
             sys.exit("Review the installed version first. Use --replace for upgrade or rollback.")
+    print("Installation backend: pip")
     print(f"Target {version} from {wheel.name} (SHA-256 {digest.lower()})", flush=True)
     if preview:
         print("Preview only. Settings and software unchanged.")
         return
     if not current or replace:
         print("Installing in an isolated pipx environment. Existing working data stays in place.", flush=True)
-        subprocess.run([*pipx, "install", *(["--force"] if current else []), str(wheel)], check=True)
+        subprocess.run([*pipx, "install", *backend, *(["--force"] if current else []), str(wheel)], check=True)
     else:
         print("Version already installed. Nothing installed or removed.")
     _, after = ownership(pipx)

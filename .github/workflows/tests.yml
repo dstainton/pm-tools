@@ -46,9 +46,10 @@ jobs:
       - name: Use a runner-owned Python for pipx on Linux and macOS
         if: runner.os != 'Windows'
         run: |
-          # Keep uv off PATH so pipx uses pip and records the wheel digest.
+          # Exercise pipx with uv available. The installer must select pip.
           python -m pip install --target "$RUNNER_TEMP/bootstrap" uv
           "$RUNNER_TEMP/bootstrap/bin/uv" venv --managed-python --python 3.13 --seed "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/bootstrap/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - run: python -m pip install pipx
       - uses: actions/checkout@v4

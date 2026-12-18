@@ -9,6 +9,9 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $false
+if ($env:PIPX_DEFAULT_BACKEND -and $env:PIPX_DEFAULT_BACKEND.Trim() -cne "pip") {
+    throw "Unsupported pipx backend. Use a pip-backed environment. Nothing replaced."
+}
 $handoff = "Ask IT for approved Python 3.9+ with pip, pipx, user PATH access and permission to run this reviewed script."
 $python = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $python) { throw $handoff }

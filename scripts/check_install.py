@@ -32,8 +32,8 @@ def check(candidate=None, baseline=None):
         env["PATH"] = os.pathsep.join([str(bin_dir)] + [
             p for p in env["PATH"].split(os.pathsep) if not shutil.which("pm", path=p)])
 
-        def run(*args, fail=False):
-            result = subprocess.run(args, cwd=home, env=env, capture_output=True, stdin=subprocess.DEVNULL,
+        def run(*args, fail=False, cwd=home):
+            result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, stdin=subprocess.DEVNULL,
                                     encoding="utf-8", errors="replace", timeout=300)
             if bool(result.returncode) != fail:
                 raise AssertionError(f"{args[0]} exit {result.returncode}: {result.stdout} {result.stderr}")
@@ -136,37 +136,74 @@ def check(candidate=None, baseline=None):
         run(app, "init")
         if not windows and not baseline:
             assert "Sample settings" in terminal()
+        profile = profile.with_name("selected profile.yaml")
         profile.write_text("""# retained
 config_version: 7
 jira: {base_url: https://example.invalid, project: APP, email: user@example.invalid, api_token: '${ENV:APP_TOKEN}'}
 workstreams:
   - {abbrev: RT, name: Routing, components: [Routing]}
+  - {abbrev: EX, name: Export, components: [Export]}
 role: partner
 custom: 17
 """, encoding="utf-8")
         st = profile.parent
         env["PM_CONFIG"] = str(profile)
-        run(app, "note", "--follow-up", "synthetic")
-        (st / "private").mkdir(exist_ok=True)
-        for name, value in {
-            "today.json": {"actions": [{"n": 27}]},
-            "changes.json": {"_through": "2026-01-01"},
-            "private/saved-routing.json": {"kind": "question", "question": "routing"},
-            "report_state.json": {"RT": {"last": "2026-01-01"}},
-            "schedule.json": {"jobs": [{"name": "today", "kind": "weekday", "time": "08:00",
-                                         "command": "today", "days": ["Mon"]}]},
-        }.items():
-            (st / name).write_text(json.dumps(value))
-        run(app, "knowledge", "status", "--json")
+        if baseline:
+            run(app, "note", "--follow-up", "synthetic")
+        else:
+            output = run(app, "note", "synthetic")
+            command, = [line.strip() for line in output.splitlines() if "--follow-up" in line]
+            assert command == f"pm --config '{profile}' inbox edit 1 --follow-up", command
+            # Execute the reviewed synthetic line in a new shell in another folder.
+            shell = ["pwsh", "-NoProfile", "-Command"] if windows else ["sh", "-c"]
+            run(*shell, command, cwd=shadow)
+        interpreter = home / "pipx/venvs/pm-tools" / ("Scripts/python.exe" if windows else "bin/python")
+
+        def installed_check(mode):
+            run(interpreter, "-I", "-X", "utf8", ROOT / "scripts/check_retained.py", mode)
+
+        installed_check("seed")
+        run(app, "knowledge", "ask", "routing", "--workstream", "RT", "--source", "jira",
+            "--project", "APP", "--lexical", "--save", "routing", "--json")
+
+        def usable(stage):
+            installed_check("verify")
+            for args in ((), ("--config", profile)):
+                note = run(app, *args, "inbox", "list", "1")
+                assert "synthetic" in note and "Private follow-up" in note, note
+            resumed = json.loads(run(app, "knowledge", "resume", "routing", "--json"))
+            assert resumed["scope"] == {"workstream": "RT", "project": "APP", "source": "jira"}, resumed
+            assert resumed["citations"] and resumed["resumed"]["question"] == "routing"
+            assert "APP-1" in run(app, "do", "27", "--dry-run")
+            run(app, "do", "26", "--dry-run", fail=True)
+            assert "08:00" in run(app, "schedule")
+            print(stage, "retained work usable", flush=True)
+
+        usable("Before replacement")
 
         def retained():
             return {p.relative_to(st): digest(p) for p in st.rglob("*") if p.is_file() and "locks" not in p.parts}
 
         old = retained()
+        # Reject even an explicitly approved replacement with a non-pip backend.
+        metadata = home / "pipx/venvs/pm-tools/pipx_metadata.json"
+        protected = [metadata, interpreter, app, bin_dir / ("pm-tools.exe" if windows else "pm-tools")]
+        before = [digest(path) for path in protected]
+        original_backend = env.get("PIPX_DEFAULT_BACKEND")
+        env["PIPX_DEFAULT_BACKEND"] = "uv"
+        install(candidate, replace=True, fail=True)
+        if original_backend is None:
+            env.pop("PIPX_DEFAULT_BACKEND")
+        else:
+            env["PIPX_DEFAULT_BACKEND"] = original_backend
+        assert before == [digest(path) for path in protected] and retained() == old
+        usable("Rejected backend")
+        assert retained() == old
         if baseline:
             if not windows:
                 terminal()
             install(candidate, replace=True)
+            usable("Upgrade")
         launches(version)
         assert retained() == old
         if not windows:
@@ -192,14 +229,17 @@ custom: 17
                 install(baseline, replace=True)
             else:
                 run(app, "update", "--wheel", baseline, "--sha256", digest(baseline), "--code-only")
-            assert "synthetic" in run(app, "inbox")
+            usable("Rollback")
+            assert retained() == old
             install(candidate, replace=True)
+            usable("Second upgrade")
         uninstall()
         assert retained() == old
         install(candidate)
         launches(version)
         assert retained() == old
-        assert "synthetic" in run(app, "inbox")
+        usable("Reinstall")
+        assert retained() == old
         uninstall()
         print("Lifecycle and retained data verified.", flush=True)
 
