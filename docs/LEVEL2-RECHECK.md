@@ -1,5 +1,25 @@
 # Level 2 | Assignment coverage
 
+## Assignment failures and recovery
+
+2026-12-18. Independent review of [8b701d6](https://github.com/dstainton/pm-tools/commit/8b701d6a21dc203f28abc3f59b1b4692698915b9) confirmed the four UTC cases below. Two R5 corrections return for independent review on [PR #132](https://github.com/dstainton/pm-tools/pull/132). R1 through R4 and R6 through R10 remain cleared. The candidate remains unpublished.
+
+The [CLI tests](../tests/test_me_coverage.py) use disposable profiles and synthetic Jira responses. The snapshot used `pm me --plain --refresh`. The date and sprint summaries added `--since 2026-12-01` and `--workstream WT --sprint open` respectively. For each selection, detailed searches returned HTTP 401, 403 or 503 after a valid report. Sprint membership, board and sprint checks succeeded.
+
+| Installed build | Result in all nine cases |
+|---|---|
+| 07247eb | Stopped on the first failed search, explained the cause and preserved the file. |
+| 8b701d6 | Exited successfully and replaced the report with no findings. |
+| R5 correction | Exited unsuccessfully, identified each failed search and preserved the file byte for byte. |
+
+The corrected snapshot attempted one detailed search. Each summary attempted both. A first run with access denied created no report. After recovery, `--cached` fetched the affected searches again. The terminal distinguished sign-in, permission and service failures without printing the synthetic secret or response body. When a search succeeded or an earlier page supplied usable findings, the terminal and Markdown kept the evidence and identified the failed search with [recovery guidance](EVERYDAY.md#check-assignments-and-blockers).
+
+With a maximum of two and page size one, ALT-13 and ALT-14 arrived on successive pages with the same continuation token. Both builds flagged limited coverage and retained the two findings. After restoring valid pagination and replacing ALT-14 with ALT-20, 8b701d6 reused ALT-14. The correction made two completed-work requests and no open search on `--cached`, showing ALT-20. A valid continuation at the limit and a confirmed final page at that limit both needed zero assignment requests on subsequent reuse. Only the capped result carried a warning. The three scope and sprint checks remain live.
+
+All 83 focused checks passed locally. All ten assignment tests also passed against the installed candidate, including the four UTC cases below. The PR records full suite and hosted checks. Live Jira and workplace permissions remain unverified.
+
+## Historical verification at 8b701d6
+
 2026-12-18. This correction on [PR #132](https://github.com/dstainton/pm-tools/pull/132) follows the independent review of [07247eb](https://github.com/dstainton/pm-tools/commit/07247ebb2d21f36737910ed731e55211d30651f0). The reviewer cleared R1 to R4 and R6 to R10 and confirmed the earlier R5 fixes. The remaining R5 question concerns incomplete assignment searches. The PR records the final revision and local and hosted results. Independent review and product owner acceptance remain open.
 
 ## Bounded assignment searches

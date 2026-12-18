@@ -162,6 +162,10 @@ Personal summaries use UTC calendar dates, including both displayed dates. A win
 
 **If the summary says “Incomplete evidence”**, check which search is affected. A search for completions includes a day on either side to account for Jira time zones. An issue outside the displayed dates can use up part of the search limit before the date check. A blank section can therefore mean that no matching work was retrieved. Open assignments can also be partial. The warning stays in the saved report.
 
-Check the missing work in Jira or select a narrower workstream and retry with `--refresh`. Refresh keeps the configured limits. `--cached` retains the warning on a limited result. It can still contact Jira to verify scope and sprint dates or replace an unusable cache entry.
+**If the search reached its limit**, check the missing work in Jira or select a narrower workstream and retry with `--refresh`. Refresh keeps the configured limits. `--cached` retains the warning on a limited result.
+
+**If a search failed**, check the message for that search. Check your credentials for a sign-in failure or your permissions for access denied. For a temporary outage or inconsistent pages, retry when Jira is available. Repeat the same command with `--refresh`. Even `--cached` can contact Jira to retry a failed search or verify scope and sprint dates.
+
+If all required searches fail and there are no usable findings, the command exits unsuccessfully. It leaves an existing report unchanged and creates no new report. Check the date before relying on an older file. When a search succeeds or earlier pages contain usable work, the report keeps that evidence and flags any failed search. A verified empty result is a successful check.
 
 Use `pm daily --print` to see the saved Daily Scrum report in the terminal. It checks retrieved work in progress. Personal snapshots check open assignments and the overview checks its bounded sample. All use exact, case-insensitive `blocked.statuses` and `blocked.labels` matches. Defaults are `Blocked` and `blocked`. An empty list disables that marker. Missing enabled inputs can leave a check unavailable. A confirmed marker count cannot establish that other work is clear.

@@ -153,9 +153,11 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         key = cache_key(kind, jql, _field_list(fields), expand, max_items)
         hit = cache.get(key)
         if label:
+            # Earlier partial entries did not check for a repeated token at the cap.
             if (isinstance(hit, dict) and type(hit.get("complete")) is bool
                     and isinstance(hit.get("issues"), list)
-                    and (not max_items or len(hit["issues"]) <= max_items)):
+                    and (not max_items or len(hit["issues"]) <= max_items)
+                    and (hit["complete"] or (hit.get("capped") is True and len(hit["issues"]) == max_items))):
                 if not hit["complete"]:
                     report_limits.add(label)
                 return hit["issues"]
@@ -168,6 +170,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
     membership_keys = set() if cfg.get("_require_complete_keys") and fields == ["key"] else None
     complete, reason = False, ""
     capped = False
+    failure = None
     while True:
         size = min(page_size, max_items - len(issues)) if label and max_items else page_size
         body = {"jql": jql, "fields": _field_list(fields), "maxResults": size}
@@ -187,7 +190,8 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
                 raise
             if not with_metadata and report_limits is None:
                 raise
-            reason = f"Jira search failed: {type(exc).__name__}: {explain(exc)}"
+            failure = explain(exc)
+            reason = f"Jira search failed: {type(exc).__name__}: {failure}"
             break
 
         pages += 1
@@ -221,6 +225,9 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         if len(issues) > len(page):
             from core import progress
             progress.note(f"{len(issues)} issues")
+        if next_token and next_token in seen_tokens:
+            reason = "Jira repeated a continuation token"
+            break
         if max_items and len(issues) >= max_items:
             complete = not bool(next_token) and len(issues) == max_items
             if not complete:
@@ -233,9 +240,6 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         if not page:
             reason = "Jira returned an empty page with a continuation token"
             break
-        if next_token in seen_tokens or next_token == token:
-            reason = "Jira repeated a continuation token"
-            break
         seen_tokens.add(next_token)
         token = next_token
 
@@ -245,11 +249,13 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
                 "pages": pages, "count": len(result)}
     if report_limits is not None and not complete:
         report_limits.add(label or "Jira")
+        if label and not capped and "_search_failures" in cfg:
+            cfg["_search_failures"][label] = failure or "Jira returned inconsistent search pages."
     if cache is not None and key is not None:
         if label:
             # An interrupted refresh must not leave a previous all-clear reusable.
             # None is a cache miss. Never store error responses or continuation tokens.
-            cache.put(key, {"issues": audience.report_cache_record(result), "complete": complete}
+            cache.put(key, {"issues": audience.report_cache_record(result), "complete": complete, "capped": capped}
                       if complete or capped else None)
         elif report_limits is None or complete:
             cache.put(key, audience.report_cache_record(result) if report_limits is not None else result)

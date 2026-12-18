@@ -58,13 +58,27 @@ def _project_clause(cfg):
     return f"project in ({joined})"
 
 
-def _coverage(limits):
+def _failure_guidance(failures):
+    lines = [f"Search for {name} failed. {message}" for name, message in failures.items()]
+    lines.append("Retry with --refresh when Jira is available and you have access.")
+    return lines
+
+
+def _no_report(failures):
+    sys.exit("\n".join(["No report written. Any existing report is unchanged.", *_failure_guidance(failures)]))
+
+
+def _coverage(limits, failures=None):
     if not limits:
         return []
     lines = ["Incomplete evidence for " + ", ".join(sorted(limits)) + "."]
-    if _OPEN in limits or _FINISHED in limits:
-        lines.append("A search limit or an unfinished request may hide assignments.")
-    lines.append("Check Jira for missing work or narrow the scope and run again with --refresh.")
+    if failures:
+        lines.extend(_failure_guidance(failures))
+    remaining = set(limits).difference(failures or {})
+    if _OPEN in remaining or _FINISHED in remaining:
+        lines.append("A search limit may hide assignments.")
+    if remaining:
+        lines.append("Check Jira for missing work or narrow the scope and run again with --refresh.")
     return lines
 
 
@@ -166,7 +180,7 @@ def _subject(person):
     return "Your"
 
 
-def render_snapshot(cfg, issues, person, today, sprint, *, limits=()):
+def render_snapshot(cfg, issues, person, today, sprint, *, limits=(), failures=None):
     in_sprint = set()
     sprint_name = ""
     sprint_goal = ""
@@ -182,7 +196,7 @@ def render_snapshot(cfg, issues, person, today, sprint, *, limits=()):
         f"_{today.isoformat()}_",
         "",
         "Snapshot. This is where the work stands, not what changed since last time.",
-        *_coverage(limits),
+        *_coverage(limits, failures),
         "",
     ]
     if sprint_name and any((issue.get("key") in in_sprint) for issue in issues):
@@ -253,7 +267,7 @@ def render_summary(cfg, open_issues, finished, person, window, today):
         heading,
         f"_{window.get('label') or 'window'} · {today.isoformat()}_",
         f"Activity from {start_day} through {end_day} inclusive (UTC).",
-        *_coverage(limits),
+        *_coverage(limits, window.get("failures")),
         "",
         "## Finished",
         "",
@@ -328,10 +342,13 @@ def run(cfg, args):
     jira = cfg.get("jira") or cfg
     _summary_default(cfg, args)
     limits = set()
-    open_jira = dict(jira, _report_limits=limits, _search_label=_OPEN)
+    failures = {}
+    open_jira = dict(jira, _report_limits=limits, _search_failures=failures, _search_label=_OPEN)
     open_jql = f"{clause} AND {queries.render(cfg, 'status.open')} AND {project_clause}"
     if not _wants_summary(args):
         issues = sources.fetch_jira_detailed(open_jira, open_jql)
+        if _OPEN in failures and not issues:
+            _no_report(failures)
         keys = _in_open_sprint(cfg, clause, project_clause)
         sprints = []
         try:
@@ -348,7 +365,7 @@ def run(cfg, args):
         current = dict(sprints[0]) if sprints else {}
         if current:
             current["keys"] = keys
-        text = render_snapshot(cfg, issues, person, today, current or None, limits=limits)
+        text = render_snapshot(cfg, issues, person, today, current or None, limits=limits, failures=failures)
         _write(cfg, args, f"me_snapshot_{today.isoformat()}.md", text)
         return
 
@@ -359,6 +376,7 @@ def run(cfg, args):
     except window_core.WindowError as exc:
         sys.exit(str(exc))
     window["limitations"] = limits
+    window["failures"] = failures
     open_issues = sources.fetch_jira_detailed(open_jira, open_jql)
     start = window["start"].isoformat()
     done = queries.render(cfg, "status.done")
@@ -370,7 +388,7 @@ def run(cfg, args):
     since = queries.render(cfg, "release_notes.since", since=(window["start"] - day).isoformat())
     finished_jql = (f'{clause} AND {done} AND ({since}) AND {project_clause}'
                     f' AND resolved < "{before.date() + day}"')
-    finished_jira = dict(jira, _report_limits=limits, _search_label=_FINISHED)
+    finished_jira = dict(open_jira, _search_label=_FINISHED)
     finished = []
     for issue in sources.fetch_jira_detailed(finished_jira, finished_jql, include_resolution=True):
         resolved = sources.parse_timestamp(issue.get("resolutiondate"))
@@ -378,6 +396,8 @@ def run(cfg, args):
             limits.add("resolution dates")
         elif cutoff <= resolved < before:
             finished.append(issue)
+    if _OPEN in failures and _FINISHED in failures and not open_issues and not finished:
+        _no_report(failures)
     if any(sources.parse_timestamp(row.get("updated")) is None for row in open_issues + finished):
         limits.add("update and comment dates")
     comments.attach(cfg, dict(jira, _report_limits=limits), open_issues + finished,

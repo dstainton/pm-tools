@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When all assignment searches fail and there are no usable findings, `pm me` [leaves the saved report unchanged](docs/EVERYDAY.md#check-assignments-and-blockers) and exits unsuccessfully. Partial reports identify failed searches. A repeated page token at the retrieval limit forces a fresh check of that search.
+
 - `pm me` now identifies [incomplete assignment searches](docs/LEVEL2-RECHECK.md#bounded-assignment-searches) in the terminal and saved Markdown, including cached results. The configured limit still applies before UTC date filtering.
 
 - [Second independent review](docs/LEVEL2-RECHECK.md) stops unconfirmed publishing steps, clarifies sprint numbers and Jira IDs, and includes the full last UTC day in assignment summaries. The overview offers at most three next actions. Legacy Teams connectors are retired.

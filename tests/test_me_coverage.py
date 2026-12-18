@@ -61,23 +61,28 @@ class AssignmentCoverage(unittest.TestCase):
         cfg = yaml.safe_load(CONFIG.format(url=self.server.url, membership="  inherit_from_parent: false",
                                            sdx_component='"Routing"'))
         cfg["jira"].update(max_results=maximum, page_size=size)
+        cfg["jira"]["api_token"] = "synthetic-test-secret"
         cfg["products"][0]["project"] = "ALT"
         cfg["workstreams"] = [dict(cfg["workstreams"][0], abbrev="WT")]
         cfg["comments"] = dict(enabled=False)
         (self.root / "config.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
 
-    def invoke(self, mode, snapshot=False):
+    def run_cli(self, mode, selection):
         start = len(self.server.calls)
         env = dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root), PYTHONUTF8="1")
         env.pop("PM_CONFIG", None)
-        window = [] if snapshot else ["--sprint", "open"]
-        run = subprocess.run([*self.command, "me", "--workstream", "WT", *window, "--plain", mode],
+        run = subprocess.run([*self.command, "me", *selection, "--plain", mode],
                              cwd=self.root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertNotRegex(run.stdout + run.stderr, "synthetic-test-secret|private response|pm@example.com|Traceback")
+        return run, self.server.calls[start:]
+
+    def invoke(self, mode, snapshot=False):
+        window = [] if snapshot else ["--sprint", "open"]
+        run, calls = self.run_cli(mode, ["--workstream", "WT", *window])
         self.assertEqual(run.returncode, 0, run.stderr)
         path, = self.root.glob("me_snapshot_*.md" if snapshot else "me_summary_600_*.md")
         saved = path.read_text(encoding="utf-8")
         self.assertIn(path.name, run.stdout)
-        calls = self.server.calls[start:]
         queries = {"open": [], "finished": []}
         for method, url, *payload in calls:
             if method != "POST" or payload[0]["fields"] == ["key"]:
@@ -92,6 +97,134 @@ class AssignmentCoverage(unittest.TestCase):
                 self.assertIn('resolved < "2026-12-16"', body["jql"])
             queries[kind].append(body["maxResults"])
         return run.stdout, saved, queries
+
+    def test_total_failure_preserves_reports_and_rechecks_failed_searches(self):
+        self.configure(2, 1)
+        for selection, searches, scope_checks, pattern in [
+                ([], 1, 0, "me_snapshot_*.md"),
+                (["--since", "2026-12-01"], 2, 0, "me_summary_2026-12-01_*.md"),
+                (["--workstream", "WT", "--sprint", "open"], 2, 3, "me_summary_600_*.md")]:
+            self.opened = [issue(7, "2026-12-13T12:00:00Z", done=False)]
+            self.done = [issue(13, "2026-12-13T12:00:00Z")]
+            self.faults = {(kind, 0): ({"message": "private response"}, 403)
+                           for kind in ("open", "finished")}
+            run, _ = self.run_cli("--refresh", selection)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertFalse(list(self.root.glob(pattern)))
+            self.faults.clear()
+            run, _ = self.run_cli("--refresh", selection)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            path, = self.root.glob(pattern)
+            self.assertIn("ALT-7", path.read_text(encoding="utf-8"))
+            for status, message in [(401, "Sign-in failed. Check your credentials."),
+                                    (403, "Access denied. Check your permissions."),
+                                    (503, "Temporary service failure.")]:
+                with self.subTest(selection=selection, status=status):
+                    self.faults = {(kind, 0): ({"message": "private response"}, status)
+                                   for kind in ("open", "finished")}
+                    before = {p: p.read_bytes() for p in self.root.glob("me_*.md")}
+                    run, calls = self.run_cli("--refresh", selection)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertEqual(len(calls), scope_checks + searches)
+                    self.assertEqual(sum(c[0] == "POST" and c[2]["fields"] != ["key"] for c in calls), searches)
+                    self.assertEqual(run.stderr.count(message), searches)
+                    self.assertIn("open assignments", run.stderr)
+                    self.assertEqual("completed work" in run.stderr, searches == 2)
+                    self.assertIn("No report written", run.stderr)
+                    self.assertIn("--refresh", run.stderr)
+                    self.assertNotIn("Written to", run.stdout)
+                    self.assertEqual({p: p.read_bytes() for p in self.root.glob("me_*.md")}, before)
+
+                    self.faults.clear()
+                    self.opened = [issue(status, "2026-12-13T12:00:00Z", done=False)]
+                    run, calls = self.run_cli("--cached", selection)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(sum(c[0] == "POST" and c[2]["fields"] != ["key"] for c in calls), searches)
+                    for text in (run.stdout, path.read_text(encoding="utf-8")):
+                        self.assertIn(f"ALT-{status}", text)
+                        self.assertNotIn("Incomplete evidence", text)
+
+    def test_partial_summary_keeps_successful_search_and_explains_failure(self):
+        self.configure(2, 1)
+        self.done = [issue(13, "2026-12-13T12:00:00Z")]
+        for failed, status, label, cause in [("open", 403, "open assignments", "Check your permissions"),
+                                             ("finished", 401, "completed work", "Check your credentials")]:
+            self.faults = {(failed, 0): ({"message": "private response"}, status)}
+            screen, saved, queries = self.invoke("--refresh")
+            self.assertEqual(queries, {"open": [1], "finished": [1]})
+            for text in (screen, saved):
+                self.assertIn(f"Incomplete evidence for {label}.", text)
+                self.assertIn(cause, text)
+                self.assertIn("--refresh", text)
+                self.assertNotRegex(text, "private response|synthetic-test-secret|narrow the scope")
+                self.assertIn("ALT-13" if failed == "open" else "Nothing open", text)
+            self.faults.clear()
+            screen, saved, queries = self.invoke("--cached")
+            self.assertEqual(queries[failed], [1])
+            self.assertEqual(sum(map(len, queries.values())), 1)
+            for text in (screen, saved):
+                self.assertNotIn("Incomplete evidence", text)
+                self.assertIn("ALT-13", text)
+
+    def test_snapshot_keeps_earlier_page_and_retries(self):
+        self.configure(2, 1)
+        self.opened = [issue(n, "2026-12-13T12:00:00Z", done=False) for n in (7, 8)]
+        self.faults["open", 1] = ({"message": "private response"}, 503)
+        for mode in ("--refresh", "--cached"):
+            screen, saved, queries = self.invoke(mode, snapshot=True)
+            self.assertEqual(queries, {"open": [1, 1], "finished": []})
+            for text in (screen, saved):
+                self.assertIn("ALT-7", text)
+                if mode == "--refresh":
+                    self.assertIn("Incomplete evidence for open assignments", text)
+                    self.assertIn("Temporary service failure", text)
+                    self.assertIn("--refresh", text)
+                    self.assertNotRegex(text, "private response|ALT-8")
+                else:
+                    self.assertIn("ALT-8", text)
+                    self.assertNotIn("Incomplete evidence", text)
+            self.faults.clear()
+
+    def test_repeated_token_at_limit_invalidates_only_the_affected_search(self):
+        self.configure(2, 1)
+        self.done = [issue(n, "2026-12-13T12:00:00Z") for n in (13, 14, 19)]
+        self.faults["finished", 1] = (dict(issues=[self.done[1]], isLast=False, nextPageToken="1"),)
+        screen, saved, queries = self.invoke("--refresh")
+        self.assertEqual(queries, {"open": [1], "finished": [1, 1]})
+        for text in (screen, saved):
+            self.assertIn("Incomplete evidence for completed work", text)
+            self.assertIn("inconsistent search pages", text)
+            self.assertIn("--refresh", text)
+            self.assertEqual(set(re.findall(r"\bALT-\d+\b", text)), {"ALT-13", "ALT-14"})
+        self.faults.clear()
+        self.done[1] = issue(20, "2026-12-13T12:00:00Z")
+        for capped in (True, False):
+            if not capped:
+                self.done.pop()
+            for mode, pages in [("--cached" if capped else "--refresh", [1, 1]), ("--cached", [])]:
+                screen, saved, queries = self.invoke(mode)
+                self.assertEqual(queries["finished"], pages)
+                self.assertEqual(queries["open"], [1] if mode == "--refresh" else [])
+                for text in (screen, saved):
+                    self.assertEqual(set(re.findall(r"\bALT-\d+\b", text)), {"ALT-13", "ALT-20"})
+                    self.assertEqual("Incomplete evidence for completed work" in text, capped)
+                    self.assertNotIn("inconsistent search pages", text)
+
+    def test_legacy_cache_rechecks_only_unproven_partial_entries(self):
+        self.configure(2, 1)
+        self.done = [issue(n, "2026-12-13T12:00:00Z") for n in (13, 14, 19)]
+        self.invoke("--refresh")
+        for path in (self.root / "cache").glob("*.json"):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(record["payload"], dict):
+                record["payload"].pop("capped", None)
+                path.write_text(json.dumps(record), encoding="utf-8")
+        self.done.pop(1)
+        screen, saved, queries = self.invoke("--cached")
+        self.assertEqual(queries, {"open": [], "finished": [1, 1]})
+        for text in (screen, saved):
+            self.assertIn("ALT-19", text)
+            self.assertNotRegex(text, "ALT-14|Incomplete evidence")
 
     def test_utc_margin_and_final_page_at_the_cap(self):
         for eligible, limit, size, expected, pages in [

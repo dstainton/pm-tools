@@ -297,7 +297,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
 | `pm triage` | Everything waiting on a decision from you, with the action that clears each one. |
 | `pm daily` | What moved since yesterday, and work in progress. |
-| `pm me` | Your open tickets. [Sprint summaries](EVERYDAY.md#check-assignments-and-blockers) use the selected projects and inclusive UTC dates. Choose `--sprint 138`, `--sprint "ALT Sprint 138"` or `--sprint id:905`. The terminal and file flag incomplete open and completed searches separately. Each search respects `jira.max_results` before local date filtering. |
+| `pm me` | Your open tickets. [Sprint summaries](EVERYDAY.md#check-assignments-and-blockers) use the selected projects and inclusive UTC dates. Choose `--sprint 138`, `--sprint "ALT Sprint 138"` or `--sprint id:905`. The terminal and file flag incomplete open and completed searches separately. Each search respects `jira.max_results` before local date filtering. If all required searches fail without usable findings, the command exits with a nonzero status and leaves the report untouched. |
 
 **Backlog quality**
 
