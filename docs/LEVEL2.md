@@ -2,6 +2,8 @@
 
 2026-12-18. The unpublished 0.19.0rc1 candidate starts from 0.18.0 at `b8513148545061b2476053f577b1898a5e867304` on `work`. The checkout was clean. See [build and verification](CONTRIBUTING.md#candidate-build), [installation and rollback](../INSTALL.md), [design](ARCHITECTURE.md) and [proposed convention](decisions/0004-terminal-entry.md). Owner acceptance and [M1.3 observation](ADOPTION.md) are pending.
 
+[Candidate verification and six terminal sessions](LEVEL2-REVIEW.md)
+
 ## Command inventory
 
 Both `pm` and `pm-tools` retain the same 32 entries. The plain interactive launch now shows an overview. A redirected launch and explicit help show orientation. Use `pm help all`, `pm help roles`, `pm help report` or `pm report -h --advanced`. No command was added for a persona.
@@ -82,4 +84,4 @@ These are synthetic regression and walkthrough criteria. The module names below 
 
 The overview samples up to 100 eligible records per source including history, so a large inventory may show few issues. Files require separate access checks. Unknown assignment, sprint goals, capacity and authorization cannot be inferred from a local status. Use the indicated direct command when permitted. The scan window describes recorded edits and transitions. There is no new last-visit checkpoint.
 
-The Linux check exercises real package installation and replacement in a disposable account directory. It simulates an interrupted installation by moving a launcher, checking refusal, then restoring it. No mid-write process kill, production credentials, external publication, real scheduler registration, independent adoption or assistive technology observation was attempted. Inspect the review evidence for actual runs, timings and outstanding platforms.
+The Linux check exercises real package installation and replacement in a disposable account directory. It simulates an interrupted installation by moving a launcher, checking refusal, then restoring it. For a separate installation interrupt trial see the [candidate verification](LEVEL2-REVIEW.md). No production credentials, external publication, real scheduler registration, independent adoption or assistive technology observation was attempted. Inspect the review evidence for actual runs, timings and outstanding platforms.
