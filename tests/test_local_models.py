@@ -352,11 +352,22 @@ class CatalogTests(unittest.TestCase):
         again = migrations.to_version_7(updated)
         self.assertEqual(again.count("local_models:"), 1)
 
-    def test_api_key_is_redacted_in_an_update_preview(self):
-        shown = update.redact('  api_key: "${ENV:LOCAL_KEY}"\n  name: "qwen"\n')
-        self.assertNotIn("super-secret", shown)
-        self.assertIn("qwen", shown)
-        self.assertIn("<redacted>", shown)
+    def test_update_preview_hides_model_settings_and_key_references(self):
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "config.yaml")
+            original = SHIPPED.replace('api_key: ""', 'api_key: "${ENV:LOCAL_KEY}"').replace(
+                'name: ""', 'name: "qwen"')
+            path.write_text(original, encoding="utf-8")
+            before = path.read_bytes()
+            with patch.dict(os.environ, LOCAL_KEY="super-secret"), patch("sys.stdout", new_callable=StringIO) as out:
+                update.upgrade_config(str(path), dry_run=True)
+            shown = out.getvalue()
+            self.assertIn("Would update", shown)
+            for value in ("super-secret", "LOCAL_KEY", "qwen"):
+                self.assertNotIn(value, shown)
+            self.assertEqual(path.read_bytes(), before)
 
 
 class SetupTests(unittest.TestCase):
