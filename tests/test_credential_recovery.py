@@ -25,7 +25,7 @@ class SignIn(TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name, "profile.yaml")
+        self.path = Path(folder.name).resolve() / "profile.yaml"
         self.note = Path(folder.name, "inbox.json")
         self.note.write_bytes(b"private-note")
         self.output = Terminal()

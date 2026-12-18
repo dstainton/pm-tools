@@ -361,7 +361,9 @@ class CliTestCase(unittest.TestCase):
         cls.jira.__exit__(None, None, None)
 
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="pm-e2e-")
+        # Use the full profile path for command examples, even when Windows
+        # supplies an 8.3 temporary directory such as RUNNER~1.
+        self.dir = os.path.realpath(tempfile.mkdtemp(prefix="pm-e2e-"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         self.write_config("config.yaml")
 

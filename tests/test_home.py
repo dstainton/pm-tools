@@ -22,7 +22,7 @@ class Overview(unittest.TestCase):
         fixture = self.fixture = test_knowledge.EvidenceTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        self.path = fixture.path / "example profile.yaml"
+        self.path = fixture.path.resolve() / "example profile.yaml"
         self.path.write_text(yaml.safe_dump(fixture.cfg))
         fixture.cfg = config.load_config(self.path)
         fixture.events[0].update(created=knowledge.now(), items=[dict(field="status", fromString="A", toString="B")])
@@ -166,5 +166,5 @@ class Overview(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "invalid"):
             self.cli()
         self.assertIn("pm help all", self.cli("--help"))
-        for name in ("$(test)", "x'y", "x\ny", "x;test", 'x"y', "a\x1b"):
+        for name in ("$(test)", "x'y", "x\ny", "x;test", 'x"y', "a\x1b", "RUNNER~1/profile.yaml"):
             self.assertIsNone(next_steps.command({"_config_path": name}, "inbox list 1"))

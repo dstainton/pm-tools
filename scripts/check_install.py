@@ -77,17 +77,28 @@ def check(candidate=None, baseline=None):
 
         def terminal(*args):
             import pty
+            import select
             master, slave = pty.openpty()
             try:
                 started = time.monotonic()
                 proc = subprocess.Popen([app, *args], cwd=home, env=env, stdin=slave, stdout=slave, stderr=slave)
+                output = bytearray()
                 try:
-                    code = proc.wait(timeout=12)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
-                    raise
-                text = os.read(master, 32768).decode()
+                    # Drain while running. The baseline help can fill a macOS
+                    # terminal buffer and block the child before it exits.
+                    while proc.poll() is None:
+                        if time.monotonic() - started >= 12:
+                            raise subprocess.TimeoutExpired(proc.args, 12)
+                        if select.select([master], [], [], 0.05)[0]:
+                            output.extend(os.read(master, 32768))
+                    while select.select([master], [], [], 0)[0]:
+                        output.extend(os.read(master, 32768))
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+                text = output.decode()
+                code = proc.returncode
                 assert code == 0, text
                 print(f"{args} {time.monotonic()-started:.3f}s {len(text.splitlines())} lines", flush=True)
                 return text
