@@ -114,7 +114,8 @@ class GuidedTests(unittest.TestCase):
     def test_progressive_setup_preserves_settings_and_token_reference(self):
         self.seed()
         self.refine("1", "Billing", "bill", "y")
-        with patch("core.sources.fetch_project_components", return_value=["App", "Payments"]) as fetch:
+        with patch("core.sources.fetch_project_components", return_value=["App", "Payments"]) as fetch, \
+                patch("core.sources.fetch_jira_keys", return_value=["ABC-1"]):
             self.refine("2", "Invoicing", "inv", "2", "2", "y")
         self.assertEqual(fetch.call_args.args[1], "ABC")
         url = "https://site.atlassian.net/wiki/spaces/TEAM/pages/123/Plan"

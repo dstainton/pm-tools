@@ -10,7 +10,6 @@ from core.diagnostics import explain
 import os
 import re
 import sys
-import webbrowser
 
 from commands import init as init_cmd
 from core import config_edit
@@ -69,17 +68,10 @@ def _set_jira(text, key, value):
 def _flags_help():
     return (
         "stdin is not a terminal, so `pm setup` will not prompt.\n"
-        "  pm setup --site dpdd --email you@example.com "
-        "--token-env JIRA_TOKEN --project APS --yes\n"
-        "  pm setup --section model --model-endpoint http://127.0.0.1:11434/v1 "
-        "--model-name qwen3.5:2b\n"
-        "  pm setup --section confluence --confluence-space \"POSM Chapter\" "
-        "--confluence-team-page \"API Program Services (APS) Team\"\n"
-        "One section later:  pm setup --section jira|model|workstreams|confluence|registers\n"
-        "  pm setup --section confluence --workstream SDX --confluence-page \"Secure Data Exchange\"\n"
-        "  pm setup --section confluence --drop-content-type blogpost\n"
-        "  pm setup --section registers --register-type risk --register-name \"IP risks\" "
-        "--register-title Risks --under \"Integration Platform\" --product IP\n"
+        "Use --project-url, --email and --token-env for verified automation.\n"
+        "Existing field edits accept --site and --project. Supply a variable name, never a token.\n"
+        "Review all options with pm setup -h --advanced.\n"
+        "Connect interactively in a private terminal with pm setup.\n"
         "A non-interactive run never installs Ollama or Lemonade."
     )
 
@@ -87,15 +79,15 @@ def _flags_help():
 def _confluence_hint():
     return (
         "Confluence is optional. One space shared by several teams:\n"
-        "  pm setup --section confluence --confluence-space \"POSM Chapter\" "
-        "--confluence-team-page \"API Program Services (APS) Team\"\n"
+        "  pm setup --section confluence --confluence-space \"Juniper\" "
+        "--confluence-team-page \"Juniper Team\"\n"
         "A folder under the team page whose title names a product or\n"
         "workstream is found by itself. Set confluence_page on a product or\n"
         "workstream when the title is different, or pass --confluence-page\n"
         "to pm products add / pm workstreams add.\n"
         "A space on its own still reads that whole space.\n"
-        "One folder:  pm setup --section confluence --workstream SDX\n"
-        "  or  pm setup --section confluence --product IP --confluence-page \"Title\"\n"
+        "One folder:  pm setup --section confluence --workstream RT\n"
+        "  or  pm setup --section confluence --product JUN --confluence-page \"Title\"\n"
         "A rejected content type:  pm setup --section confluence "
         "--drop-content-type blogpost\n"
         "Registers are optional:  pm setup --section registers\n"
@@ -201,7 +193,7 @@ def _ask_confluence(text, args):
     print("  One space shared by several teams, or a space on each workstream.")
     print("  Leave a prompt blank to skip it. A value already set is left alone.")
     if not _real(block.get("space")) and not getattr(args, "confluence_space", None):
-        space = _ask("Shared space key or name, for example POSM Chapter (blank to skip): ")
+        space = _ask("Shared space key or name, for example Juniper (blank to skip): ")
         if space:
             args.confluence_space = space
     has_team_page = _real(block.get("team_page")) or _real(block.get("root_title"))
@@ -469,9 +461,8 @@ def _run_folder(args, dest, text):
     page = getattr(args, "confluence_page", None)
     if "set-page" in actions and not page:
         if not _tty():
-            print(f"Pass the folder title:\n"
-                  f"  pm setup --section confluence --{kind} {abbrev} "
-                  f"--confluence-page \"Title\" --yes")
+            print("Supply the approved folder title with --confluence-page for the same scope. "
+                  "Review the options with pm setup -h --advanced.")
             return
         page = _ask(f"{kind} {abbrev} folder title (blank to skip): ")
         if not page:
@@ -647,10 +638,10 @@ def _register_usage():
     return (
         "Registers are optional. Leave them off, or pass:\n"
         "  pm setup --section registers --register-type risk "
-        "--register-name \"IP risks\" --register-title Risks "
-        "--under \"Integration Platform\" --product IP --yes\n"
+        "--register-name \"Juniper risks\" --register-title Risks "
+        "--under \"Juniper\" --product JUN\n"
         "  pm setup --section registers --register-type adr "
-        "--register-name ADRs --page-id 234567 --workstream SDX --yes"
+        "--register-name ADRs --page-id 234567 --workstream RT"
     )
 
 
@@ -927,6 +918,22 @@ def _discover_models(text, interactive, guided=False):
     return _model_settings(text, values)
 
 
+def select_flow(args):
+    # Keep flag-driven edits for automation. Interactive connection has one
+    # destination check, verification and approval path.
+    supplied = any(getattr(args, key, None) for key in (
+        "site", "token", "project", "model_endpoint", "model_name", "model_api_key",
+        "model_api_key_env", "confluence_space", "confluence_team_page", "drop_content_type"))
+    if args.save_view:
+        if supplied or args.project_url or args.email or args.token_env or args.section or args.review:
+            sys.exit("Save a perspective separately from other setup changes.")
+        args.guided = True
+    if (_tty() and not args.yes and not supplied and not args.review and not args.all
+            and args.section in (None, "jira", "workstreams")):
+        args.guided = True
+        args.section = None
+
+
 def run(args):
     if getattr(args, "guided", False) or getattr(args, "project_url", None) is not None:
         from commands import guided
@@ -974,51 +981,12 @@ def run(args):
             sys.exit("Pass --workstream or --product, not both.")
         _run_folder(args, dest, text)
         return
-    ask_jira = section in (None, "jira", "workstreams", "confluence")
-    if interactive and ask_jira and getattr(args, "open_browser", True):
-        from core import config_template
-        saved = config_template.load(text).get("jira") or {}
-        needs_site = not saved.get("base_url") or saved["base_url"] == _JIRA_STARTER["base_url"]
-        needs_token = not saved.get("api_token") or saved["api_token"] == _JIRA_STARTER["api_token"]
-        if needs_site and not getattr(args, "site", None):
-            args.site = _ask("Jira site name (such as juniper): ")
-        if needs_site or needs_token:
-            site = (args.site or "") if needs_site else saved["base_url"]
-            if not site:
-                sys.exit("A Jira site is needed. Use pm setup --guided to connect a project.")
-            url = site if site.startswith("http") else f"https://{site}.atlassian.net"
-            from urllib.parse import urlsplit
-            try:
-                origin = urlsplit(url)
-                if (origin.scheme != "https" or not origin.hostname or origin.username is not None
-                        or origin.query or origin.fragment or "\\" in url or not url.isprintable()):
-                    raise ValueError
-            except ValueError:
-                sys.exit("Check the HTTPS Jira site address before entering credentials.")
-            if _ask(f"Use https://{origin.netloc} for Jira sign-in? [y/N] ").lower() not in ("y", "yes"):
-                print("Stopped before sign-in.")
-                return
-        if needs_token and not (getattr(args, "token_env", None) or getattr(args, "token", None)):
-            print(f"Opening the API token page:\n  {TOKEN_PAGE}")
-            try:
-                webbrowser.open(TOKEN_PAGE)
-            except OSError as exc:
-                print(f"Could not open a browser ({explain(exc)}). Open that page yourself.")
-            env_name = _ask("Env var for the token (blank to paste it): ")
-            if env_name:
-                args.token_env = env_name
-            else:
-                from commands import credentials
-                args.token = credentials.hidden("API token (saved locally in plain text): ")
-        if not _real(saved.get("email")) and not getattr(args, "email", None):
-            args.email = _ask("Atlassian email: ")
-
-    discover = section == "model" or (interactive and section is None)
+    discover = section == "model"
     if discover:
         text = _discover_models(text, interactive and not any(
             getattr(args, k, None) for k in ("model_endpoint", "model_name", "model_api_key", "model_api_key_env")))
 
-    if interactive and section in (None, "confluence"):
+    if interactive and section == "confluence":
         _ask_confluence(text, args)
 
     text, notes = apply_known(text, args)
@@ -1036,7 +1004,7 @@ def run(args):
     for note in notes:
         print(f"  {note}")
 
-    if getattr(args, "project", None) or (interactive and section in (None, "jira", "workstreams")):
+    if getattr(args, "project", None):
         try:
             jira = _jira_cfg(dest)
             if jira["base_url"] and jira["api_token"]:
@@ -1063,7 +1031,8 @@ def run(args):
             except Exception as exc:                          # noqa: BLE001
                 print(f"  Could not list models: {explain(exc)}")
 
-    print("Next: pm doctor")
+    from core.next_steps import suggest
+    suggest({"_config_path": str(dest)}, "Check the selected settings and connections", "doctor")
     if section:
         print(f"Section: {section}")
     if section == "confluence" and not interactive \

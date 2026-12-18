@@ -270,6 +270,7 @@ def run(path, revision, location=None):
 
 
 def load(path, expected=None):
+    repaired = False
     while True:
         try:
             cfg = config.load_config(path)
@@ -279,10 +280,14 @@ def load(path, expected=None):
             if expected and issue.revision != expected:
                 sys.exit("Settings changed. Reopen guided Doctor.")
             print(issue.code)
+            repaired = True
             expected = run(path, issue.revision, issue.location)
             if not expected:
                 sys.exit("Access remains unverified. Reopen pm doctor --guided when ready.")
         else:
             if expected and cfg["_revision"] != expected:
                 sys.exit("Settings changed. Reopen guided Doctor.")
+            if repaired:
+                print("Access restored. Return to the original task after checking any previous writes.")
+                return None
             return cfg

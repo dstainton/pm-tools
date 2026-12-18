@@ -66,8 +66,11 @@ class ProgressTests(unittest.TestCase):
         self.assertIn("... still Reading Jira (20s)", buf.getvalue())
 
     def test_a_terminal_rewrites_one_line_and_then_keeps_it(self):
+        # This case exercises a live terminal even when CI itself requests plain output.
+        import os
         buf = Tty()
-        with redirect_stdout(buf):
+        with patch.dict(os.environ, TERM="xterm"), redirect_stdout(buf):
+            os.environ.pop("NO_COLOR", None)
             progress.start("Reading Jira")
             progress._state["t0"] = time.monotonic() - 5
             progress._beat_once()

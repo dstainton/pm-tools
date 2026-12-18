@@ -71,7 +71,7 @@ class SignIn(TestCase):
                 self.assertNotIn(b"secret-rejected", file.read_bytes())
 
     def test_missing_and_empty_at_all_entry_points(self):
-        for command in ("doctor --guided", "setup --guided", "today", "today --guided"):
+        for command in ("doctor --guided", "setup --guided"):
             for value in (None, "", " "):
                 self.profile()
                 if value is None:
@@ -80,12 +80,17 @@ class SignIn(TestCase):
                     os.environ["OLD_KEY"] = value
                 with self.assertRaises(config.MissingCredential):
                     config.load_config(self.path)
-                shown = self.session("2", "NEW_KEY", "y", "y", "", command=command)
+                shown = self.session("2", "NEW_KEY", "y", "y", command=command)
                 self.assertIn("Jira sign-in uses the environment variable OLD_KEY", shown)
                 self.assertIn("Preview for Jira", shown)
                 self.assertEqual(self.path.read_bytes(), self.before.replace(
                     b"'\x24{ENV:OLD_KEY}'", b'"\x24{ENV:NEW_KEY}"'))
                 self.assertEqual(config.load_config(self.path)["jira"]["api_token"], "secret-accepted")
+
+    def test_overview_does_not_start_recovery(self):
+        for command in ("", "today --guided"):
+            self.assertIn("doctor --guided", self.session(command=command))
+        self.login.assert_not_called()
 
     def test_external_restore_retries_in_place(self):
         def restore(_):
@@ -98,14 +103,14 @@ class SignIn(TestCase):
             return response(prompt) if callable(response) else response
 
         with patch("commands.setup._ask", side_effect=reply):
-            pm._main(["today", "--guided"])
+            pm._main(["doctor", "--guided"])
         self.assertEqual(self.path.read_bytes(), self.before)
         self.login.assert_called_once()
 
     def test_failed_saved_token_replaced_after_explicit_approval(self):
         self.profile("secret-saved")
         self.login.side_effect = [failure(401, True), {"accountId": "a"}]
-        shown = self.session("s", "1", "1", "y", "2", "NEW_KEY", "y", "y", "", command="setup --guided")
+        shown = self.session("s", "1", "1", "y", "2", "NEW_KEY", "y", "y", command="setup --guided")
         self.assertIn("expired token", shown)
         self.assertIn("private settings file", shown)
         self.assertNotIn(b"secret-saved", self.path.read_bytes())
@@ -117,7 +122,7 @@ class SignIn(TestCase):
                                (failure(503), "temporarily unavailable"),
                                (requests.ConnectionError("secret-response-body"), "VPN")]:
             self.login.side_effect = error
-            shown = self.session("s", "1", "2", "NEW_KEY", "y", "", "", command="today")
+            shown = self.session("s", "1", "2", "NEW_KEY", "y", "", command="doctor --guided")
             self.assertIn(message, shown)
             self.assertEqual(self.before, self.path.read_bytes())
         self.project.assert_not_called()
@@ -125,7 +130,7 @@ class SignIn(TestCase):
     def test_retry_after_timeout_needs_no_new_secret(self):
         self.profile("secret-saved")
         self.login.side_effect = [requests.ConnectTimeout(), {"accountId": "a"}]
-        self.session("s", "1", "1", "y", "1", "y", "")
+        self.session("s", "1", "1", "y", "1", "y")
         self.assertEqual(self.login.call_count, 2)
         self.assertEqual(self.before, self.path.read_bytes())
 
@@ -149,13 +154,13 @@ class SignIn(TestCase):
         self.profile("secret-saved", "model: {endpoint: 'http://127.0.0.1:11434/v1', name: local, "
                      "api_key: '${ENV:OLD_KEY}'}\n")
         with patch("core.sources.fetch_model_ids", side_effect=[failure(401), ["local"]]) as models:
-            self.session("2", "NEW_KEY", "y", "y", "")
+            self.session("2", "NEW_KEY", "y", "y")
             models.assert_called_with("http://127.0.0.1:11434/v1", "secret-accepted", direct=True)
         self.assertIn(b"secret-saved", self.path.read_bytes())
         self.profile("secret-saved", "confluence:\n  base_url: https://docs.atlassian.net/wiki\n"
                      "  email: wiki@example.org\n  api_token: '${ENV:OLD_KEY}'\n")
         with patch("core.sources.fetch_confluence_myself", return_value={"accountId": "wiki"}) as check:
-            self.session("2", "NEW_KEY", "y", "y", "")
+            self.session("2", "NEW_KEY", "y", "y")
             self.assertEqual(check.call_args.args[0]["email"], "wiki@example.org")
             self.assertEqual(check.call_args.args[0]["api_token"], "secret-accepted")
         self.login.assert_not_called()
@@ -169,7 +174,7 @@ class SignIn(TestCase):
         accepted._content = b'{"data":[{"id":"local"}]}'
         with patch.dict(os.environ, HTTP_PROXY="http://fixture.invalid:8999", NO_PROXY=""), \
                 patch("requests.adapters.HTTPAdapter.send", side_effect=[failure(401), accepted]) as send:
-            self.session("2", "NEW_KEY", "y", "y", "")
+            self.session("2", "NEW_KEY", "y", "y")
         anonymous, signed = send.call_args_list
         self.assertFalse(anonymous.args[0].headers.get("Authorization"))
         self.assertTrue(signed.args[0].headers.get("Authorization"))
@@ -189,7 +194,7 @@ class SignIn(TestCase):
         self.profile(extra="confluence:\n  base_url: https://example.atlassian.net/wiki\n"
                            "  email: pm@example.org\n  api_token: '${ENV:OLD_KEY}'\n")
         with patch("core.sources.fetch_confluence_myself", return_value={"accountId": "wiki"}) as wiki:
-            self.session("2", "NEW_KEY", "y", "y", "2", "NEW_KEY", "y", "y", "")
+            self.session("2", "NEW_KEY", "y", "y", "2", "NEW_KEY", "y", "y")
         self.login.assert_called_once()
         wiki.assert_called_once()
         self.assertEqual(self.path.read_bytes().count(b"NEW_KEY"), 2)

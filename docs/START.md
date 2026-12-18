@@ -4,17 +4,17 @@
 
 ## Continue from the last saved step
 
-Use a private terminal in your home folder. Run `pm setup --guided` to return to the setup menu. Your settings file remembers approved changes. Press Enter at the main menu to stop. A blank answer at a confirmation declines the change.
+Open `pm` in a private terminal outside the checkout. Check the saved scope and warnings. To change one setting use `pm setup`. Enter at a confirmation declines the change. Ctrl+C stops the current step. Check what was saved before repeating a write.
 
 | Where I stopped | What to do now |
 |---|---|
 | Before saving Jira | Reopen setup and check the link. Unsaved credentials must be entered again. |
-| After saving the project | Choose **Assess the Jira project**. Look for the inventory, any gaps, and the report location. |
-| After adding a product | Choose **Add a workstream** and select the product you saved. |
-| After saving a workstream | Choose **Check membership and open Today**. If the count surprises you, review access before relying on it. |
-| After the first daily view | Run `pm today`. Choose **y** for tasks and **m** for more. |
+| After saving the project | Run `pm assess`. Check the inventory, gaps and report location. |
+| After adding Juniper | Run `pm setup` and add a workstream such as Routing. Select the saved product. |
+| After saving a workstream | Run `pm workstreams check`. Review any surprising counts before relying on them. |
+| After the first daily view | Run `pm` tomorrow. Use `pm today` when ready for a new list. |
 
-Without a workstream, Today offers project assessment, setup, notes, recovery, and evidence tasks.
+Project-only users can stop after assessment. Notes, source checks and authorized knowledge search remain available.
 If the project has no suitable components, use an existing Jira label for the first workstream or stay with the project view.
 If you already use a custom grouping field, guided setup can take an exact field value. [Check membership settings](REFERENCE.md#products-and-workstreams).
 
@@ -36,7 +36,7 @@ If no local AI server answers, start an approved server and choose **R** to scan
 ## Restore sign-in
 
 Open `pm doctor --guided` in a private terminal. Choose **s** for **Check or restore sign-in**.
-The same choice is available in the setup menu and Today’s task menu. A missing or empty credential variable opens recovery directly, before ordinary tasks can run.
+Setup also offers sign-in. The overview withholds findings when a required credential is missing. Guided Doctor can restore the reference separately.
 
 1. Check the service and where its credential is kept. An environment variable is a name your computer uses to supply a secret to a program. Never paste the secret into a command or a variable **name** prompt.
 2. For a missing variable, use your approved secret manager to restore the name shown. Choose **Retry with the current credential**. If the manager starts a new terminal, reopen `pm doctor --guided` there.
@@ -65,11 +65,11 @@ Check scope, freshness, and incomplete sources. Use `pm today --plain` for simpl
 ## Remember something
 
 ```text
-pm note "Check supplier consent"
-pm inbox --find supplier
+pm note
+pm inbox --find routing
 ```
 
-Use the **note number** returned by the inbox. If it is 7, set a review date and deadline using your own dates.
+At the prompt enter a synthetic thought such as **Check Juniper routing**. Use the **note number** returned by the inbox. If it is 7, set a review date and deadline using your own dates.
 
 ```text
 pm inbox edit 7 --review 2027-03-08 --due 2027-03-12
@@ -95,4 +95,4 @@ pm brief --for "Planning" --facts
 pm report --facts
 ```
 
-These commands work without chat. Review the saved files, coverage, and intended recipients. Keep private notes and terminal output separate. For your next session, remember `pm today` and `pm help`. See [everyday commands](EVERYDAY.md), [role guides](roles/README.md), and [optional inference](../INSTALL.md#local-model).
+These commands work without chat. Review the saved files, coverage, and intended recipients. Keep private notes and terminal output separate. For your next session, open `pm` or `pm help`. See [everyday commands](EVERYDAY.md), [role guides](roles/README.md), and [optional inference](../INSTALL.md#local-model).

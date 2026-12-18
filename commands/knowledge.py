@@ -234,7 +234,7 @@ def _print_answer(data):
         print("Reference " + item["reference"])
     print(_safe(data["next_action"]))
     if data.get("saved"):
-        print(f"Saved privately. Use pm knowledge resume {data['saved']} or add --inspect N for an original citation.")
+        print("Saved privately. Reopen by name or inspect an original citation with --inspect N.")
 
 
 def _print(data):
@@ -320,7 +320,7 @@ def _print(data):
         if any(s.get("restart_required") for s in coverage.values()):
             print("Coverage incomplete. Unverified sources withheld. Follow the restart instructions above.")
         else:
-            print("Coverage incomplete. Unverified sources withheld. Check settings and run pm knowledge sync.")
+            print("Coverage incomplete. Unverified sources withheld. Check settings before verifying this scope.")
     for row in data.get("results", []):
         meta = row["metadata"]
         when = meta.get("event_at") or meta.get("updated_at") or meta.get("created_at") or "date unknown"
@@ -356,6 +356,17 @@ def _print(data):
 
 
 def run(cfg, args):
+    if args.action == "resume" and not args.value and not args.json:
+        from commands import credentials, intentions, maintenance
+        if not credentials.private() or any((args.folder, args.question, args.inspect, args.product, args.project, args.workstream,
+                                             args.source, args.save, args.context, args.as_of, args.assist,
+                                             args.retrieval != "auto", _targets(args))):
+            sys.exit("Use pm knowledge resume alone in a private terminal, or give a saved name.")
+        try:
+            return intentions.resume(cfg)
+        except (maintenance.Back, EOFError, KeyboardInterrupt):
+            print("Stopped. Saved selections retained.")
+            return
     code = 0
     with redirect_stdout(sys.stderr):
         try:
@@ -372,7 +383,7 @@ def run(cfg, args):
                     s["status"] != "complete" or s.get("full_due") or s.get("held") for s in data["coverage"].values()):
                 code = 1
         except (KeyboardInterrupt, EOFError):
-            message = "Live read cancelled. No extracts saved." if _targets(args) else "Cancelled. Run pm knowledge sync to resume." if args.action in ("sync", "refresh") else "Cancelled."
+            message = "Live read cancelled. No extracts saved." if _targets(args) else "Cancelled. Repeat the same scoped sync to resume." if args.action in ("sync", "refresh") else "Cancelled."
             if args.action == "recover":
                 message = "Recovery stopped. Completed groups saved. Return to guided Doctor."
             data, code = {"error": message}, 130
@@ -398,5 +409,14 @@ def run(cfg, args):
         print(data["error"], file=sys.stderr)
     else:
         _print(data)
+        if data.get("saved"):
+            from core.next_steps import suggest
+            suggest(cfg, "Select saved work privately", "knowledge resume")
+        if args.action == "sync" and not code and not _targets(args) and not args.folder:
+            from core.next_steps import suggest
+            if args.source:
+                suggest(cfg, "Review verification", "knowledge status --source " + args.source)
+            else:
+                suggest(cfg, "Review verification", "knowledge status")
     if code:
         sys.exit(code)

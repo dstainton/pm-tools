@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Open `pm` for a read-only overview. Choose a [working perspective](docs/roles/README.md) separately from the report audience.
+- Connect one project with `pm setup`, assess with `pm assess` and reopen saved work with `pm knowledge resume`. Each task finishes at the shell. [Previous shortcuts](docs/LEVEL2.md#command-inventory).
+- Install or replace a reviewed [local wheel](INSTALL.md). Check the target and checksum before making changes. No publication or user-data migration.
+
 ## 0.18.0 - 2026-12-17
 
 - Start with a shorter [introduction](README.md) and simpler installation steps. Follow the [guide for your role](docs/roles/README.md) in product management, business analysis, Scrum, development, or service design.

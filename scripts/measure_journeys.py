@@ -11,7 +11,7 @@ TRIALS = [
     "GuidedJourney.test_repair_and_collect",
     "GuidedJourney.test_add_then_stop",
     "GuidedMaintenance.test_approval_and_cancellation",
-    "Intentions.test_private_follow_up_from_today",
+    "Intentions.test_private_follow_up_without_shell_history",
     "Intentions.test_reopen_by_recognition",
     "Collection.test_duplicate_after_resume",
 ]

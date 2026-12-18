@@ -288,7 +288,7 @@ class Integration(Case):
                 patch("commands.maintenance.consent", return_value=True), patch("commands.maintenance.invoke") as call:
             intentions.resume(self.cfg)
         self.assertEqual([r.args[1:] for r in call.call_args_list], [
-            ("knowledge", "resume", "saved"), ("doctor", "--guided"), ("knowledge", "resume", "saved")])
+            ("knowledge", "resume", "saved")])
 
     def test_inventory_faults_and_sibling_access(self):
         self.f.sync()
@@ -304,7 +304,7 @@ class Integration(Case):
             with patch("core.sources.send", return_value=fixtures.Response(changed)), self.assertRaises(ValueError):
                 self.run_cli("sync", "--issue", "APP-1")
 
-    def test_ordinary_today_to_home_without_new_command(self):
+    def test_today_never_prompts_after_success_or_failure(self):
         from core import migrations
         from commands import intentions
         import yaml
@@ -312,11 +312,9 @@ class Integration(Case):
         path.write_text(yaml.safe_dump(dict(config_version=migrations.template_version(), jira=self.cfg["jira"],
                                             state=self.cfg["state"], workstreams=[dict(abbrev="WS", name="Work", components=["Routing"])])))
         with patch("commands.setup._tty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
-                patch("commands.setup._ask", return_value="y"), patch("commands.today.run_today"), \
-                patch.object(intentions, "run") as run:
+                patch("commands.setup._ask") as ask, patch("commands.today.run_today"):
             for flag in ([], ["--json"], ["--plain"]):
                 pm._main(["--config", str(path), "today", *flag])
-            self.assertEqual(run.call_count, 1)
-            with patch("commands.today.run_today", side_effect=TimeoutError):
+            with patch("commands.today.run_today", side_effect=TimeoutError), self.assertRaises(TimeoutError):
                 pm._main(["--config", str(path), "today"])
-            self.assertEqual(run.call_count, 2)
+            ask.assert_not_called()

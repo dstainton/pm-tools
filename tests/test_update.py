@@ -240,37 +240,9 @@ class RestartTests(unittest.TestCase):
         migrate.assert_called_once()
 
 
-class GitUpgradeTests(unittest.TestCase):
-    def test_git_spec_adds_the_git_prefix(self):
-        self.assertEqual(
-            update.git_spec("https://github.com/dstainton/pm-tools.git"),
-            "git+https://github.com/dstainton/pm-tools.git")
-        self.assertEqual(update.git_spec(""), update.GIT_SPEC)
-        self.assertEqual(
-            update.git_spec("git+https://github.com/dstainton/pm-tools.git"),
-            "git+https://github.com/dstainton/pm-tools.git")
-
-    def test_pipx_reinstalls_from_git_instead_of_upgrade(self):
-        import json
-
-        class FakeDist:
-            def locate_file(self, name):
-                return "/home/user/.local/pipx/venvs/pm-tools/"
-
-            def read_text(self, name):
-                if name == "direct_url.json":
-                    return json.dumps({
-                        "url": "https://github.com/dstainton/pm-tools.git",
-                        "vcs_info": {"vcs": "git", "commit_id": "old"},
-                    })
-                return None
-
-        with patch("importlib.metadata.distribution", return_value=FakeDist()), \
-                patch.object(update.sys, "prefix",
-                             "/home/user/.local/pipx/venvs/pm-tools"):
-            info = update.classify_install()
-        self.assertEqual(info["kind"], "pipx")
-        self.assertEqual(
-            info["command"],
-            ["pipx", "install", "--force",
-             "git+https://github.com/dstainton/pm-tools.git"])
+class WheelUpgradeTests(unittest.TestCase):
+    def test_unowned_install_never_guesses_a_git_target(self):
+        with patch.object(update.sys, "prefix", "/unknown/pipx/venvs/pm-tools"), \
+                patch.object(update.subprocess, "run") as run:
+            self.assertEqual(update.upgrade_code(wheel="unknown", digest="fake"), "stop")
+            run.assert_not_called()

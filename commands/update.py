@@ -9,12 +9,12 @@ to look at: new settings, defaults that changed since the last review, old
 names, and settings this version does not read. `pm setup --review` steps
 through that list.
 
-A pip or pipx install replaces the files on disk while this process still
+On Unix, a verified pipx replacement changes files while this process still
 has the old migrations loaded. After that install succeeds, this command
 starts `pm update --config-only` so the new code applies the new steps.
 
-  pm update
-  pm update --code-only
+  pm update --wheel FILE --sha256 DIGEST
+  pm update --wheel FILE --sha256 DIGEST --code-only
   pm update --config-only
   pm update --dry-run
 
@@ -47,7 +47,6 @@ from core.paths import config_file
 
 
 SECRET_KEYS = ("api_token", "client_secret", "webhook", "api_key")
-GIT_SPEC = "git+https://github.com/dstainton/pm-tools.git"
 _SECRET_RE = re.compile(
     r"^(\s*(?:" + "|".join(SECRET_KEYS) + r"):\s*)(.*)$", re.M)
 
@@ -79,132 +78,43 @@ def _is_inside(path, folder):
     return path == folder or path.startswith(folder + os.sep)
 
 
-def git_spec(url):
-    """A pip spec that reinstalls the latest commit, not a cached wheel.
-
-    `direct_url.json` stores `https://...git`. pipx and pip want `git+https`.
-    A commit pin is not included: `pm update` should fetch the branch tip.
-    """
-    if not url:
-        return GIT_SPEC
-    cleaned = url.split("#", 1)[0].strip()
-    if cleaned.startswith("git+"):
-        return cleaned
-    if cleaned.startswith(("https://", "http://", "ssh://")):
-        return "git+" + cleaned
-    return GIT_SPEC
-
-
-def classify_install():
-    """How this process was installed, and the command that upgrades it.
-
-    Returns a dict: kind, detail, command (list or None). `command` is what
-    to run. Editable checkouts have no command; the user pulls git.
-    """
-    try:
-        from importlib.metadata import distribution
-        dist = distribution("pm-tools")
-    except Exception:                              # noqa: BLE001
-        dist = None
-
-    if dist is None:
-        root = os.path.dirname(os.path.abspath(bundled_template_path()))
-        return {
-            "kind": "source",
-            "detail": f"Running from {root}. Update the code with git pull "
-                      f"in that directory.",
-            "command": None,
-        }
-
-    location = str(dist.locate_file(""))
-    direct = _direct_url(dist)
-    editable = bool((direct.get("dir_info") or {}).get("editable"))
-    url = direct.get("url") or ""
-    prefix = sys.prefix.replace("\\", "/")
-    pipx = "/pipx/" in prefix.lower() or "pipx" in prefix.lower()
-
-    if pipx and not editable:
-        # `pipx upgrade` runs `pip install --upgrade`. When the version in
-        # pyproject.toml does not change, pip leaves the old files in place
-        # and reports the package unchanged. `--force` reinstalls the git tip.
-        return {
-            "kind": "pipx",
-            "detail": "Installed with pipx.",
-            "command": ["pipx", "install", "--force", git_spec(url)],
-        }
-    if editable:
-        root = location
-        return {
-            "kind": "editable",
-            "detail": f"Editable install at {root}. Update the code with "
-                      f"git pull in that directory.",
-            "command": None,
-        }
-    if url.startswith("https://github.com/dstainton/pm-tools"):
-        return {
-            "kind": "pip-git",
-            "detail": f"Installed from {url}.",
-            "command": [sys.executable, "-m", "pip", "install",
-                        "--force-reinstall", git_spec(url)],
-        }
-    return {
-        "kind": "unknown",
-        "detail": "Could not tell how pm-tools was installed, so no upgrade "
-                  "command was run.",
-        "command": None,
-    }
-
-
-def _direct_url(dist):
+def upgrade_code(dry_run=False, wheel=None, digest=None):
+    from importlib.metadata import distribution
+    from pathlib import Path
     import json
-    try:
-        raw = dist.read_text("direct_url.json")
-    except (OSError, TypeError, FileNotFoundError):
-        return {}
-    if not raw:
-        return {}
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        return {}
-    return data if isinstance(data, dict) else {}
+    import pm_install
 
-
-def upgrade_code(dry_run=False):
-    """Run the code upgrade.
-
-    Returns `stop` when the caller must exit, `current` when this process
-    already has the migrations to apply, `preview` when a dry run would
-    install and then migrate, and `replaced` when a new install is on disk
-    and the config step must start a new process.
-    """
-    info = classify_install()
-    print(info["detail"])
-    command = info["command"]
-    if info["kind"] == "unknown":
-        print("Fix the install, then run pm update again. "
-              "The config was not changed.")
-        return "stop"
-    if command is None:
-        return "current"
-    shown = " ".join(command)
-    if dry_run:
-        print(f"Would run: {shown}")
-        print("Would then run: pm update --config-only")
-        print("That second step uses the migrations the install just wrote.")
-        return "preview"
-    print(f"Running: {shown}")
+    from importlib.metadata import PackageNotFoundError
     try:
-        completed = subprocess.run(command, check=False)
-    except OSError as err:
-        print(f"Code upgrade failed: {explain(err)}")
-        print("The config was not changed.")
+        dist = distribution("pm-tools")
+    except PackageNotFoundError:
+        print("Source checkout. Use the contributor instructions for software changes.")
+        return "stop" if wheel else "current"
+    direct = json.loads(dist.read_text("direct_url.json") or "{}")
+    if (direct.get("dir_info") or {}).get("editable"):
+        print("Editable checkout. Update the checkout separately.")
+        return "stop" if wheel else "current"
+    pipx = shutil.which("pipx")
+    if not pipx or not Path(sys.prefix, "pipx_metadata.json").is_file():
+        print("Cannot verify pipx ownership. Check pipx list. Use --config-only for settings.")
         return "stop"
-    if completed.returncode != 0:
-        print(f"Code upgrade failed (exit {completed.returncode}).")
-        print("The config was not changed.")
+    if not wheel:
+        _, package = pm_install.ownership([pipx], sys.prefix)
+        print(f"Installed pm-tools {dist.version} in pipx. No remote version check.")
+        origin = Path(package["package_or_url"]).name
+        if re.fullmatch(r"pm_tools-[0-9a-z.]+-py3-none-any\.whl", origin):
+            print("Source wheel " + origin)
+        print("Supply a reviewed local wheel with --wheel and --sha256, or use --config-only.")
+        return "preview" if dry_run else "stop"
+    if os.name == "nt" and not dry_run:
+        sys.exit("Close pm before replacing Windows launchers. Run the reviewed install.ps1 "
+                 "with -Wheel, -Sha256 and -Replace. Review settings separately.")
+    try:
+        pm_install.install([pipx], wheel, digest, replace=True, preview=dry_run, expected=sys.prefix)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+        print("Upgrade incomplete. Check pipx list and restore the previous wheel. Settings unchanged.")
         return "stop"
-    return "replaced"
+    return "preview" if dry_run else "replaced"
 
 
 def config_only_command(args):
@@ -223,7 +133,7 @@ def continue_with_new_code(args):
     """Migrate with the code that just got installed, not this process."""
     command = config_only_command(args)
     print("Applying the config upgrade with the newly installed code.")
-    print("Running: " + " ".join(command))
+
     try:
         completed = subprocess.run(command, check=False)
     except OSError as err:
@@ -372,14 +282,25 @@ def run(args):
     if code_only and config_only:
         sys.exit("Choose one of --code-only or --config-only.")
 
+    wheel = getattr(args, "wheel", None)
+    digest = getattr(args, "sha256", None)
+    if bool(wheel) != bool(digest) or config_only and wheel:
+        sys.exit("Use --wheel and --sha256 together for a software update.")
     if not config_only:
-        with resources.guard(sys.executable, "installation"):
-            outcome = upgrade_code(dry_run=dry_run)
+        import contextlib
+        with contextlib.nullcontext() if dry_run else resources.guard(sys.executable, "installation"):
+            outcome = upgrade_code(dry_run=dry_run, wheel=wheel, digest=digest)
         if outcome == "stop":
             sys.exit(1)
         if code_only or outcome == "preview":
+            if not code_only and wheel:
+                print("After replacement the new code will apply settings. Use --code-only to separate review.")
             return
         if outcome == "replaced":
+            if not (getattr(args, "config", None) or "PM_CONFIG" in os.environ or
+                    os.path.exists(os.path.expanduser(config_file()))):
+                print("No home settings to migrate. Open pm")
+                return
             continue_with_new_code(args)
     if code_only:
         return

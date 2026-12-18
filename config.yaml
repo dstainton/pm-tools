@@ -4,11 +4,11 @@
 #  Fill in the placeholders marked <LIKE_THIS>. One config drives every command.
 #  Keep this file private — it holds API tokens.
 #
-#  New here? Run `pm init` and leave this template untouched for
+#  New here? Open `pm` and leave this template untouched for
 #  `pm setup --guided`. Use ${ENV:VAR_NAME} to reference a token
 #  stored in an environment variable. See the installation guide.
 #
-#  config_version is the shape of this file. `pm update` adds every setting
+#  config_version is the shape of this file. `pm update --config-only` adds every setting
 #  a newer template has and your file lacks, and lists defaults that changed.
 #  `pm setup --review` steps through those one at a time. Do not copy this
 #  file over a config you have already filled in.
@@ -64,12 +64,12 @@ classification:
 # ----------------------------------------------------------------------------
 #  1b. Local discovery and approximate memory guidance
 local_models:
-  # Servers `pm setup` probes. `endpoint` is the OpenAI-compatible
+  # Servers `pm setup --section model` probes. `endpoint` is the OpenAI-compatible
   # base, ending in /v1. Chat is that base plus /chat/completions.
   # Add api_key on an entry when that server expects a bearer token.
-  # This catalog is updated in the GitHub template. `pm update`
+  # This catalog is updated in the GitHub template. `pm update --config-only`
   # inserts the block only when it is missing. Delete `local_models:`
-  # and run `pm update` to take the catalog shipped with the new program.
+  # and run `pm update --config-only` to take the catalog shipped with the new program.
   endpoints:
     - name: "Lemonade"
       endpoint: "http://127.0.0.1:13305/v1"
@@ -628,6 +628,10 @@ workstreams:
 #    registers.descendants registers.children
 
 # Who this install writes for when a command is run without --audience.
+# Optional overview setting. Use pm setup --perspective analyst to save.
+#   perspective: mixed
+# Values: mixed, pm, analyst, scrum-master, developer, service-designer.
+# This never changes report audience, scope or permissions.
 # `role`, when set, wins over audiences.default. A missing role means
 # audiences.default, which is pm unless changed.
 #   role: pm

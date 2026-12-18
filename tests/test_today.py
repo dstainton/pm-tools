@@ -114,11 +114,12 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("Sprint 42:", text)
         self.assertIn("NEEDS YOU", text)
         self.assertIn("APS-30", text)
-        self.assertIn("pm do 1", text)
+        self.assertNotIn("pm do 1", text)  # Do not recommend a number before saving.
         self.assertIn("MOVED SINCE YESTERDAY", text)
         self.assertIn("AGING", text)
         self.assertIn("REFINEMENT GAPS", text)
-        self.assertIn("pm refine -w SDX", text)
+        self.assertIn("SDX", text)
+        self.assertNotIn("pm refine -w", text)
 
     def test_numbered_goals_hang_under_the_first_word(self):
         goal = (

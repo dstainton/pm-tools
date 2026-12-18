@@ -8,15 +8,14 @@ Substitute a real issue and a topic you are allowed to investigate.
 
 ## Check the issue in the meeting
 
-After [connecting Jira](../README.md#set-it-up), choose **Refresh information or read a current issue or page** in Today.
-Choose **Read a current issue or page by key or link**, then paste the issue link. Or use this shortcut.
+After [connecting Jira](../README.md#set-it-up), read the one selected issue.
 
 ```text
 pm knowledge sync --issue APP-17 --question "routing"
 ```
 
 Check the returned wording and link. This reads the current issue. It can withhold an older
-conflicting local copy. Decline any follow-up verification unless you have approval for a wider collection. A live read alone does not rebuild your searchable collection.
+conflicting local copy. Only verify a wider collection after approval. A live read alone does not rebuild your searchable collection.
 
 ## Include the evidence you need
 
@@ -48,7 +47,7 @@ pm knowledge status
 
 Check the last successful verification, omissions, and deadline. Repeat a partial scan to resume it.
 If access changes, stop and [review coverage](REFRESH.md#recover-after-an-interruption).
-Use **Update the index with recent changes** in Today to refresh authorized sources later.
+Use `pm knowledge sync` to refresh authorized sources later.
 
 ## Ask, check, and return
 
@@ -68,7 +67,7 @@ pm knowledge resume routing --inspect 1
 ```
 
 Use an actual citation number. A saved investigation keeps the question and references privately.
-Reopening checks eligible evidence again. You can also choose **Resume saved work or follow-ups** in Today.
+Reopening checks eligible evidence again. You can also run `pm knowledge resume`.
 
 ## Where local AI helps
 

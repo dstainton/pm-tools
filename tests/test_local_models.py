@@ -372,7 +372,7 @@ class SetupTests(unittest.TestCase):
                 patch("commands.setup.local_models.probe", side_effect=probe_results), \
                 patch("commands.setup.local_models.memory_gib", return_value=16), \
                 patch("commands.setup._ask", side_effect=ask), \
-                patch("commands.setup.webbrowser.open") as browser, \
+                patch("webbrowser.open") as browser, \
                 patch("sys.stdout", out), \
                 install as run_install:
             setup.run(_ns(path=path, **kwargs))
@@ -597,7 +597,7 @@ class SetupTests(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(SHIPPED)
             with patch("commands.setup.local_models.probe") as probe, \
-                    patch("commands.setup.webbrowser.open") as browser, \
+                    patch("webbrowser.open") as browser, \
                     patch("sys.stdout", StringIO()):
                 setup.run(_ns(path=path, section="jira", yes=True))
         probe.assert_not_called()
@@ -615,7 +615,7 @@ class SetupTests(unittest.TestCase):
 def subprocess_run(root):
     import subprocess
     return subprocess.run(
-        [sys.executable, os.path.join(root, "pm.py"), "setup", "--help"],
+        [sys.executable, os.path.join(root, "pm.py"), "setup", "--help", "--advanced"],
         capture_output=True, text=True, encoding="utf-8", timeout=30)
 
 

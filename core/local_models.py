@@ -1,8 +1,8 @@
 """Local OpenAI-compatible servers: where they listen, and what fits.
 
 The lists here are the defaults. `config.yaml` ships the same lists under
-`local_models:`. `pm update` inserts that block only when it is missing, so
-an edit you made is kept. Delete the block and run `pm update` to take the
+`local_models:`. `pm update --config-only` inserts that block only when it is missing, so
+an edit you made is kept. Delete the block and run `pm update --config-only` to take the
 catalog that shipped with the new program. When the block is absent at
 runtime, these defaults are used.
 """
@@ -488,9 +488,9 @@ def catalog_lines():
         "  # Servers `pm setup` probes. `endpoint` is the OpenAI-compatible",
         "  # base, ending in /v1. Chat is that base plus /chat/completions.",
         "  # Add api_key on an entry when that server expects a bearer token.",
-        "  # This catalog is updated in the GitHub template. `pm update`",
+        "  # This catalog is updated in the GitHub template. `pm update --config-only`",
         "  # inserts the block only when it is missing. Delete `local_models:`",
-        "  # and run `pm update` to take the catalog shipped with the new program.",
+        "  # and run `pm update --config-only` to take the catalog shipped with the new program.",
         "  endpoints:",
     ]
     for item in DEFAULT_ENDPOINTS:

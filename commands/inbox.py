@@ -154,11 +154,27 @@ def _remove_file(path):
               file=sys.stderr)
 
 
-@resources.serialized(paths.inbox_path, "inbox")
 def _note(cfg, args):
     text = " ".join(getattr(args, "text", None) or [])
     if not text:
+        from commands import credentials, setup
+        if credentials.private():
+            shared = bool((cfg.get("state") or {}).get("shared_path"))
+            print("This inbox uses shared storage." if shared else "This note stays in your local inbox.")
+            try:
+                text = setup._ask("Note text (Enter cancels): ")
+            except (KeyboardInterrupt, EOFError):
+                text = ""
+            if not text:
+                print("Cancelled. Nothing saved.")
+                return
+    if not text:
         sys.exit("What should I capture? e.g.  pm note \"customer wants SSO export\"")
+    return _capture(cfg, args, text)
+
+
+@resources.serialized(paths.inbox_path, "inbox")
+def _capture(cfg, args, text):
     store = _load(cfg)
     n = store.get("next", 1)
     store["next"] = n + 1
@@ -171,7 +187,11 @@ def _note(cfg, args):
     })
     _timing(store["notes"][-1], args)
     _save(cfg, store)
-    print(f"Captured #{n}. Nothing else needed now.")
+    print(f"Captured #{n}. Nothing sent to Jira.")
+    from core.next_steps import suggest
+    if not store["notes"][-1].get("follow_up"):
+        suggest(cfg, "Mark this note for follow-up", f"inbox edit {n} --follow-up")
+    suggest(cfg, "Read it again", f"inbox list {n}")
 
 
 def _catalogue(cfg):
@@ -228,7 +248,8 @@ def _list(cfg, args):
             print("Private follow-up", *(f"{field} {note[field]}" for field in ("review", "due") if field in note))
         if os.path.exists(_marker(cfg, note["n"])):
             print("Filing pending. Check Jira before retrying. Keep the marker if unsure.")
-        print(f"#{note['n']}  {note['text']}")
+        from commands.knowledge import _safe
+        print(f"#{note['n']}  {_safe(note['text'])}")
         print(f"    {note.get('at', '')[:16].replace('T', ' ')}")
         suggestion = _suggest(cfg, note) if suggest else {}
         title = note.get("title") or suggestion.get("title")
@@ -245,9 +266,6 @@ def _list(cfg, args):
             print(f"    title      {title}")
         if criteria:
             print(f"    criteria   {criteria}")
-        print(f"    → pm inbox create {note['n']}    "
-              f"pm inbox edit {note['n']}    "
-              f"pm inbox drop {note['n']}")
         print("")
 
 

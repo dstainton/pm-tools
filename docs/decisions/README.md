@@ -18,7 +18,7 @@ Each record contains:
 Only the owner accepts or supersedes durable decisions. Proposed records are not implementation authority. Accepted decisions constrain subsequent work until explicitly superseded. Use GitHub PR review and the commit history rather than adding a decision-management service.
 
 ## Decision index
-
+- [ADR 0004, terminal entry and installation](0004-terminal-entry.md) · Proposed 2026-12-18
 - [ADR 0003, hybrid retrieval and deterministic reasoning](0003-hybrid-knowledge.md) · Accepted 2026-12-16
 - [ADR 0002, shared local evidence](0002-evidence-first-knowledge.md) · Accepted 2026-12-14
 - [ADR 0001, knowledge graph](0001-pm-knowledge-graph-foundation.md) · Superseded by ADR 0002

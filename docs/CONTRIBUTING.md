@@ -21,3 +21,20 @@ python -m unittest discover -s tests
 
 `pm update` does not upgrade an editable install. Pull the repository
 yourself.
+
+## Candidate build
+
+Use a separate development environment with Python, pip, venv and pipx. Run from the checkout, with access to the approved Python index. On Linux the review used Python 3.12 and pipx 1.8.0. Use an empty build destination. Keep the baseline checkout outside the Python package directories.
+
+```sh
+python -m pip install pipx
+python -m pip wheel --no-deps . -w build/candidate
+git archive b8513148545061b2476053f577b1898a5e867304 -o build/base.zip
+python -m zipfile -e build/base.zip build/base
+python -m pip wheel --no-deps ./build/base -w build/before
+python -m pip hash build/candidate/pm_tools-0.19.0rc1-py3-none-any.whl
+python scripts/check_install.py --wheel build/candidate/pm_tools-0.19.0rc1-py3-none-any.whl
+python scripts/check_install.py --wheel build/candidate/pm_tools-0.19.0rc1-py3-none-any.whl --baseline build/before/pm_tools-0.18.0-py3-none-any.whl
+```
+
+These checks use temporary pipx directories. They perform real installs and package removal. Do not supply a live profile. Build timestamps and tooling can change the digest. Supply the reviewed wheel's digest separately. Bundle that wheel, `pm_install.py`, `install.ps1` and `try-pm.ps1` from the same reviewed tree. See [installation](../INSTALL.md) and the [review matrix](LEVEL2.md). No upload or release is part of this check.

@@ -615,8 +615,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         lines.append(
             f"  {action['n']:<2} {key} {_short(action['summary'])}{loc}")
         lines.append(f"     {action['tags']}")
-        lines.append(
-            f"     Run: pm do {action['n']}     {action['description']}")
+        lines.append(f"     {action['description']}")
     lines.append("")
 
     if bundle.get("current"):
@@ -677,7 +676,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             lines.append(
                 f"  {stream['abbrev']:<6} {stream['not_ready']} of "
                 f"{stream['total']} items still fail the team's ready "
-                f"agreement     pm refine -w {stream['abbrev']}")
+                "agreement.")
     if not any_gaps:
         lines.append("  Readiness unconfirmed." if limited else
                      "  Every in-scope item meets the team's ready agreement.")
@@ -741,7 +740,7 @@ def run_today(cfg, args):
         bundle, actions, aging = _prepare_today(cfg, args)
         bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
                                                      getattr(args, "workstream", None)))) or "All configured workstreams"
-        bundle["guide"] = "Choose a task or resume work with pm today --guided."
+        bundle["guide"] = "Ongoing needs. Movement is separate from your catch-up history."
         bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
         text = render_screen(bundle, actions, aging, cfg=cfg,
                              links=terminal_links() and not getattr(args, "plain", False),
@@ -756,6 +755,20 @@ def run_today(cfg, args):
     })
     if not machine:
         print(f"\nActions saved to {path}.")
+        _next_actions(cfg, args, bundle, actions)
+
+
+def _next_actions(cfg, args, bundle, actions):
+    from core.next_steps import scoped, suggest
+    if actions:
+        suggest(cfg, "Preview the first numbered action without sending",
+                f"do {actions[0]['n']} --dry-run")
+    if bundle.get("more_matters"):
+        suggest(cfg, "Show all current matters and replace action numbers", scoped(args, "today --all"))
+    elif any(s["not_ready"] for _, group in bundle["ready_gaps"] for s in group["streams"]):
+        suggest(cfg, "Check refinement gaps", scoped(args, "lint"))
+    if not bundle.get("jira_limited"):
+        suggest(cfg, "Compare this scope and save catch-up history", scoped(args, "changes"))
 
 
 def _prepare_today(cfg, args):

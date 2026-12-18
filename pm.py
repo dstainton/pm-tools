@@ -1,98 +1,5 @@
 #!/usr/bin/env python3
-"""
-Product Manager tools (`pm`).
-
-One tool, several commands, all sharing a single config.yaml and your defined
-workstreams. Uses configured sources and optional local inference. Check
-approved storage, server routing, and sharing before use.
-
-Commands:
-    pm init              Create a starter config at ~/.pm-tools/config.yaml.
-    pm products          List, add, remove or check your products.
-    pm workstreams       List, add, remove or check your workstreams.
-    pm today             One bounded daily screen (the habit command).
-    pm do N              Preview, then write, the action `pm today` numbered N.
-    pm doctor            Verify config, Jira, statuses, fields, model, cache.
-    pm report            Product report with optional drafting. Use --facts to skip it.
-                         role chooses pm, work, leadership, or partner.
-                         --audience overrides that for one run. Comments since
-                         that shape's last report.
-    pm lint              Deterministic Product Backlog checks (no inference model used).
-    pm triage            Queue of things waiting on a decision from you.
-                         A mention quotes the comment.
-    pm refine            BA queue: draft titles, criteria, estimates.
-    pm review            Without --apply, the old model judgement. With --apply,
-                         the refine worksheet. Deprecated.
-    pm note              Capture a thought offline; file it later.
-    pm knowledge         Sync, search and ask about approved Jira, Confluence and file evidence.
-    pm discover          Review configured product and workstream knowledge.\n    pm coverage          Open issues no workstream claims, and unused components.
-    pm inbox             List, edit, create or drop captured notes.
-    pm metrics           Delivery numbers per product and workstream.
-                         pm and work are the full tables. Leadership is the
-                         headline. Partner metrics are refused.
-    pm release-notes     Done issues since a date or in a fixVersion,
-                         grouped by Epic. work lists items. Leadership lists
-                         Epics. Partner lists visible work.
-    pm brief             Meeting prep for one audience, or a debrief.
-                         The first meeting uses role. A saved depth wins
-                         after that. Prep quotes comments since you last met them.
-    pm me                Your open work as it stands today, or a summary
-                         over --sprint, --since, --days, or --summary.
-                         Does not move the weekly-report memory.
-    pm publish           Send a Markdown file to Confluence and/or Teams.
-    pm schedule          Register read-only commands on a timer.
-    pm warm              Fill the model cache ahead of time (read-only).
-                         Order: review, page summaries, report, inbox.
-    pm ready             Team working agreement: pass/fail per ticket.
-    pm changes           What changed since you last caught up. Facts only.
-                         The first run covers report_days. --since and
-                         --sprint do not move that memory.
-    pm daily             Daily Scrum movement, comments from that window,
-                         and work in progress (no inference model used).
-    pm update            Upgrade pm-tools, then migrate the config with
-                         the newly installed code. Adds settings it lacks
-                         and lists what changed. Never replaces it.
-    pm setup --review    Step through those new and changed settings.
-
-Common options (every command except init and update):
-  --config PATH        Path to the config file, before or after the command
-                       name. Pass it once. If omitted, pm searches:
-                       1) $PM_CONFIG, 2) ./config.yaml, 3) ~/.pm-tools/config.yaml,
-                       4) the config.yaml shipped next to this file.
-  --product NAMES      Only these products, by abbreviation or full name.
-  --workstream NAMES   Only these workstreams, by abbreviation or full name.
-                       Comma-separated, case-insensitive. e.g. --workstream SDX
-                       or --workstream "Secure Data Exchange". Omit for all.
-  --cached             Reuse a cached Jira fetch or model reply past its TTL.
-  --refresh            Ignore cached Jira fetches and model replies.
-  --out DIR            Write this run's files under DIR instead of
-                       output.directory (default ~/.pm-tools/out).
-
-Examples:
-  pm init
-  pm products add --name "Billing Platform" --abbrev BILL --project BILL
-  pm workstreams add --name "Invoicing" --abbrev INV --components "Invoicing" \\
-                     --product BILL
-  pm workstreams check --show-jql
-  pm today
-  pm do 1 --dry-run
-  pm doctor
-  pm lint --product BILL
-  pm lint --snooze APS-11 --until next-sprint --why "cosmetic"
-  pm triage --apply 2 --yes
-  pm refine -w SDX
-  pm note "customer wants an SSO audit export"
-  pm metrics --weeks 8
-  pm metrics --sprint
-  pm coverage
-  pm release-notes --since 2026-08-01
-  pm brief --for "Monthly portfolio review"
-  pm report --publish --dry-run
-  pm schedule add today --at 08:30
-  pm schedule add warm --at 07:00
-  pm ready --deep --workstream sdx,itk
-  pm daily --days 3 --by workstream
-"""
+"""Both installed launchers use this parser and dispatch one operation."""
 
 import argparse
 import os
@@ -162,34 +69,6 @@ def _prog_name():
     return "pm"
 
 
-_SUBPARSERS = {}
-
-
-class _HelpFlag(argparse.Action):
-    """Print discovery help, or one command's complete page, then stop.
-
-    Exits during parsing so a required argument does not block `pm do -h`.
-    `--advanced` is the same complete page.
-    """
-
-    def __init__(self, option_strings, dest, **kwargs):
-        super().__init__(option_strings=option_strings, dest=dest, nargs=0, **kwargs)
-
-    def __call__(self, parser, namespace, values, option_string=None):
-        advanced = "--advanced" in sys.argv[1:]
-        parts = parser.prog.split()
-        name = parts[-1] if len(parts) >= 2 else ""
-        if name and name != "help":
-            text = helptext_core.command_page(parser, name, advanced=advanced)
-        elif advanced:
-            text = helptext_core.advanced_page(_SUBPARSERS)
-        else:
-            text = helptext_core.discovery_page(_optional_role(), _SUBPARSERS)
-        sys.stdout.write(text)
-        sys.stdout.flush()
-        parser.exit(0)
-
-
 def _optional_role(explicit=None):
     """The configured role when a settings file can be read. Never exits.
 
@@ -206,7 +85,7 @@ def _optional_role(explicit=None):
             import yaml
             with open(path, encoding="utf-8") as fh:
                 data = yaml.safe_load(fh) or {}
-        except (OSError, yaml.YAMLError):
+        except (OSError, ValueError, yaml.YAMLError, RecursionError):
             return None
         if not isinstance(data, dict):
             return None
@@ -240,15 +119,24 @@ class _Parser(argparse.ArgumentParser):
 
 def build_parser():
     help_opts = argparse.ArgumentParser(add_help=False)
-    help_opts.add_argument("-h", "--help", action=_HelpFlag, dest="help_requested",
-                           help="Show what to type, or how to run this command")
+    help_opts.add_argument("-h", "--help", action="store_true", dest="help_requested",
+                           help="Show how to run this command")
     help_opts.add_argument("--advanced", action="store_true",
-                           help="Same as the complete help page")
+                           help="With help, show all commands or complete syntax")
 
     parser = _Parser(
         prog=_prog_name(), description="pm-tools CLI", parents=[help_opts])
     parser.add_argument("--config", dest="config_global", default=None,
                         help="Settings file, before the command name")
+
+    from commands.home import VIEWS
+    from importlib.metadata import version, PackageNotFoundError
+    try:
+        installed = version("pm-tools")
+    except PackageNotFoundError:
+        installed = "source checkout"
+    parser.add_argument("--version", action="version", version="pm-tools " + installed)
+    parser.add_argument("--perspective", choices=VIEWS, help="Change the overview for this visit")
 
     # Options shared by the config-driven subcommands (not init or update).
     common = argparse.ArgumentParser(add_help=False)
@@ -349,7 +237,7 @@ def build_parser():
 
     p_today = sub.add_parser("today", parents=[help_opts, common],
                              help="Bounded daily screen across the portfolio")
-    p_today.add_argument("--guided", action="store_true", help="Choose a task or return to saved work")
+    p_today.add_argument("--guided", action="store_true", help="Show the read-only pm overview")
     p_today.add_argument("--all", action="store_true",
                          help="Show all current findings, private follow-up text, "
                               "mentions and new bugs")
@@ -387,8 +275,11 @@ def build_parser():
                     "shared space, the team page, or one folder. "
                     "--section registers adds one register. --review steps "
                     "through settings an update added or changed.")
+    p_setup.add_argument("--config", help="Existing personal settings file")
+    p_setup.add_argument("--perspective", dest="save_view", choices=VIEWS,
+                         help="Review and save a working perspective without changing reports")
     p_setup.add_argument("--guided", action="store_true",
-                         help="Connect Jira, assess the project, set up Today, or add optional tools")
+                         help="Verify a Jira project or change one setting")
     p_setup.add_argument("--project-url", help="Jira Cloud project URL for guided setup")
     p_setup.add_argument("--path", default=None, help="Config file to edit")
     p_setup.add_argument("--section", default=None,
@@ -906,6 +797,8 @@ def build_parser():
     p_update = sub.add_parser(
         "update", parents=[help_opts],
         help="Upgrade pm-tools and migrate the config")
+    p_update.add_argument("--wheel", help="Reviewed local pm-tools wheel")
+    p_update.add_argument("--sha256", help="Trusted SHA-256 for that wheel")
     p_update.add_argument("--config", default=None,
                           help="Config file to migrate (default: ~/.pm-tools/config.yaml)")
     p_update.add_argument("--code-only", action="store_true",
@@ -919,19 +812,19 @@ def build_parser():
     p_help = sub.add_parser(
         "help", parents=[help_opts],
         help="What to type, every command, or one command's syntax")
+    p_help.add_argument("--config", help="Settings for role hints")
     p_help.add_argument("topic", nargs="?", default=None,
                         help="all, roles, or a command name")
     p_help.set_defaults(needs_config=False)
 
-    global _SUBPARSERS
-    _SUBPARSERS = {}
+    children = {}
     for action in sub._choices_actions:
         child = sub.choices.get(action.dest)
         if child is None:
             continue
         child._pm_blurb = action.help or ""
-        _SUBPARSERS[action.dest] = child
-    parser._pm_subs = _SUBPARSERS
+        children[action.dest] = child
+    parser._pm_subs = children
     return parser
 
 
@@ -972,30 +865,47 @@ def main():
 def _main(argv=None):
     configure_stdio()
     parser = build_parser()
-    args = parser.parse_args(argv)
-
-    command = getattr(args, "command", None)
-    advanced = "--advanced" in sys.argv[1:]
-    if command in (None, "help"):
-        topic = getattr(args, "topic", None) if command == "help" else None
-        role = _optional_role(getattr(args, "config_global", None))
-        if advanced or topic == "all":
-            page = helptext_core.all_page(parser._pm_subs)
-        elif topic == "roles":
-            page = helptext_core.roles_page()
-        elif topic:
-            child = parser._pm_subs.get(topic)
-            if child is None:
-                sys.exit(f"Unknown command {topic}. Run: pm help all")
-            page = helptext_core.command_page(child, topic)
-        else:
-            page = helptext_core.discovery_page(role, parser._pm_subs)
-        print(page, end="")
-        return
-    if advanced:
-        sys.exit(f"pm {command} -h --advanced lists every flag.")
-
+    words = list(sys.argv[1:] if argv is None else argv)
+    options = words[:words.index("--")] if "--" in words else words
+    advanced = "--advanced" in options
+    # Help is local to this invocation, including nested Doctor calls. Stop
+    # before required positionals, authentication or output initialization.
+    if any(v in ("--help", "-h") for v in options):
+        hints = []
+        explicit = None
+        it = iter(options)
+        for value in it:
+            if value in ("--config", "--perspective"):
+                arg = next(it, None)
+                if value == "--config":
+                    explicit = arg
+            elif value.startswith("--config="):
+                explicit = value.partition("=")[2]
+            elif not value.startswith("-"):
+                hints.append(value)
+        topic = next((v for v in hints if v != "help"), None)
+        return _help(parser, topic, advanced, explicit)
+    args = parser.parse_args(words)
+    command = args.command
     chosen = selected_config(args)
+    from commands import credentials, home
+    if args.help_requested:
+        return _help(parser, command, advanced, chosen)
+    if command is None and not advanced and credentials.private():
+        return home.run(chosen, args.perspective)
+    if command in (None, "help"):
+        return _help(parser, getattr(args, "topic", None), advanced, chosen)
+    if advanced or args.advanced:
+        sys.exit(f"pm {command} -h --advanced lists every flag.")
+    if args.perspective:
+        sys.exit("Use pm --perspective for one overview or pm setup --perspective to save.")
+    if command == "setup":
+        setup.select_flow(args)
+    if command == "today" and args.guided:
+        if not credentials.private() or any((args.json, args.product, args.workstream,
+                                             args.cached, args.refresh, args.all, args.out)):
+            sys.exit("Open pm in a terminal without scope or output options.")
+        return home.run(chosen)
     if command in ("init", "setup", "update") and (chosen or "PM_CONFIG" in os.environ):
         pin = resolve_config_path(chosen)
         update.user_config_path(pin)
@@ -1015,12 +925,13 @@ def _main(argv=None):
         return
 
     config_path = resolve_config_path(chosen)
-    from commands import credentials
-    home = (command == "today" and not any((args.json, args.plain, args.product, args.workstream,
+    daily_screen = (command == "today" and not any((args.json, args.plain, args.product, args.workstream,
             args.cached, args.refresh, args.all, args.out)) and credentials.private())
-    recover = (home or command == "doctor" and args.guided and not getattr(args, "yes", False)
+    recover = (command == "doctor" and args.guided and not getattr(args, "yes", False)
                and not getattr(args, "json", False))
     cfg = credentials.load(config_path) if recover else load_config(config_path)
+    if cfg is None:
+        return
     cfg["_selection"] = ("--config" if chosen else "PM_CONFIG" if "PM_CONFIG" in os.environ
                          else "working folder" if config_path == os.path.abspath("config.yaml")
                          else "home" if config_path == os.path.expanduser(config_file()) else "installation")
@@ -1029,11 +940,10 @@ def _main(argv=None):
         with progress.running():
             knowledge.run(cfg, args)
         return
-    if command == "today" and (args.guided or home and not cfg["workstreams"]):
-        from commands import intentions
-        return intentions.run(cfg, args)
+    if daily_screen and not cfg["workstreams"]:
+        return home.run(chosen)
     if not cfg["workstreams"] and command not in (
-            "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule"):
+            "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule", "show", "me"):
         sys.exit("This command needs a workstream. Use pm assess for the project "
                  "or pm setup --guided to add a workstream.")
     # `pm workstreams add/remove` edits this file, and every command mentions it
@@ -1082,27 +992,23 @@ def _main(argv=None):
         print(f"(scope: {' / '.join(scope_bits)})\n",
               file=sys.stderr if getattr(args, "json", False) else sys.stdout)
 
-    try:
-        with progress.running():
-            args.func(cfg, args)
-    except (Exception, SystemExit) as error:
-        if not home or isinstance(error, SystemExit) and not error.code:
-            raise
-        from core.diagnostics import explain
-        from commands import intentions
-        print("Daily screen incomplete. " + credentials.advice(error), file=sys.stderr)
-        print("Choose Check or restore sign-in for access problems.", file=sys.stderr)
-        if setup._ask("Open private tasks and recovery? [y/N] ").casefold() in ("y", "yes"):
-            return intentions.run(cfg, args)
-        raise
-    if home:
-        from commands import intentions
-        progress.finish()
-        try:
-            if setup._ask("Open tasks, refresh or resume saved work? [y/N] ").casefold() in ("y", "yes"):
-                intentions.run(cfg, args)
-        except EOFError:
-            pass
+    with progress.running():
+        args.func(cfg, args)
+
+
+def _help(parser, topic, advanced, explicit):
+    subs = parser._pm_subs
+    if topic == "all" or not topic and advanced:
+        page = helptext_core.all_page(subs)
+    elif topic == "roles":
+        page = helptext_core.roles_page()
+    elif topic:
+        if topic not in subs:
+            sys.exit(f"Unknown command {topic}. Run: pm help all")
+        page = helptext_core.command_page(subs[topic], topic, advanced)
+    else:
+        page = helptext_core.discovery_page(_optional_role(explicit), subs)
+    print(page, end="")
 
 
 if __name__ == "__main__":

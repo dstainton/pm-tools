@@ -699,4 +699,7 @@ def run(cfg, args):
         sys.stdout.flush()
         if not resolved.get("explicit") and not payload.get("errors"):
             state.save_state(path, _memory(payload, previous))
+            print("Catch-up comparison saved for this scope.")
+        else:
+            print("Previous catch-up comparison unchanged.")
     print(f"\nDone. Changes written to: {out_path}")

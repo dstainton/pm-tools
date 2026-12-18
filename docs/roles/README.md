@@ -1,5 +1,7 @@
 # Choose a workflow
 
+Open `pm --perspective mixed` for one visit. Use `pm setup --perspective mixed` to save this view without changing reports.
+
 [Guide index](../README.md) · [Connect Jira and add a workstream](../../README.md#set-it-up)
 
 Use the commands in these guides after adding a workstream. For the examples, Juniper is product **JUN**,

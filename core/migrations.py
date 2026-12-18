@@ -45,6 +45,17 @@ def bundled_template_path():
     return candidates[0]
 
 
+def is_starter(raw):
+    """Recognize only byte-exact starter files, allowing Windows line endings."""
+    import hashlib
+    from pathlib import Path
+    normalized = raw.replace(b"\r\n", b"\n")
+    # The untouched 0.18.0 starter predates the perspective and installer comments.
+    if hashlib.sha256(normalized).hexdigest() == "0dbd6f67f884434da02d7b496604c276b8fa7d0b0e5396634bfbb9d201768137":
+        return True
+    return normalized == Path(bundled_template_path()).read_bytes().replace(b"\r\n", b"\n")
+
+
 def sys_prefix_share():
     import sys
     return os.path.join(sys.prefix, "share", "pm-tools")

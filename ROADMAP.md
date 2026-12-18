@@ -2,6 +2,8 @@
 
 ## Authority and status
 
+**Under review, 2026-12-18.** Start with `pm` and complete one task at a time. The [candidate review](docs/LEVEL2.md) covers installation, an evidence-based overview and independent workflows. Owner acceptance and M1.3 observation remain pending. Prior milestone descriptions below record their original scope.
+
 The product owner accepted **M7 for 0.18.0** on 2026-12-17. [#130](https://github.com/dstainton/pm-tools/pull/130) integrated the simpler introduction, guided onboarding, role guides, and [all three review corrections](docs/M7-REVIEW.md). See the [Windows upgrade guide](docs/UPGRADE-0.18.md). Implementation acceptance leaves [independent human adoption and workplace validation](docs/ADOPTION.md) open.
 
 The product owner accepted M6 on 2026-12-17 for release **0.17.0**. [#127](https://github.com/dstainton/pm-tools/pull/127) integrated local inference and installation guidance. [#128](https://github.com/dstainton/pm-tools/pull/128) integrated the [M6 implementation](docs/m6/IMPLEMENTATION.md), including [F01 through F26](docs/m6/IMPLEMENTATION.md#finding-dispositions) and [IR01 through IR21](docs/m6/corrective/README.md#independent-findings-register).

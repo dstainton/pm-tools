@@ -45,7 +45,7 @@ def preview(action):
         print("  " + json.dumps(action["body"], indent=2).replace("\n", "\n  "))
 
 
-def should_write(args):
+def should_write(args, *, prompt="Send this to Jira? [y/N] "):
     """True when the user confirmed; False on --dry-run; exits if unsafe."""
     if getattr(args, "dry_run", False):
         print("\n--dry-run: nothing was sent.")

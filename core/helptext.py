@@ -1,18 +1,12 @@
-"""Role-aware discovery, and a complete page for each command.
-
-`pm` and `pm help` answer what to type. `pm <command> -h` answers how to
-type it, including positionals, choices, and every flag. `--advanced` is
-the same complete page.
-"""
+"""Short orientation and parser-backed help."""
 
 import argparse
-
 
 # Product judgement argparse cannot know. Syntax stays on the parser.
 CATALOGUE = {
     "today": {
         "summary": "Morning screen: Sprint Goal and a numbered list.",
-        "examples": ("pm today", "pm today --guided", "pm today --all"),
+        "examples": ("pm today", "pm today --all"),
         "related": ("do", "me", "daily"),
         "common": ("product", "workstream", "all"),
     },
@@ -24,19 +18,19 @@ CATALOGUE = {
     },
     "note": {
         "summary": "Save a thought locally. Nothing is sent to Jira.",
-        "examples": ('pm note "customer wants an SSO audit export"',),
+        "examples": ("pm note", 'pm note "Check Juniper routing"'),
         "related": ("inbox",),
         "common": ("product", "workstream", "review", "due", "follow_up"),
     },
     "inbox": {
         "summary": "List notes, edit one, file it in Jira, or drop it.",
-        "examples": ("pm inbox", "pm inbox --suggest", "pm inbox edit 1 --title \"Export the audit log\""),
+        "examples": ("pm inbox", "pm inbox --suggest", "pm inbox edit 1 --title \"Check Juniper routing\""),
         "related": ("note",),
         "common": ("find", "review", "due", "follow_up", "criteria"),
     },
     "show": {
         "summary": "One issue: status, assignee, dates, and the link.",
-        "examples": ("pm show APS-30",),
+        "examples": ("pm show APP-17",),
         "related": ("today", "ready"),
         "common": (),
     },
@@ -65,26 +59,26 @@ CATALOGUE = {
         "common": ("sprint", "since", "days", "summary", "who"),
     },
     "lint": {
-        "summary": "Backlog quality checks. Nothing is written.",
-        "examples": ("pm lint --workstream SDX",),
+        "summary": "Check backlog quality. Assignment can change Jira.",
+        "examples": ("pm lint --workstream RT",),
         "related": ("ready", "refine"),
         "common": ("workstream", "product", "json"),
     },
     "ready": {
-        "summary": "Pass or fail against the team's ready agreement.",
+        "summary": "Pass or fail against the team's working agreement.",
         "examples": ("pm ready", "pm ready --plan"),
         "related": ("refine", "lint", "report"),
         "common": ("workstream", "product", "plan"),
     },
     "refine": {
         "summary": "Draft clearer titles and acceptance criteria.",
-        "examples": ("pm refine --workstream SDX",),
+        "examples": ("pm refine --workstream RT",),
         "related": ("ready", "review"),
         "common": ("workstream", "apply"),
     },
     "review": {
-        "summary": "Flag titles and criteria a teammate would not understand.",
-        "examples": ("pm review --workstream SDX",),
+        "summary": "Review titles and criteria. Use pm refine for drafts.",
+        "examples": ("pm review --workstream RT",),
         "related": ("refine", "ready"),
         "common": ("workstream", "apply"),
     },
@@ -95,11 +89,11 @@ CATALOGUE = {
         "common": ("project", "out", "refresh"),
     },
     "knowledge": {
-        "summary": "Ask questions, search approved evidence and check local coverage.",
-        "examples": ("pm knowledge add-folder", "pm knowledge sync", "pm knowledge sync --continue",
-                     "pm knowledge sync --issue APP-17", "pm knowledge status", 'pm knowledge ask "What changed for APP-17?"',
+        "summary": "Ask questions, reopen saved work or check approved evidence.",
+        "examples": ("pm knowledge status", "pm knowledge add-folder", "pm knowledge sync", "pm knowledge sync --continue",
+                     "pm knowledge sync --issue APP-17", 'pm knowledge ask "What changed for APP-17?"',
                      'pm knowledge search "capacity"',
-                     "pm knowledge show REFERENCE", "pm knowledge resume routing --inspect 1", "pm knowledge purge --yes"),
+                     "pm knowledge show REFERENCE", "pm knowledge resume routing --inspect 1", 'pm knowledge ask "outstanding risks" --lexical', "pm knowledge resume"),
         "related": ("setup", "doctor", "assess"),
         "common": ("source", "project", "product", "workstream", "limit", "save", "inspect", "as_of", "context", "assist", "hybrid", "lexical", "json"),
     },
@@ -117,7 +111,8 @@ CATALOGUE = {
     },
     "report": {
         "summary": "The report for your role. The header states the window.",
-        "examples": ("pm report", "pm report --sprint",
+        "examples": ("pm report --facts --audience leadership", "pm report --facts --audience partner",
+                     "pm report --facts --product JUN", "pm report", "pm report --sprint",
                      "pm report --since 2026-09-01",
                      "pm report --sources full"),
         "related": ("brief", "metrics", "me"),
@@ -126,7 +121,7 @@ CATALOGUE = {
     },
     "brief": {
         "summary": "What changed since you last met that group.",
-        "examples": ('pm brief --for "Design review"',),
+        "examples": ('pm brief --for "Juniper review"',),
         "related": ("report",),
         "common": ("for_audience", "audience", "sprint", "since", "facts", "documents", "save_private", "reopen", "debrief"),
     },
@@ -156,16 +151,16 @@ CATALOGUE = {
     },
     "setup": {
         "summary": "Fill in the settings file, one question at a time.",
-        "examples": ("pm setup --guided", "pm setup", "pm setup --section model",
-                     "pm setup --section confluence --workstream SDX",
+        "examples": ("pm setup --guided", "pm setup --perspective analyst", "pm setup --section model",
+                     "pm setup --section confluence --workstream RT",
                      "pm setup --section registers"),
         "related": ("doctor", "init", "update"),
-        "common": ("path", "section", "review", "confluence_space", "confluence_root",
+        "common": ("path", "save_view", "section", "review", "confluence_space", "confluence_root",
                    "workstream", "confluence_page", "register_name", "yes"),
     },
     "products": {
         "summary": "List products, or add and remove them.",
-        "examples": ("pm products", "pm products add --name \"Integration Platform\" --abbrev IP"),
+        "examples": ("pm products", "pm products add --name \"Juniper\" --abbrev JUN"),
         "related": ("workstreams",),
         "common": ("goal", "confluence_page", "name", "abbrev"),
     },
@@ -188,10 +183,10 @@ CATALOGUE = {
         "common": ("audience",),
     },
     "update": {
-        "summary": "Upgrade pm-tools, add new settings to the config, and list what changed.",
-        "examples": ("pm update", "pm update --dry-run"),
+        "summary": "Use --wheel and --sha256 to upgrade or --config-only to migrate settings.",
+        "examples": ("pm update --dry-run", "pm update --config-only --dry-run"),
         "related": ("setup", "doctor"),
-        "common": ("dry_run",),
+        "common": ("wheel", "sha256", "dry_run", "config_only"),
     },
     "init": {
         "summary": "Create a settings file.",
@@ -337,60 +332,22 @@ def _help_line(action):
     return text
 
 
-def commands_for_role(role):
-    if role in ROLE_COMMANDS:
-        return ROLE_COMMANDS[role]
-    return ROLE_COMMANDS["pm"]
-
-
 def discovery_page(role=None, subs=None):
-    """What to type. Role-aware when a config names a role."""
-    chosen = role if role in ROLE_COMMANDS else None
-    ordered = commands_for_role(chosen or "pm")
-    lines = ["usage: pm", ""]
-    if chosen:
-        lines.append(ROLE_BLURB[chosen])
-    else:
-        lines.append("What should I type?")
-    lines.append("")
-
-    lines.extend(["Start or resume work        pm today",
-                  "Connect Jira or change setup  pm setup --guided",
-                  "Fix a problem                pm doctor --guided", ""])
-    groups = [(title, [name for name in ordered if name in members])
-              for title, members in INTENTS]
-    grouped = {name for _title, names in groups for name in names}
-    groups.append(("Other", [name for name in ordered if name not in grouped]))
-    # Each heading once, led by the group holding the role's first command.
-    groups = sorted((g for g in groups if g[1]), key=lambda g: ordered.index(g[1][0]))
-
-    for title, names in groups:
-        if not names:
-            continue
-        lines.append(title)
-        lines.append("")
-        for name in names:
-            _discovery_entry(lines, name, subs)
-    lines.append("Choose a task or resume work with pm today --guided.")
-    lines.append("Run: pm help all")
-    lines.append("Run: pm <command> -h")
-    lines.append("Run: pm help roles")
-    return "\n".join(lines).rstrip() + "\n"
-
-
-def _discovery_entry(lines, name, subs):
-    summary = _entry(name)["summary"]
-    parser = (subs or {}).get(name)
-    if parser is not None and not summary:
-        summary = _blurb(parser, name)
-    lines.append(f"  pm {name}")
-    if summary:
-        lines.append(f"      {summary}")
-    for example in _entry(name)["examples"]:
-        if example != f"pm {name}":
-            lines.append(f"      {example}")
-            break
-    lines.append("")
+    lines = ["usage: pm", "Open a read-only overview. Each task returns to the shell.", "",
+             "Connect or change one setting   pm setup --guided",
+             "Check access or repair sign-in  pm doctor --guided",
+             "Review numbered work            pm today",
+             "Capture a thought privately     pm note",
+             "Return to saved work            pm knowledge resume",
+             "Check source coverage           pm knowledge status",
+             "Prepare a sprint report         pm report --sprint",
+             "Choose a working perspective    pm help roles",
+             "All commands                    pm help all",
+             "Example and complete syntax     pm report -h",
+             "                                pm report -h --advanced"]
+    if role in ROLE_COMMANDS:
+        lines.extend(["", ROLE_BLURB[role], "  " + ", ".join("pm " + n for n in ROLE_COMMANDS[role])])
+    return "\n".join(lines) + "\n"
 
 
 def all_page(subs):
@@ -433,8 +390,10 @@ def roles_page():
     lines = [
         "usage: pm help roles",
         "",
-        "A role chooses which commands to show first, and which report you get.",
-        "Set role in the settings file. pm help with no config shows the product-management set.",
+        "For one visit use pm --perspective scrum-master",
+        "To save use pm setup --perspective analyst",
+        "Choose mixed, pm, analyst, scrum-master, developer or service-designer.",
+        "The separate role setting controls help and default reports.",
         "",
     ]
     for role, blurb in ROLE_BLURB.items():
@@ -444,18 +403,55 @@ def roles_page():
         lines.append(f"  {joined}")
         lines.append("")
     lines.append(f"Role guides: {_ROLE_DOCS}")
-    lines.append("Choose a task or resume work with pm today --guided.")
     lines.append("Run: pm help all")
     lines.append("Run: pm <command> -h")
     return "\n".join(lines).rstrip() + "\n"
 
 
 def command_page(parser, name, advanced=False):
-    """Everything needed to run the command. `--advanced` changes nothing."""
-    del advanced
     if parser is None:
         return f"pm {name} -h\n"
     entry = _entry(name)
+    if not advanced:
+        actions = list(_visible_actions(parser))
+        lines = [entry["summary"], ""]
+        for action in actions:
+            if _is_positional(action) or action.required:
+                lines.append(_option_label(action) + "  " + _help_line(action))
+        common = [_option_label(a) for a in actions if _matches(a, set(entry["common"]))]
+        if common:
+            lines.extend(["Options"] + ["  " + flag for flag in common])
+        lines.append("Example  " + entry["examples"][0])
+        effects = {
+            "assess": "Reads open Jira work, including unclaimed issues. Saves a local report.",
+            "ready": "Checks the working agreement. Use --plan to group planning candidates.",
+            "daily": "Reads Jira and saves a meeting summary. No private reminders.",
+            "me": "Reads Jira and saves your work locally. Use --who only with permission.",
+            "show": "Reads the issue. Use --refresh to bypass operational caches.",
+            "doctor": "Can contact configured services. Use --guided for one repair.",
+            "triage": "Review before --apply. A confirmed action can change Jira.",
+            "workstreams": "Check membership before using a saved group.",
+            "products": "Add and remove change settings. Review the selected file first.",
+            "metrics": "Reads Jira and saves metrics locally.",
+            "init": "Copies sample settings. Use pm setup to connect directly.",
+            "warm": "Runs local model jobs and stores results in the cache.",
+            "report": "Saves a draft and can advance audience history. Review before publishing.",
+            "brief": "Private preparation. Can advance meeting history.",
+            "changes": "Saves comparison history unless you specify a window.",
+            "today": "Replaces numbered actions. Use an abbreviation or full name for scope.",
+            "setup": "Review settings before saving. Use --section model for local AI.",
+            "knowledge": "Sync stores evidence locally. Search reads the index. Use status for gaps.",
+            "note": "Omit text to keep it out of shell history. Only use approved storage.",
+            "schedule": "Adding a job can register it with Windows.",
+            "review": "Use --apply only after reviewing drafts.",
+            "refine": "Jira stays unchanged until you apply approved edits.",
+            "publish": "Sends a reviewed file after approval.",
+            "inbox": "Edit saves locally. Create can write to Jira.",
+        }
+        if name in effects:
+            lines.append(effects[name])
+        lines.append(f"Complete syntax  pm {name} -h --advanced")
+        return "\n".join(lines) + "\n"
     lines = [_blurb(parser, name), ""]
     usage = parser.format_usage().strip()
     lines.append("Usage")
@@ -507,13 +503,3 @@ def command_page(parser, name, advanced=False):
         lines.append("  " + ", ".join(f"pm {item}" for item in entry["related"]))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
-
-
-def regular_page():
-    """Compatibility name for the discovery page with no role."""
-    return discovery_page(None)
-
-
-def advanced_page(subs):
-    """Compatibility name. `--advanced` now lists every command."""
-    return all_page(subs)

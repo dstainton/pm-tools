@@ -2,6 +2,8 @@
 
 [New to pm-tools? Install and connect Jira](../README.md#install) · [Already installed? Update safely](../INSTALL.md#update-an-existing-installation)
 
+Open `pm` for the overview. Use `pm help` for offline orientation or [find a former shortcut](LEVEL2.md#command-inventory).
+
 ## Everyday work
 
 | I want to… | Open this guide |
@@ -17,7 +19,7 @@
 
 ## Reference
 
-- [Installation and alternatives](../INSTALL.md) · [Local AI and server choices](../INSTALL.md#local-model) · [Windows upgrade to 0.18.0](UPGRADE-0.18.md)
+- [Installation and rollback](../INSTALL.md) · [Local AI and server choices](../INSTALL.md#local-model) · [Historical Windows upgrade to 0.18.0](UPGRADE-0.18.md)
 - [Commands and options](REFERENCE.md#all-commands) · [Products and workstreams](REFERENCE.md#products-and-workstreams) · [Confluence, registers, and SharePoint](REFERENCE.md#confluence-optional)
 - [Knowledge search](REFERENCE.md#search-approved-evidence) · [Folder permissions and formats](FILES.md) · [Privacy and storage](REFERENCE.md#where-your-files-are)
 - [Schedules and integrations](AUTOMATION.md) · [Custom searches and prompts](CUSTOMISING.md) · [Troubleshooting](REFERENCE.md#when-something-is-not-right)

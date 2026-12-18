@@ -4,6 +4,12 @@
 
 [Products](#products-and-workstreams) · [Confluence](#confluence-optional) · [Knowledge](#search-approved-evidence) · [Commands](#all-commands) · [Storage](#where-your-files-are) · [Troubleshooting](#when-something-is-not-right)
 
+## Open the overview
+
+`pm` and `pm-tools` show a read-only overview in a terminal and help on redirection. `pm today --guided` is a compatibility shortcut for the overview. `pm today` gathers a new list. `pm knowledge resume` lets you select a private question, meeting or reminder. Give a saved name to rerun a question directly.
+
+Use `pm --perspective analyst` once or `pm setup --perspective analyst` to save the optional top-level `perspective` setting. Values are `mixed`, `pm`, `analyst`, `developer`, `service-designer` and `scrum-master`. Use mixed for a shared overview. The setting has no report or collection effect.
+
 ## Advanced setup
 
 For scripts, use `pm setup --project-url https://example.atlassian.net/projects/APP --email user@example.org --token-env JIRA_TOKEN`. Set the variable in your environment. Add `--yes` to approve saving. The settings store only the variable reference.
@@ -12,7 +18,7 @@ For scripts, use `pm setup --project-url https://example.atlassian.net/projects/
 
 Use [guided sign-in recovery](START.md#restore-sign-in) to replace a saved credential with a verified environment reference. The section flags only fill blanks or starter values.
 
-`pm setup --guided` verifies Jira before saving. The older `pm setup` can save before checking access and may open your browser. Use `pm setup --project APP` to fill a blank project key. Substitute your own key. For individual settings, use `pm setup --section confluence`, `pm setup --section registers`, or [local model setup](../INSTALL.md#local-model).
+Interactive `pm setup` and `pm setup --guided` verify the Jira connection before saving. Explicit field edits can fill blanks without verification. Use `pm setup --project APP` to fill a blank project key. Substitute your own key. For individual settings, use `pm setup --section confluence`, `pm setup --section registers`, or [local model setup](../INSTALL.md#local-model).
 
 Use `pm doctor` to identify missing settings and next steps. Project-only checks are narrower. The full check can contact configured sources and ping the selected chat model. `pm doctor --discover-fields` previews Jira fields. Add `--yes` only to fill blank field IDs.
 
@@ -321,13 +327,13 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 
 | Command | What it does |
 |---|---|
-| `pm setup --guided` | Connect Jira, assess a project, check workstreams, or add optional tools. |
+| `pm setup --guided` | Connect Jira, check membership or change one setting. Run `pm assess` separately. |
 | `pm doctor` | Check configured services and read the suggested fixes. |
 | `pm products` | Lists, adds, removes, or checks products. |
 | `pm workstreams` | Lists, adds, removes, or checks workstreams. |
 | `pm schedule` | Records read-only source commands. Knowledge refresh defaults to every 12 hours. Optional adaptive checks can run more often. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
 | `pm warm` | Prepares AI answers ahead of time. |
-| `pm update` | Installs the latest version, adds any new settings to your file, and lists what changed. |
+| `pm update` | Needs a reviewed wheel and checksum for software changes. Use `--config-only` for settings. |
 | `pm setup --review` | Steps through new settings, changed defaults, and old names, one at a time. |
 | `pm init` | Copies a starter template, if you would rather fill it in by hand. |
 | `pm mcp` | Lets an MCP client run the read-only commands and read what they print. Off unless you pass `--yes-i-understand`. See [docs/AUTOMATION.md](AUTOMATION.md). |
@@ -335,7 +341,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 
 Files are Markdown. The screen gets text instead: headings, lined-up tables, and a link on every Jira issue, Confluence page, and SharePoint file. The name is the link. PowerShell, CMD, Windows Terminal, VS Code, and most Mac and Linux terminals open it from that name, with no address printed beside it. A pipe and `--plain` show the address after the name, like `APP-10 <https://…/browse/APP-10>`. A table wider than the window becomes one labelled line per cell. `FORCE_HYPERLINK=1` or `0` overrides the guess about clickable links.
 
-`pm` and `pm help` list the commands for your role, when the settings file has one. `pm help all` lists every command. `pm today -h` shows how to run that command, including the required words and the flags. `pm help roles` explains the sets. `--advanced` is the same complete page.
+Use `pm help` for orientation, `pm help all` for every command and `pm help roles` for role sets. `pm today -h` shows common usage. `pm today -h --advanced` shows complete syntax.
 
 ### Options on most commands
 
@@ -350,7 +356,7 @@ Check `pm help COMMAND` for the options on that command. Some commands use only 
 | `--plain` | No colours, symbols, or clickable links. Tables become one labelled line per cell. Setting the `NO_COLOR` environment variable does the same. |
 | `--config FILE` | Use a different settings file. The flag can go before or after the command name. Pass it once. |
 
-`pm init` and `pm setup` take `--path FILE` instead of `--config`. On
+Use `--path FILE` to create personal settings with `pm init` or `pm setup`. On
 `pm setup`, `--product` and `--workstream` choose the Confluence folder to
 set with `--section confluence`. `pm update` takes `--config FILE`.
 
@@ -401,14 +407,7 @@ or `~/.pm-tools/config.yaml`.
 
 Follow [backup and update instructions](../INSTALL.md#update-an-existing-installation) before running `pm update`.
 
-The normal Git update installs the latest branch revision, then adds every setting the new version
-ships that your file does not have yet, each with its default and its
-comment. Your existing settings and comments are kept. A block that needs
-your own details, such as SharePoint's tenant id, is listed rather than
-added. `pm update --dry-run` shows what would change without changing
-anything.
-
-`pm update` then lists what you may want to look at:
+Use `pm update --config-only --dry-run` to inspect changes. `pm update --config-only` applies migrations, retains existing values and comments and adds missing defaults. Blocks needing personal details are listed separately. The review shows
 
 - the settings it added
 - shipped defaults that changed since you last reviewed, and whether your
@@ -428,7 +427,7 @@ or you can type a value. A new block of several settings is one question.
 is kept. `pm setup --review --all` steps through every setting, not only
 the changes.
 
-`pm update` and `pm setup --review` keep a small record of the defaults you
+`pm update --config-only` and `pm setup --review` keep a small record of the defaults you
 have seen next to your config (`config.reviewed.json`). That is how a
 default that changed is told apart from a value you chose. Delete it to
 review every change again.

@@ -225,7 +225,7 @@ def teams_action(opts, title, markdown):
     return {
         "method": "POST",
         "url": opts["webhook"],
-        "path": opts["webhook"],
+        "path": "Teams webhook (address hidden)",
         "body": {"text": text},
         "auth": "none",
         "kind": "publish-teams",
@@ -260,7 +260,7 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     for action in actions:
         writes.preview(action)
         print("")
-    if not writes.should_write(args):
+    if not writes.should_write(args, prompt="Send this file to the destinations shown? [y/N] "):
         return []
     results = []
     for action in actions:
@@ -275,7 +275,8 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
                 print(f"Sent ({follow['kind']}).")
         except requests.RequestException as err:
             writes.log_write(cfg, action, error=err)
-            sys.exit(f"Write failed: {explain(err)}")
+            sys.exit(f"Write failed: {explain(err)} The saved file remains available. "
+                     "Check the audit log and each destination before retrying to avoid duplicate sends.")
     return results
 
 

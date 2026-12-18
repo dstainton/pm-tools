@@ -1,0 +1,170 @@
+"""The overview uses the actual evidence store and settings boundary."""
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+import io
+import os
+from pathlib import Path
+import shlex
+import sys
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+import pm
+from commands import home
+from core import config, knowledge, next_steps
+from tests import test_knowledge
+
+
+class Overview(unittest.TestCase):
+    def setUp(self):
+        fixture = self.fixture = test_knowledge.EvidenceTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.path = fixture.path / "example profile.yaml"
+        self.path.write_text(yaml.safe_dump(fixture.cfg))
+        fixture.cfg = config.load_config(self.path)
+        fixture.events[0].update(created=knowledge.now(), items=[dict(field="status", fromString="A", toString="B")])
+        fixture.issues[0]["fields"].update(issuetype={"name": "Story"}, status={"name": "Blocked", "statusCategory": {"key": "indeterminate"}},
+                                          updated=knowledge.now())
+        fixture.issues.append(test_knowledge.issue("APP-2"))
+        fixture.issues[1]["fields"]["status"]["statusCategory"] = {"key": "new"}
+        self.assertEqual(fixture.sync()["status"], "complete")
+        self.assertEqual(fixture.sync("confluence")["status"], "complete")
+
+    def cli(self, *words, path=None):
+        out = io.StringIO()
+        with patch("commands.credentials.private", return_value=True), redirect_stdout(out), \
+                patch("builtins.input", side_effect=AssertionError("unexpected prompt")), \
+                patch.object(sys, "argv", ["pm-tools", "--advanced"]):
+            pm._main(["--config", str(path or self.path), *words])
+        return out.getvalue()
+
+    def test_entry_is_read_only_and_bounded(self):
+        for file in ["inbox.json", "changes.json", "today.json"]:
+            self.path.with_name(file).write_text("private canary")
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.path.parent.iterdir() if p.is_file()}
+        before = snapshot()
+        with patch("core.knowledge.connect") as write, patch("core.sources.send") as send, \
+                patch("commands.today.run_today") as today:
+            for view in home.VIEWS:
+                output = self.cli("--perspective", view)
+                self.assertIn("2 open, 1 marked blocked", output)
+                self.assertIn("Confluence verification began", output)
+                self.assertIn("issue edits in 24h to scan start: 1 of 2", output)
+                if view == "analyst":
+                    self.assertIn("1 eligible issues checked: 1", output)
+                if view == "scrum-master":
+                    self.assertIn("Status transitions observed in 24h to scan start: 2", output)
+                if view == "service-designer":
+                    self.assertLess(output.index("Confluence verification"), output.index("Jira verification"))
+                    self.assertIn("Decision register matches", output)
+                self.assertNotRegex(output, "Orchid|APP-1|canary|fake|example.org")
+                for line in output.splitlines():
+                    if line.startswith("  pm "):
+                        args = pm.build_parser().parse_args(shlex.split(line)[1:])
+                        if args.command != "help":
+                            self.assertEqual(args.config_global, str(self.path))
+                        self.assertFalse(getattr(args, "yes", False))
+            self.assertEqual(self.cli(), self.cli("today", "--guided"))
+            for words in [("-h",), ("help",), ("--help",)]:
+                self.assertEqual(self.cli(*words), self.cli("help"))
+            for mock in (write, send, today):
+                mock.assert_not_called()
+        self.assertEqual(before, snapshot())
+
+    def test_changed_approval_denial_and_expiry(self):
+        f = self.fixture
+        with f.db:
+            f.db.execute("UPDATE evidence SET visibility='held' WHERE source='jira'")
+        self.assertNotIn("marked blocked", self.cli())
+        with f.db:
+            f.db.execute("UPDATE evidence SET visibility='organizational' WHERE source='jira'")
+            state = knowledge._scan(f.db, f.cfg, "jira")
+            state["started"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+            knowledge._save(f.db, "jira", knowledge.boundary(f.cfg, "jira"), state)
+        self.assertIn("stale", self.cli())
+        self.path.write_text(self.path.read_text().replace("fake", "rotated"))
+        self.assertIn("settings changed", self.cli())
+        self.assertNotIn("marked blocked", self.cli())
+
+    def test_perspective_does_not_change_report_or_source_authority(self):
+        self.path.write_text(self.path.read_text() + "role: partner\n")
+        for view in ("scrum-master", "analyst"):
+            with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", return_value="y"):
+                self.cli("setup", "--perspective", view)
+            self.assertIn(home.VIEWS[view][0], self.cli())
+            self.assertIn("marked blocked", self.cli("--perspective", "developer"))
+            cfg = config.load_config(self.path)
+            self.assertEqual((cfg["role"], cfg["perspective"]), ("partner", view))
+
+    def test_help_and_literal_options(self):
+        for words in (["do", "-h", "--advanced"], ["--advanced", "do", "--help"],
+                      ["help", "do", "--advanced"]):
+            self.assertIn("Other options", self.cli(*words))
+        self.assertNotIn("Other options", self.cli("do", "-h"))
+        self.assertIn("number (required)", self.cli("do", "-h", "--", "--advanced"))
+        before = self.cli("note", "--", "--advanced", "-h")
+        self.assertIn("Captured #1", before)
+        self.assertNotIn("--advanced", before)
+        command = next(line for line in before.splitlines() if "--follow-up" in line)
+        pm._main(shlex.split(command)[1:])
+        self.assertIn("--advanced -h", self.cli("inbox", "list", "1"))
+        self.cli("inbox", "edit", "1", "--clear-follow-up")
+        self.assertIn("--advanced -h", self.cli("inbox", "list", "1"))
+
+    def test_note_cancellation_never_takes_the_writer_lock(self):
+        for answer in (EOFError, KeyboardInterrupt):
+            with patch("commands.setup._ask", side_effect=answer), patch("core.resources.guard") as guard:
+                self.assertIn("Nothing saved", self.cli("note"))
+                guard.assert_not_called()
+        self.assertFalse(self.path.with_name("inbox.json").exists())
+
+    def test_older_database_and_new_profile_are_left_alone(self):
+        path = self.path.with_name("other.yaml")
+        folder = self.path.parent / "unused"
+        data = yaml.safe_load(self.path.read_text())
+        data["state"]["local_path"] = str(folder)
+        path.write_text(yaml.safe_dump(data))
+        self.assertIn("No verified local", self.cli(path=path))
+        self.assertFalse(folder.exists())
+        folder.mkdir()
+        db = folder / "knowledge.sqlite"
+        db.write_bytes(b"unknown schema")
+        self.assertIn("coverage unavailable", self.cli(path=path))
+        self.assertEqual(db.read_bytes(), b"unknown schema")
+        self.assertEqual(list(folder.iterdir()), [db])
+
+    def test_daily_links_use_saved_number_and_exact_profile_scope(self):
+        from commands import today
+        parser = pm.build_parser()
+        cfg = {"_config_path": str(self.path)}
+        for name in ("Juniper overview", "unsafe;exit", "$(whoami)", "x\ny"):
+            args = parser.parse_args(["today", "--product", name, "--workstream", "RT", "--cached"])
+            out = io.StringIO()
+            with redirect_stdout(out):
+                today._next_actions(cfg, args, {"more_matters": True}, [{"n": 27}])
+            commands = [parser.parse_args(shlex.split(line)[1:]) for line in out.getvalue().splitlines()
+                        if line.startswith("  pm ")]
+            self.assertTrue(all(c.config_global == str(self.path) for c in commands))
+            preview = commands[0]
+            self.assertEqual((preview.command, preview.number, preview.dry_run), ("do", 27, True))
+            if name.startswith("Juniper"):
+                self.assertEqual([c.command for c in commands], ["do", "today", "changes"])
+                for c in commands[1:]:
+                    self.assertEqual((c.product, c.workstream, c.cached), (name, "RT", True))
+            else:
+                self.assertEqual(len(commands), 1)
+                self.assertNotIn(name, out.getvalue())
+
+    def test_missing_invalid_and_hostile_profile(self):
+        with self.assertRaisesRegex(SystemExit, "No fallback"):
+            self.cli(path=self.path.with_name("missing"))
+        self.path.write_text("bad: [")
+        with self.assertRaisesRegex(SystemExit, "invalid"):
+            self.cli()
+        self.assertIn("pm help all", self.cli("--help"))
+        for name in ("$(test)", "x'y", "x\ny", "x;test", 'x"y', "a\x1b"):
+            self.assertIsNone(next_steps.command({"_config_path": name}, "inbox list 1"))

@@ -784,7 +784,11 @@ class TodayTests(CliTestCase):
         self.assertTrue(os.path.exists(os.path.join(self.dir, "today.json")))
 
         before = len([c for c in self.jira.calls if c[0] == "PUT"])
-        preview = self.run_pm("do", "1", "--dry-run")
+        import shlex
+        command = next(l for l in out.splitlines() if l.startswith("  pm ") and " do 1 --dry-run" in l)
+        arguments = shlex.split(command)[1:]
+        self.assertEqual(arguments[:2], ["--config", os.path.join(self.dir, "config.yaml")])
+        preview = self.run_pm(*arguments[2:])
         self.assertIn("Would PUT", preview)
         self.assertIn("--dry-run: nothing was sent.", preview)
         self.assertIn("/rest/api/3/issue/", preview)

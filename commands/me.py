@@ -51,6 +51,8 @@ def _assignee_clause(cfg, person):
 
 
 def _project_clause(cfg):
+    if cfg.get("_person_scope"):
+        return workstreams.selected_membership(cfg)
     projects = _projects(cfg)
     if not projects:
         sys.exit("No Jira project is configured.")
@@ -287,6 +289,10 @@ def render_summary(cfg, open_issues, finished, person, window, today):
 
 
 def run(cfg, args):
+    from core import progress
+    progress.start("Checking assigned Jira work and scope")
+    cfg = dict(cfg, _person_scope=bool(getattr(args, "product", None) or getattr(args, "workstream", None)))
+    print("Jira assignments. Cached results and search limits can omit changes.")
     person = _person(cfg, args)
     clause = _assignee_clause(cfg, person)
     project_clause = _project_clause(cfg)
@@ -299,9 +305,14 @@ def run(cfg, args):
         keys = _in_open_sprint(cfg, clause, project_clause)
         sprints = []
         try:
-            project = _projects(cfg)[0]
+            projects = ({workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"]}
+                        if cfg["_person_scope"] else set(_projects(cfg)))
+            if len(projects) != 1:
+                raise ValueError
+            project = next(iter(projects))
             sprints = sources.fetch_active_sprints(jira, project)
         except Exception:                              # noqa: BLE001
+            print("A single active sprint could not be verified for this selection.")
             sprints = []
         current = dict(sprints[0]) if sprints else {}
         if current:
