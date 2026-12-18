@@ -138,7 +138,7 @@ CATALOGUE = {
         "common": ("since", "version", "audience", "workstream"),
     },
     "publish": {
-        "summary": "Send a Markdown file you have already read.",
+        "summary": "Send a reviewed file. Legacy Teams connectors are retired.",
         "examples": ("pm publish report.md",),
         "related": ("report", "brief"),
         "common": (),
@@ -396,6 +396,8 @@ def roles_page(prefix="pm"):
         f"For one visit use {prefix} --perspective scrum-master" if prefix else "Keep the same profile and folder.",
         f"To save use {prefix} setup --perspective analyst" if prefix else "Select the file with --config before saving a perspective.",
         "Choose mixed, pm, analyst, scrum-master, developer or service-designer.",
+        f"Check coverage with {prefix} knowledge status" if prefix else "Check coverage from the original folder.",
+        f"Return to the saved overview with {prefix}" if prefix else "Return using the same folder and profile.",
         "The separate role setting controls help and default reports.",
         "",
     ]
@@ -448,7 +450,7 @@ def command_page(parser, name, advanced=False):
             "schedule": "Adding a job can register it with Windows.",
             "review": "Use --apply only after reviewing drafts.",
             "refine": "Jira stays unchanged until you apply approved edits.",
-            "publish": "Sends a reviewed file after approval.",
+            "publish": "Review each destination. Check unconfirmed delivery before retrying.",
             "inbox": "Edit saves locally. Create can write to Jira.",
         }
         if name in effects:

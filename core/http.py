@@ -55,7 +55,7 @@ def retry_after_seconds(response):
             return 1
 
 
-def request(call, method, url, **kwargs):
+def request(call, method, url, *, mutation=False, **kwargs):
     kwargs.setdefault("timeout", 60)
     kwargs["allow_redirects"] = False
     read = method == "GET" or (method == "POST" and
@@ -68,7 +68,7 @@ def request(call, method, url, **kwargs):
                 raise RequestLimit
             _limit.set(remaining - 1)
         left = _budget.get()
-        retry = read and not attempt and left != 0
+        retry = read and not mutation and not attempt and left != 0
         try:
             response = call(url, **kwargs)
         except (requests.Timeout, requests.ConnectionError) as error:

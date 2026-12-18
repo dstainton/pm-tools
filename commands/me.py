@@ -234,6 +234,7 @@ def _wants_summary(args):
 def render_summary(cfg, open_issues, finished, person, window, today):
     start = window.get("start")
     start_day = start if isinstance(start, dt.date) else today
+    end_day = window.get("end") or today
     title = _subject(person)
     heading = f"# {title}'s work" if title != "Your" else "# Your work"
     lines = [
@@ -243,8 +244,9 @@ def render_summary(cfg, open_issues, finished, person, window, today):
         "## Finished",
         "",
     ]
-    if window.get("sprint_id"):
-        lines.insert(2, f"Sprint window {start_day} to {window['end']}.")
+    lines.insert(2, f"Activity from {start_day} through {end_day} inclusive (UTC).")
+    if window.get("limitations"):
+        lines.insert(3, "Incomplete evidence for " + ", ".join(sorted(window["limitations"])) + ".")
     if finished:
         for _label, block in _group(cfg, finished):
             lines.append(f"### {block['title']}")
@@ -256,12 +258,12 @@ def render_summary(cfg, open_issues, finished, person, window, today):
                     lines.append(f"- {_key(issue)} — {issue.get('summary') or ''}")
                 lines.append("")
     else:
-        lines.append("_Nothing finished in this window._")
+        lines.append("_No confirmed completions in this window._")
         lines.append("")
     updated = []
     for issue in open_issues:
         stamp = sources.parse_timestamp(issue.get("updated"))
-        if stamp is not None and stamp.date() >= start_day:
+        if stamp is not None and start_day <= stamp.astimezone(dt.timezone.utc).date() <= end_day:
             updated.append(issue)
     lines.append("## Updated and still open")
     lines.append("")
@@ -272,7 +274,7 @@ def render_summary(cfg, open_issues, finished, person, window, today):
     else:
         lines.append("_Nothing still open was updated in this window._")
     lines.append("")
-    lines.append("## Still open")
+    lines.append("## Still open (current assignments, regardless of activity date)")
     lines.append("")
     if not open_issues:
         lines.append("_Nothing open._")
@@ -291,6 +293,10 @@ def render_summary(cfg, open_issues, finished, person, window, today):
         lines.extend(notes)
         lines.append("")
     return "\n".join(lines)
+
+
+def _utc_today():
+    return dt.datetime.now(dt.timezone.utc).date()
 
 
 def run(cfg, args):
@@ -327,6 +333,7 @@ def run(cfg, args):
         _write(cfg, args, f"me_snapshot_{today.isoformat()}.md", text)
         return
 
+    today = _utc_today()
     try:
         window = window_core.resolve(
             cfg, args, default_start=None, projects=_projects(cfg), today=today, strict_sprint=True)
@@ -336,14 +343,26 @@ def run(cfg, args):
     open_issues = _fetch(cfg, f"{clause} AND {status_open} AND {project_clause}")
     start = window["start"].isoformat()
     done = queries.render(cfg, "status.done")
-    since = queries.render(cfg, "release_notes.since", since=start)
-    end = window["end"].isoformat() if window.get("end") else ""
-    finished_jql = f"{clause} AND {done} AND {since} AND {project_clause}"
-    if end:
-        finished_jql += f' AND resolved <= "{end}"'
-    finished = _fetch(cfg, finished_jql)
+    # JQL date literals use the account zone. Include a day of margin at
+    # each edge, then require the actual resolution instant to be in UTC range.
+    day = dt.timedelta(days=1)
     cutoff = dt.datetime.combine(window["start"], dt.time.min, tzinfo=dt.timezone.utc)
-    comments.attach(cfg, jira, list(open_issues) + list(finished), cutoff, author=True)
+    before = dt.datetime.combine(window["end"] + day, dt.time.min, tzinfo=dt.timezone.utc)
+    since = queries.render(cfg, "release_notes.since", since=(window["start"] - day).isoformat())
+    finished_jql = (f'{clause} AND {done} AND ({since}) AND {project_clause}'
+                    f' AND resolved < "{before.date() + day}"')
+    limits = window["limitations"] = set()
+    finished = []
+    for issue in sources.fetch_jira_detailed(jira, finished_jql, include_resolution=True):
+        resolved = sources.parse_timestamp(issue.get("resolutiondate"))
+        if resolved is None:
+            limits.add("resolution dates")
+        elif cutoff <= resolved < before:
+            finished.append(issue)
+    if any(sources.parse_timestamp(row.get("updated")) is None for row in open_issues + finished):
+        limits.add("update and comment dates")
+    comments.attach(cfg, dict(jira, _report_limits=limits), open_issues + finished,
+                    cutoff, author=True, before=before)
     text = render_summary(cfg, open_issues, finished, person, window, today)
     if window.get("sprint_id"):
         stamp = str(window["sprint_id"])

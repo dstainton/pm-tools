@@ -421,7 +421,8 @@ metrics:
   year_end: "03-31"
 
 # ----------------------------------------------------------------------------
-#  5l. Publish — Confluence and/or Teams. Enable one, the other, or both.
+#  5l. Publish to Confluence or an approved compatible text webhook.
+#      Legacy Teams connectors are retired. Workflow delivery is unverified.
 #      `pm report --publish`, `pm brief --publish`, and `pm publish FILE` use the write path
 #      (preview, confirm, log). Nothing here runs on a schedule.
 # ----------------------------------------------------------------------------

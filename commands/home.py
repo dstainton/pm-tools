@@ -6,9 +6,10 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+from typing import NamedTuple
 
 from core import blocked, config, jira_time, knowledge, knowledge_sources, migrations, paths
-from core.next_steps import suggest
+from core.next_steps import command, suggest
 
 VIEWS = {
     "mixed": ("Shared overview", "Build today's numbered actions", "today"),
@@ -81,8 +82,15 @@ def _jira_detail(cfg, view, rows, items, active, start, observed):
         linked = sum(any(dependencies._blocked_by(link, cfg) for link in sources.issue_links(r.get("links") or []))
                      for r in active)
         return [f"Open issues with blocker links: {linked}. Check the other end."] + (
-            ["Assignment unverified. Use pm show with a known issue key."] if view == "developer" else [])
+            ["Assignment unverified."] if view == "developer" else [])
     return []
+
+
+class _Step(NamedTuple):
+    purpose: str
+    operation: str
+    urgent: bool = False
+    pause: bool = False
 
 
 def _continuation(source, state, has_records):
@@ -93,23 +101,23 @@ def _continuation(source, state, has_records):
     sync = f"knowledge sync --source {source}"
     check = f"knowledge status --source {source}"
     if decision == "wait":
-        return f"Wait for {label} before retrying. Check the service delay", check
+        return _Step(f"Wait for {label} before retrying. Check the service delay", check, urgent=True, pause=True)
     if decision in ("restart", "intervene") or decision == "expired" and not state.get("finished"):
-        return f"Review the interrupted {label} scan before restarting. Choose Verify a source", "doctor --guided"
+        return _Step(f"Review the interrupted {label} scan before restarting. Choose Verify a source", "doctor --guided", urgent=True)
     if decision == "access":
-        return f"Check {label} access with the source owner and review sign-in", "doctor --guided"
+        return _Step(f"Check {label} access with the source owner and review sign-in", "doctor --guided", urgent=True, pause=True)
     if decision == "settings":
-        return f"Review changed {label} settings and authorization", "doctor --guided"
+        return _Step(f"Review changed {label} settings and authorization", "doctor --guided", urgent=True, pause=True)
     if state.get("held"):
-        return f"Review outstanding {label} live checks", "doctor --guided"
+        return _Step(f"Review outstanding {label} live checks", "doctor --guided", urgent=True)
     if decision == "continue" and not state.get("finished"):
-        return f"Continue unfinished {label} verification", sync + " --continue"
+        return _Step(f"Continue unfinished {label} verification", sync + " --continue", urgent=True)
     if decision == "expired":
-        return f"Refresh expired {label} verification if approved", sync
+        return _Step(f"Refresh expired {label} verification if approved", sync, urgent=True)
     if status == "not collected":
-        return f"If approved, index {label} locally for next visit", sync
+        return _Step(f"If approved, index {label} locally for next visit", sync)
     if not has_records or state.get("decline") or state.get("limitations") or state.get("full_due"):
-        return f"Check {label} coverage and omissions", check
+        return _Step(f"Check {label} coverage and omissions", check)
     return None
 
 
@@ -126,9 +134,9 @@ def _findings(db, cfg, source, view, state):
     if state.get("held"):
         lines.append(f"Outstanding live checks: {state['held']}. Affected evidence withheld.")
     if state.get("decline"):
-        lines.append("Inventory decreased. Check coverage before interpreting counts.")
+        lines.append("Inventory decreased. Counts may be incomplete.")
     if state.get("limitations"):
-        lines.append("Coverage limits apply. Check source status for details.")
+        lines.append("Coverage limits apply.")
     # Same visibility boundary as knowledge.retrieve, no text, credentials or IDs displayed.
     include_raw = source == "jira"
     rows = db.execute("""SELECT metadata, CASE WHEN ? THEN raw END AS raw
@@ -247,7 +255,7 @@ def run(explicit, perspective=None):
     profile.update(cfg)
     profile["_config_path"] = str(path)
     streams = len(cfg["workstreams"])
-    print(f"{title} | All Jira projects in settings ({len(projects)}) | Workstreams {streams}")
+    print(f"{title} | All configured Jira projects ({len(projects)}) | Workstreams {streams}")
     print("Saved scope only. No live check or comparison since your last visit.")
     if view == "service-designer" and "confluence" not in knowledge_sources.configured(cfg):
         print("No Confluence scope. Service documents and approvals may be missing.")
@@ -257,22 +265,33 @@ def run(explicit, perspective=None):
         else:
             print("Project saved. Assessment and grouping are optional.")
     if cfg.get("file_roots"):
-        print("Folder evidence excluded. Use a private search to recheck file access.")
+        print("Folder evidence excluded. Access needs a private check.")
     try:
         lines, steps = snapshot(cfg, view)
     except (Exception, SystemExit):
-        lines, steps = ["Local coverage unavailable. Check storage and settings."], [("Review storage", "doctor --guided")]
+        lines, steps = ["Local coverage unavailable. Check storage and settings."], [_Step("Review storage", "doctor --guided", urgent=True)]
     print(*lines, sep="\n")
-    if streams:
-        suggest(profile, purpose, action)
-    else:
-        suggest(profile, "Assess the connected project", "assess")
-        suggest(profile, "Add a workstream", "setup --guided")
-    if steps:
-        for reason, operation in steps:
-            suggest(profile, reason, operation)
-        suggest(profile, "After verification return to this overview", "--perspective " + view)
-    else:
-        suggest(profile, "Review coverage and omissions", "knowledge status")
-    if streams:
-        suggest(profile, "See other perspectives", "help roles")
+    primary = [_Step(purpose, action)] if streams else [_Step("Assess the connected project", "assess")]
+    if any(step.pause for step in steps):
+        primary = []
+    ordered = [step for step in steps if step.urgent] + primary + [step for step in steps if not step.urgent]
+    if not streams:
+        ordered.append(_Step("Add a workstream", "setup --guided"))
+    if not steps:
+        ordered.append(_Step("Review coverage and omissions", "knowledge status"))
+    ordered.append(_Step("Switch perspectives or return here", "help roles"))
+
+    # Both sources may require the same Doctor visit. Keep each reason.
+    choices = {}
+    for step in ordered:
+        choices.setdefault(step.operation, []).append(step.purpose)
+    if not command(profile, "help"):
+        if paths.depends_on_folder(profile):
+            print("Storage is relative. Return to the original folder with this profile.")
+        else:
+            print("Keep this profile and scope. Use pm help for syntax.")
+        for reasons in list(choices.values())[:2]:
+            print(". ".join(reasons) + ".")
+        return
+    for operation, reasons in list(choices.items())[:3]:
+        suggest(profile, ". ".join(reasons), operation)

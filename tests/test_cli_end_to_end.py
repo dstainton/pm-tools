@@ -1127,11 +1127,59 @@ class PublishTests(CliTestCase):
         posts = [c for c in new if c[0] == "POST"]
         self.assertEqual(posts, [])
 
+    def test_publication_stops_and_keeps_the_file_across_all_entry_points(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from tests.fake_jira import _Handler
+
+        root = Path(self.dir)
+        review = root / "review.md"
+        review.write_text("# Review\n\nPublic summary", encoding="utf-8")
+        settings = root / "config.yaml"
+        valid = settings.read_text(encoding="utf-8")
+        original = _Handler._send
+
+        def respond(handler, payload, status=200, mime="application/json"):
+            if handler.path == "/teams/webhook" and mode == "error":
+                return original(handler, "Microsoft Teams endpoint returned HTTP error 429 secret-body",
+                                mime="text/plain")
+            if handler.path.endswith("/label") and mode == "signin":
+                return original(handler, "<html>secret-body</html>", mime="text/html")
+            return original(handler, payload, status, mime)
+
+        with patch.object(_Handler, "_send", respond):
+            for args in [("publish", str(review)), ("report", "-w", "SDX", "--facts", "--publish"),
+                         ("brief", "--for", "Scope", "-w", "SDX", "--facts", "--publish")]:
+                for mode in ("invalid", "preview", "error", "signin"):
+                    if mode == "signin" and args[0] == "publish":
+                        continue  # Standalone files do not request labels.
+                    with self.subTest(entry=args[0], mode=mode):
+                        settings.write_text(valid.replace(self.jira.url + "/teams/webhook", "pending-configuration")
+                                            if mode == "invalid" else valid, encoding="utf-8")
+                        before = len(self.jira.calls)
+                        output = self.run_pm(*args, "--dry-run" if mode == "preview" else "--yes",
+                                             expect=0 if mode == "preview" else 1)
+                        sent = [path for method, path, *_ in self.jira.calls[before:]
+                                if method in ("POST", "PUT") and path.startswith(("/wiki/", "/teams/"))]
+                        self.assertNotRegex(output, "secret-body|pending-configuration|/teams/webhook")
+                        if mode in ("invalid", "preview"):
+                            self.assertEqual(sent, [])
+                        elif mode == "error":
+                            self.assertEqual(sent.count("/teams/webhook"), 1)
+                            self.assertIn("publish-teams: failure", output)
+                        else:
+                            self.assertEqual(len(sent), 2)
+                            self.assertTrue(sent[-1].endswith("/label"))
+                            self.assertIn("publish-confluence-label: uncertain", output)
+                        if mode in ("error", "signin"):
+                            self.assertIn("saved file remains available", output)
+                        self.assertEqual(review.read_text(encoding="utf-8"), "# Review\n\nPublic summary")
+
     def test_report_publish_yes_sends_to_confluence_and_teams(self):
         out = self.run_pm("report", "-w", "SDX", "--publish", "--yes")
         self.assertIn("Sent (publish-confluence)", out)
         self.assertIn("Sent (publish-teams)", out)
-        conf = [c for c in self.jira.calls if c[0] == "POST"
+        conf = [c for c in self.jira.calls if c[0] in ("POST", "PUT")
                 and "/wiki/rest/api/content" in str(c[1])]
         teams = [c for c in self.jira.calls if c[0] == "POST"
                  and "/teams/webhook" in str(c[1])]

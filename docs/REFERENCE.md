@@ -12,6 +12,8 @@ Use `pm --perspective analyst` once or `pm setup --perspective analyst` to save 
 
 Perspective saving follows the active personal settings file, including an existing working-folder `config.yaml` ahead of the home file. Check the path before approving. The completion command reopens the selected file. Report audience, role, credentials and source permissions stay separate. Leave a bundled template untouched. For other setup or migration operations, select the personal file explicitly.
 
+The overview shows up to three distinct next actions. Urgent source recovery takes priority. Identical Doctor commands share one suggestion. A relative store gets a single reminder to use the original folder. See `pm help roles` for coverage, switching and return routes.
+
 ## Advanced setup
 
 For scripts, use `pm setup --project-url https://example.atlassian.net/projects/APP --email user@example.org --token-env JIRA_TOKEN`. Set the variable in your environment. Add `--yes` to approve saving. The settings store only the variable reference.
@@ -295,7 +297,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
 | `pm triage` | Everything waiting on a decision from you, with the action that clears each one. |
 | `pm daily` | What moved since yesterday, and work in progress. |
-| `pm me` | Your open tickets. Sprint summaries use the selected projects and sprint dates. Use a name or ID if multiple sprints are active. |
+| `pm me` | Your open tickets. [Sprint summaries](EVERYDAY.md#check-assignments-and-blockers) use the selected projects and inclusive UTC dates. Choose `--sprint 138`, `--sprint "ALT Sprint 138"` or `--sprint id:905`. |
 
 **Backlog quality**
 
@@ -317,7 +319,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm brief --for "NAME"` | Meeting preparation for one group. Add `--topic "Juniper" --note 7` for [private preparation](EVERYDAY.md#private-meeting-preparation). `--debrief notes.md` turns your meeting notes into decisions and actions. |
 | `pm metrics` | How much the team finishes each week, in issues and story points, how long work takes, and a projected finish. The projection is the mean date plus or minus days, and the same window in sprints, labelled with its fiscal quarter, for example `20 Jan 2027 ± 21 d (F27-Q4) · 4.1 ± 1.5 sprints`. It appears once three issues finish in the window. `metrics.year_end` sets the fiscal year-end (default `03-31`). `pm metrics --sprint` is the Sprint review. |
 | `pm release-notes` | Finished work since a date (`--since`) or in a release (`--version`). |
-| `pm publish FILE` | Sends a report to Confluence or Microsoft Teams, after you confirm. |
+| `pm publish FILE` | Previews a reviewed file for Confluence or a compatible text webhook. [Delivery and retirement limits](EVERYDAY.md#check-delivery). |
 
 **Discovery (experimental)**
 
@@ -372,7 +374,7 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
   stops.
 - Every change it makes is recorded in `~/.pm-tools/write-log.jsonl`.
 - Scheduled commands never change Jira.
-- Reports are sent to Confluence or Teams only when you confirm.
+- Publishing requires approval. Legacy Teams connectors are retired. An accepted webhook request may never reach a channel.
 - Check model destinations and sharing permissions. External clients may receive tool results through
   `pm mcp`, which is off unless you turn it on
   (see [docs/AUTOMATION.md](AUTOMATION.md)).

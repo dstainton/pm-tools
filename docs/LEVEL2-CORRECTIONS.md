@@ -1,5 +1,7 @@
 # Level 2 independent review corrections
 
+**Historical verification at [412d8a1](https://github.com/dstainton/pm-tools/commit/412d8a1bf0e5a9142d74c167da624b37e77986c6).** The observations, wheel and terminal measurements below apply to that build. See the [follow-up on R2, R5 and R8](LEVEL2-RECHECK.md) for the current evidence.
+
 [PR #132](https://github.com/dstainton/pm-tools/pull/132) continues the [reviewed tree](https://github.com/dstainton/pm-tools/commit/70f1e867df6d532f806da42e3c8ff1548cbe494f) on the same branch. The PR records the final commit, full suite totals and hosted checks. This is an unpublished candidate. Independent review and owner acceptance remain open.
 
 ## What to recheck

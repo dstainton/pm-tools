@@ -31,6 +31,8 @@ not move the window of your product-management report.
 
 Send it after you have read it:
 
+[Check the destination and delivery result](../EVERYDAY.md#check-delivery). Legacy Teams connectors are retired. If delivery is uncertain, check the destination before attempting anything else.
+
 ```text
 pm publish ~/.pm-tools/out/weekly_report_partner_2026-09-28.md
 ```

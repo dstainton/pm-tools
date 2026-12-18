@@ -53,7 +53,7 @@ Open `pm` again tomorrow. It reads eligible local evidence without replacing you
 
 ### Try a task for your role
 
-Use `pm help roles` to choose a working perspective independently of the report audience.
+The overview suggests up to three actions. Use `pm help roles` to change perspective, check coverage or return to the saved view. Your report audience stays separate.
 
 | Task | Command |
 |---|---|

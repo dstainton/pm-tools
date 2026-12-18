@@ -273,3 +273,33 @@ class Overview(unittest.TestCase):
         self.assertIn("1 marked blocked", self.cli())
         self.path.write_text(self.path.read_text() + "blocked: {statuses: [], labels: []}\n")
         self.assertIn("Blocker markers disabled", self.cli())
+
+    def test_action_budget(self):
+        cfg = self.fixture.cfg
+        missing = dict(status="not collected")
+        limited = dict(status="complete", limitations=["limited"])
+        for view in home.VIEWS:
+            for left, right in [(limited, limited), (missing, None), (missing, missing),
+                                (dict(status="restricted"), dict(status="complete", held=1)),
+                                (dict(status="stale", finished="yes"), dict(status="interrupted")),
+                                (dict(status="restricted"), dict(status="partial", retry_at="2999-01-01"))]:
+                states = {"jira": left, "confluence": right}
+                steps = [home._continuation(s, states[s], True) for s in states if states[s]]
+                with self.subTest(view=view, left=left, right=right), \
+                        patch("commands.home.snapshot", return_value=(["Coverage limited"], steps)):
+                    output = self.cli("--perspective", view)
+                    self.assertIn("Coverage limited", output)
+                    commands = [line.strip() for line in output.splitlines() if line.startswith("  pm ")]
+                    self.assertLessEqual(len(commands), 3)
+                    self.assertEqual(len(set(commands)), len(commands))
+                    self.assertEqual(any(c.endswith(home.VIEWS[view][2]) for c in commands),
+                                     left["status"] != "restricted")
+                    for step in steps:
+                        self.assertTrue(any(c.endswith(step.operation) for c in commands))
+                        self.assertIn(step.purpose, output)
+        self.path.write_text(yaml.safe_dump(dict(cfg, state=dict(local_path="relative"))))
+        for view in home.VIEWS:
+            with self.subTest(view=view):
+                output = self.cli("--perspective", view)
+                self.assertEqual(output.count("Storage is relative"), 1)
+                self.assertNotIn("  pm ", output)

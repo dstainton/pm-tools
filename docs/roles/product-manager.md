@@ -125,6 +125,8 @@ pm brief --for "Monthly portfolio review" --debrief notes.md
 
 Send a file you have read:
 
+[Check the destination and delivery result](../EVERYDAY.md#check-delivery). Legacy Teams connectors are retired. If delivery is uncertain, check the destination before attempting anything else.
+
 ```text
 pm publish ~/.pm-tools/out/weekly_report_leadership_2026-09-28.md
 ```

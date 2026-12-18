@@ -1,0 +1,61 @@
+# Level 2 | Delivery, sprint windows and overview actions
+
+2026-12-18. [PR #132](https://github.com/dstainton/pm-tools/pull/132) remains the review location for the unpublished 0.19.0rc1 candidate. This follow-up starts at [412d8a1](https://github.com/dstainton/pm-tools/commit/412d8a1bf0e5a9142d74c167da624b37e77986c6). The independent reviewer passed R1, R3, R4, R6, R7, R9 and R10 at that revision. R2, R5 and R8 return for independent review.
+
+See the [original implementation record](LEVEL2-REVIEW.md), [first corrections](LEVEL2-CORRECTIONS.md) and [assignment inventory](LEVEL2.md). The PR records the final revision and platform checks. All accounts and responses used here are synthetic.
+
+## Delivery
+
+[Standalone publishing](../tests/test_publish.py), [reports and briefs](../tests/test_cli_end_to_end.py) use the same reviewed file and approval path. A paired run used an existing Confluence page at version 4, its update to version 5, a global label and a text webhook. The same responses were exercised against an archive of 412d8a1 and the corrected code.
+
+| Response or setting | 412d8a1 | Current result |
+|---|---|---|
+| Label HTTP 200 with HTML sign-in or empty JSON object | Three successes including Teams | Page success, label uncertain, no Teams request |
+| Webhook HTTP 200 with embedded HTTP error 429 | Three successes | Page and labels successful, webhook failure |
+| Webhook set to `pending-configuration` | Approval and both wiki writes before local rejection | No lookup, approval or send |
+| HTTP 202 with empty body | Uncertain | Accepted, unconfirmed and unsuccessful exit |
+
+The publisher validates all destinations locally before discovery. A page confirmation requires HTTP 200 JSON with the right page identity, type, space, title and version. For creation with embedded labels, the response must also confirm the requested global names. Missing evidence retains the verified page ID and stops the sequence. A separate label operation requires a valid results list covering all requested names. See the Confluence REST references for [content](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content/) and [labels](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content-labels/).
+
+The existing webhook sends only a JSON `text` field. Recognized retired Office connector hosts are refused. The only affirmative text response recognized from a compatible endpoint is HTTP 200, plain text `1`. That acknowledges the endpoint request. It cannot verify a flow run, channel visibility or readership. Empty, arbitrary or malformed acknowledgements give no positive evidence. A reported error takes precedence over HTTP success. A 202 response indicates acceptance only. No new integration, permission, flow or migration was added.
+
+The owner identified the retirement of Office 365 connectors. See Microsoft's [retirement notice](https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/), [incoming webhook guidance](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook) and [connector response guidance](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/connectors-using). The review environment denied live access to the Microsoft and Atlassian documentation hosts. Current provider wording, tenant behaviour and endpoint compatibility require independent verification. Keep Teams disabled pending an approved compatible destination. Workflows support requires a separate owner decision.
+
+The regression cases cover confirmation and cancellation, changed files, required parents, private preparation, labels of the wrong scope, missing identifiers, redirects and timeouts. A synthetic webhook whose path resembles Jira search receives one attempt even on HTTP 429. The audit keeps the successful prefix of the sequence. The original file remains available. [Recovery](EVERYDAY.md#check-delivery) requires checking the actual destinations and completing only missing work.
+
+## Sprint windows
+
+[Assignment tests](../tests/test_me.py) cover the inherited ALT project in workstream WT. The reviewed code chose Jira ID 138 (ALT Sprint 7 in June) for the bare number 138. The corrected command stops before issue search and lists both choices. `--sprint id:138` selects June. `--sprint "ALT Sprint 138"` and `--sprint id:905` select December. The number still works without a conflict. With equal latest closed end dates, reversing the response previously changed the answer from 905 to 138. Both orders now require clarification. Copies with the same ID count once.
+
+For the default active sprint from 2026-12-01 to 2026-12-14, the old upper bound was `resolved <= "2026-12-14"`. The screen and Markdown included a 17 December edit and comment. The corrected search retains assignment and project scope, adding these date conditions with a one-day allowance for Jira account time zones.
+
+```text
+resolved >= "2026-11-30" AND resolved < "2026-12-16"
+```
+
+Local filtering requires a resolution instant from 2026-12-01 00:00 UTC up to but excluding 2026-12-15 00:00 UTC. Tests include the first midnight, noon on the last day and 18:59:59 at UTC-05:00 on the 14th. They exclude the previous second before the window and midnight immediately after. Current open work remains visible separately. Latest edits use the same bounds. A one-comment limit still reached the last in-window comment on page two after skipping later comments. A cap on issues or an unreadable thread can leave incomplete evidence. Saved comparison history stays unchanged.
+
+The first full run exposed a rendering caller that supplied only a start and report date. The renderer now uses that report date as its end when absent. Sprint selection still requires both dates. The existing [citation test](../tests/test_reference_links.py) exercises this distinction. Other window callers retain their original behaviour.
+
+## Overview
+
+[Overview regressions](../tests/test_home.py) exercise all six perspectives. On 412d8a1 the two limited sources produced five suggestions. Jira alone without an index produced four. A relative store repeated its warning four times with Jira alone. The same inputs now yield three actions, three actions and one storage warning respectively. One Doctor visit can carry both reasons. Waiting or blocked access can displace a live action. Source-specific checks retain their own scope. The active profile stays pinned where safe. `pm help roles` includes coverage and return commands.
+
+The installed launcher ran in a Linux pseudo-terminal outside the checkout with a disposable profile containing spaces. Each scenario ran once per width and perspective, with no input. All 96 runs exited successfully. Rows below estimate wrapping from captured lines. Longer paths and additional warnings can still require scrolling.
+
+| Synthetic situation | Rows at 80 columns | Rows at 60 columns |
+|---|---:|---:|
+| Two limited sources | 20–22 | 22–24 |
+| Expired Jira evidence | 15–17 | 16–19 |
+| Interrupted scan | 15–17 | 16–19 |
+| Denied Jira access | 14–15 | 17–19 |
+| Held evidence warning | 20–22 | 23–25 |
+| Access denial and service wait | 11 | 14–15 |
+| One Jira workstream without an index | 10–12 | 12–16 |
+| Relative storage | 6–7 | 8–11 |
+
+## Build and limits
+
+The local Linux verification wheel has SHA-256 `8387cb7bb69c067e293ef0a2f75850649cdc8e81fee3b3b5f6cbddae219cb997`. The digest identifies this build only. [Rebuild and lifecycle instructions](CONTRIBUTING.md#candidate-build) use the [0.18.0 baseline](https://github.com/dstainton/pm-tools/commit/b8513148545061b2476053f577b1898a5e867304). [Installation and rollback](../INSTALL.md) and the retained-state requirements are unchanged.
+
+Independent workplace validation remains open for real permissions, managed deployment, assistive technology, shared folders, retention, live publishing and [M1.3 adoption](ADOPTION.md). [ADR 0004](decisions/0004-terminal-entry.md) remains proposed. Product owner acceptance remains outstanding.

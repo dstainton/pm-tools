@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Second independent review](docs/LEVEL2-RECHECK.md) stops unconfirmed publishing steps, clarifies sprint numbers and Jira IDs, and includes the full last UTC day in assignment summaries. The overview offers at most three next actions. Legacy Teams connectors are retired.
+
 - [Independent review corrections](docs/LEVEL2-CORRECTIONS.md) protect publishing destinations, settings previews, active profiles and saved items. Sprint summaries, blocker markers and recovery guidance follow the selected evidence. The installer checks pipx backend support before replacement.
 
 - Open `pm` for a read-only overview. Choose a [working perspective](docs/roles/README.md) separately from the report audience.

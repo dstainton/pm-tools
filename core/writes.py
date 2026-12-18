@@ -65,8 +65,8 @@ def should_write(args, *, prompt="Send this to Jira? [y/N] "):
     return False
 
 
-def execute(cfg, action):
-    """Send one action and return the response JSON (or {})."""
+def send_action(cfg, action):
+    """Send exactly once. Preserve status, headers and bytes for the caller."""
     jira = cfg.get("jira") or {}
     if action.get("url"):
         url = action["url"]
@@ -79,18 +79,17 @@ def execute(cfg, action):
     else:
         service = cfg[action.get("auth", "jira")]
         auth = (service["email"], service["api_token"])
-    timeout = 60
-    if method == "PUT":
-        resp = sources.send("PUT", url, json=action.get("body") or {},
-                            auth=auth, headers=headers, timeout=timeout)
-    elif method == "POST":
-        resp = sources.send("POST", url, json=action.get("body") or {},
-                             auth=auth, headers=headers, timeout=timeout)
-    else:
+    if method not in ("PUT", "POST"):
         sys.exit(f"Unsupported write method {method}.")
+    resp = sources.send(method, url, json=action.get("body") or {}, mutation=True,
+                        auth=auth, headers=headers, timeout=60)
     resp.raise_for_status()
-    if action.get("kind", "").startswith("publish") and getattr(resp, "status_code", None) in (202, 206):
-        raise requests.HTTPError("Delivery not confirmed", response=resp)
+    return resp
+
+
+def execute(cfg, action):
+    """Jira mutations may succeed without returning content."""
+    resp = send_action(cfg, action)
     if not resp.content:
         return {}
     try:

@@ -89,6 +89,40 @@ def resolve_sprint(sprints, token):
     return hits[0]
 
 
+def _personal_sprint(rows, token):
+    """A personal summary needs one verified calendar, independent of board order."""
+    token = str(token or "open").strip().casefold()
+    rows = sources.dedupe_sprints(rows)
+    if token == "open":
+        hits = [r for r in rows if r.get("state") == "active"]
+    elif token == "last":
+        closed = [r for r in rows if r.get("state") == "closed"]
+        if any(not parse_date(r.get("end")) for r in closed):
+            raise WindowError("A closed sprint has no verified end date. Choose a name or --sprint id:NUMBER.")
+        latest = max((parse_date(r["end"]) for r in closed), default=None)
+        hits = [r for r in closed if parse_date(r["end"]) == latest]
+    elif token.startswith("id:"):
+        hits = [r for r in rows if str(r.get("id")) == token[3:]]
+    elif token.isdecimal():
+        numbers = [r for r in rows if token in _NUMBER.findall(r.get("name") or "")]
+        suffixes = [r for r in numbers if r["name"].endswith(token)]
+        hits = sources.dedupe_sprints((suffixes or numbers) + [r for r in rows if str(r.get("id")) == token])
+    else:
+        name = token.removeprefix("name:")
+        hits = [r for r in rows if name and (r.get("name") or "").casefold() == name]
+    if not hits:
+        raise WindowError("No matching sprint. Use its full name, --sprint id:NUMBER or --since.")
+    if len(hits) != 1:
+        choices = sorted(f"id:{r.get('id')} ({r.get('name')})" for r in hits)
+        raise WindowError("Sprint selection is ambiguous. Choose --sprint followed by one ID or the "
+                          "full quoted name. " + ", ".join(choices[:12]))
+    chosen, = hits
+    start, end = (parse_date(chosen.get(field)) for field in ("start", "end"))
+    if not start or not end or end < start or not re.fullmatch("[1-9][0-9]*", str(chosen.get("id"))):
+        raise WindowError("Sprint dates or ID unavailable or invalid. Choose --since explicitly.")
+    return chosen
+
+
 def resolve(cfg, args=None, *, default_start=None, default_days=None,
             projects=None, today=None, strict_sprint=False):
     """Return start, end, jql, label, and whether the user named a window.
@@ -111,22 +145,15 @@ def resolve(cfg, args=None, *, default_start=None, default_days=None,
             jira = cfg.get("jira") or cfg
             limits = set()
             rows = sources.fetch_sprints(
-                dict(jira, _report_limits=limits) if strict_sprint else jira, project,
+                dict(jira, _report_limits=limits, _utc_sprints=True) if strict_sprint else jira, project,
                 states=("active", "closed", "future"))
             if strict_sprint and (limits or not rows):
                 raise WindowError("Cannot verify sprints for this selection. Check access or use --since.")
             found.extend(rows)
         if strict_sprint:
-            found = sources.dedupe_sprints(found)
-            exact = [s for s in found if str(s.get("id")) == str(sprint_token) and s.get("id") is not None]
-            if exact:
-                found = exact
-            if str(sprint_token or "open").lower() == "open" and sum(
-                    (s.get("state") or "active") == "active" for s in found) > 1:
-                raise WindowError("Multiple active sprints. Select one by name or ID with --sprint.")
-        chosen = resolve_sprint(found, "" if sprint_token is True else sprint_token)
-        if strict_sprint and not parse_date(chosen.get("start")):
-            raise WindowError("Sprint start unavailable. Choose --since explicitly.")
+            chosen = _personal_sprint(found, sprint_token)
+        else:
+            chosen = resolve_sprint(found, sprint_token)
         start = parse_date(chosen.get("start")) or today
         end = parse_date(chosen.get("end")) or today
         sprint_id = chosen.get("id")

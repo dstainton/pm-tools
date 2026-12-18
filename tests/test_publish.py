@@ -44,7 +44,7 @@ class DeliveryTests(unittest.TestCase):
                 self.assertEqual(send.call_args.args[:2], ("POST", webhook))
             self.assertEqual(path.read_text(encoding="utf-8"), text)
             with patch("core.sources.send") as send:
-                send.return_value.content = b""
+                send.return_value = reply("1")
                 publish.run(cfg, args)
                 self.assertEqual(send.call_count, 1)
                 self.assertIn(text, send.call_args.kwargs["json"]["text"])
@@ -80,7 +80,7 @@ class ReviewedDelivery(unittest.TestCase):
         self.send = start(patch("core.sources.send"))
         self.get.return_value.status_code = 200
         self.get.return_value.json.return_value = dict(results=[self.page])
-        self.send.return_value.json.return_value = {"id": "18"}
+        self.send.return_value = self.responses()[0]
 
     def deliver(self):
         publish.publish_file(self.cfg, self.args, self.path, labels=["weekly"])
@@ -117,6 +117,8 @@ class ReviewedDelivery(unittest.TestCase):
     def test_parent_binding_and_cancel(self):
         from unittest.mock import patch
         self.get.return_value.json.side_effect = [{"results": []}, {"results": [dict(self.page, title="Parent")]}]
+        self.send.side_effect = [reply(dict(self.page, id="20", type="page", version={"number": 1},
+                                            metadata={"labels": self.responses()[1].json()})), reply("1")]
         self.deliver()
         self.assertEqual(self.send.call_args_list[0].kwargs["json"]["ancestors"], [{"id": "18"}])
         self.assertIsNone(self.send.call_args.kwargs["auth"])
@@ -130,7 +132,7 @@ class ReviewedDelivery(unittest.TestCase):
 
     def test_uncertain_identity_and_changed_review(self):
         from unittest.mock import patch
-        self.send.return_value.json.return_value = {"id": "19"}
+        self.send.return_value = reply({"id": "19"})
         with self.assertRaisesRegex(SystemExit, "uncertain"):
             self.deliver()
         self.assertEqual(self.send.call_count, 1)
@@ -157,6 +159,7 @@ class ReviewedDelivery(unittest.TestCase):
 
     def test_successful_page_labels_and_webhook(self):
         import json
+        self.send.side_effect = self.responses()
         self.deliver()
         self.assertEqual([c.args[0] for c in self.send.call_args_list], ["PUT", "POST", "POST"])
         self.assertEqual(self.send.call_args_list[0].kwargs["json"]["version"], {"number": 5})
@@ -164,3 +167,79 @@ class ReviewedDelivery(unittest.TestCase):
         audit = self.path.with_name("write-log.jsonl").read_text()
         self.assertEqual([json.loads(row)["outcome"] for row in audit.splitlines()], ["success"]*3)
         self.assertNotIn("-secret", self.out.getvalue() + audit)
+
+    def test_response_contracts(self):
+        import json
+        for index, response, outcome in [
+                (1, reply("<html>sign-in private</html>", mime="text/html"), "uncertain"),
+                (1, reply({}), "uncertain"),
+                (1, reply({"results": [{"prefix": "my", "name": "weekly"}]}), "uncertain"),
+                (1, reply({"results": [], "size": 0}), "uncertain"),
+                (1, reply({"errors": ["private"]}), "failure"),
+                (2, reply("Microsoft Teams endpoint returned HTTP error 429 private"), "failure"),
+                (2, reply({"error": {"message": "private"}}), "failure"),
+                (2, reply("", 202), "accepted"),
+                (2, reply(""), "uncertain"),
+                (2, reply({"ok": True}), "uncertain"),
+                (0, reply(dict(self.page, type="page")), "uncertain"),
+                (0, reply({"id": "18"}), "uncertain")]:
+            with self.subTest(index=index, status=response.status_code, body=response.content):
+                self.send.reset_mock()
+                responses = self.responses()
+                responses[index] = response
+                self.send.side_effect = responses
+                with self.assertRaisesRegex(SystemExit, outcome) as error:
+                    self.deliver()
+                self.assertEqual(self.send.call_count, index + 1)
+                audit = self.path.with_name("write-log.jsonl").read_text()
+                rows = [json.loads(line) for line in audit.splitlines()][-index-1:]
+                self.assertEqual([r["outcome"] for r in rows], ["success"] * index + [outcome])
+                self.assertFalse(rows[-1]["ok"])
+                self.assertNotRegex(self.out.getvalue() + audit + str(error.exception), "private|-secret")
+                self.assertEqual(self.path.read_text(), "# Weekly")
+
+    def responses(self):
+        return [reply(dict(self.page, type="page", status="current", version={"number": 5})),
+                reply(dict(results=[dict(prefix="global", name="weekly", id="12")], size=1)),
+                reply("1")]
+
+    def test_local_validation(self):
+        from unittest.mock import patch
+        for url in ("pending-configuration", "http://example.invalid/hook", "https://bad:99999/x",
+                    "https://host.invalid/pending-configuration", "https://name:secret@host.invalid/key",
+                    "https://host.invalid/", "https://host.invalid/one two", "https://host.invalid/x#token"):
+            self.cfg["publish"]["teams"]["webhook"] = url
+            with self.subTest(url=url), patch("core.writes.should_write", return_value=False) as approve:
+                with self.assertRaises(SystemExit) as error:
+                    self.deliver()
+                self.assertNotIn(url, str(error.exception))
+                self.get.assert_not_called()
+                approve.assert_not_called()
+                self.send.assert_not_called()
+
+
+def reply(body, status=200, mime=None):
+    import json
+    import requests
+    response = requests.Response()
+    response.status_code = status
+    plain = isinstance(body, str)
+    response.headers["Content-Type"] = mime or ("text/plain" if plain else "application/json")
+    response._content = (body if plain else json.dumps(body)).encode()
+    return response
+
+
+class ReplayTests(unittest.TestCase):
+    def test_webhook_with_read_like_path_must_never_retry(self):
+        import requests
+        from unittest.mock import patch
+        from core import writes
+        action = publish.teams_action({"webhook": "https://example.invalid/rest/api/3/search/jql"},
+                                      "Heading", "Body")
+        with patch("core.sources.requests.post", return_value=reply("busy", 429)) as post, \
+                patch("core.http.time.sleep") as wait, self.assertRaises(requests.HTTPError):
+            try:
+                writes.send_action({}, action)
+            finally:
+                self.assertEqual(post.call_count, 1)
+                wait.assert_not_called()

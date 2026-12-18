@@ -77,7 +77,7 @@ A week, with the commands that exist today:
 3. Daily Scrum. `pm daily` is what moved since yesterday, comments from that window, and work in progress.
 4. Before planning. `pm assess` reads every open issue in the project, including issues no workstream claims, when you need the whole picture. `pm lint` lists missing estimates, parents, and dates. `pm ready` is a pass or fail against the team's rules. `pm refine --workstream SDX` drafts titles, acceptance criteria, and estimates into a file. Edit the file, then `pm refine --apply --workstream SDX` sends back what you kept.
 5. Before a meeting. `pm brief --for "Monthly portfolio review"` is what changed since you last met that group. After the meeting, `pm brief --for "Monthly portfolio review" --debrief notes.md` turns the notes into decisions and actions.
-6. End of the week, or end of the Sprint. `pm report` is the full weekly file. `pm report --sprint --audience leadership` is the open Sprint for leadership. `pm publish` sends a file to Confluence or Teams after you confirm.
+6. End of the week, or end of the Sprint. `pm report` is the full weekly file. `pm report --sprint --audience leadership` is the open Sprint for leadership. `pm publish FILE` previews the approved destinations. [Check delivery](EVERYDAY.md#check-delivery) before repeating any step.
 7. When someone asks how delivery is going. `pm metrics` is the full table. `pm metrics --audience leadership` is the headline. `pm release-notes --since 2026-08-01` is what finished.
 
 A named window (`--since`, `--sprint`) does not move the memory of the last run. The next plain `pm report`, `pm brief`, or `pm changes` still starts from the last time you ran that command.

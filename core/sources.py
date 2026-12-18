@@ -21,13 +21,13 @@ from urllib.parse import quote
 
 import requests
 
-from core import audience, queries
+from core import audience, jira_time, queries
 from core.cache import cache_key
 from core import http
 
 
 def send(method, url, **kwargs):
-    """One HTTP call. On 429, wait for Retry-After and try once more.
+    """Read requests may retry once. Pass mutation=True to prohibit replay.
 
     Uses requests.get/post/put so tests can patch those on this module.
     A stand-in response with no status_code is returned as-is.
@@ -335,11 +335,12 @@ def parse_timestamp(value):
     return None
 
 
-def fetch_comments(cfg, key, cutoff=None, limit=None):
+def fetch_comments(cfg, key, cutoff=None, limit=None, *, before=None):
     """Comments on one issue.
 
     With no cutoff and no limit, every comment is returned in the order
-    Jira sends. With either, comments are read newest-first and the result
+    Jira sends. The exclusive upper bound applies before counting matches.
+    With a window, comments are read newest-first and the result
     is the kept ones, oldest first. Reading stops at `cutoff` or once
     `limit` comments are kept, so a long thread is not downloaded whole.
     """
@@ -348,6 +349,8 @@ def fetch_comments(cfg, key, cutoff=None, limit=None):
     if cache is not None:
         stamp = cutoff.isoformat() if cutoff is not None else None
         cache_id = cache_key("comments", key, stamp, limit)
+        if before is not None:
+            cache_id = cache_key("comments", key, stamp, limit, before.isoformat())
         hit = cache.get(cache_id)
         if hit is not None:
             return hit
@@ -355,7 +358,7 @@ def fetch_comments(cfg, key, cutoff=None, limit=None):
     kept = []
     start = 0
     page_size = 50
-    windowed = cutoff is not None or limit is not None
+    windowed = cutoff is not None or limit is not None or before is not None
     for _page in range(40):
         params = {"startAt": start, "maxResults": page_size}
         if windowed:
@@ -373,6 +376,11 @@ def fetch_comments(cfg, key, cutoff=None, limit=None):
         stop = False
         for comment in comments:
             created = parse_timestamp(comment.get("created"))
+            if before is not None:
+                if created is None:
+                    raise ValueError("Undated Jira comment")
+                if created >= before:
+                    continue
             if cutoff is not None and created is not None and created < cutoff:
                 stop = True
                 break
@@ -600,7 +608,12 @@ def fetch_sprints(cfg, project, states=("active",)):
         except requests.RequestException:
             continue
         for sprint in raw:
-            sprints.append(_sprint_record(sprint, board, project))
+            record = _sprint_record(sprint, board, project)
+            if cfg.get("_utc_sprints"):
+                for field in ("start", "end"):
+                    raw_date = sprint.get(field + "Date") or sprint.get(field)
+                    record[field] = (jira_time.normalized(raw_date) or "")[:10] or None
+            sprints.append(record)
     return dedupe_sprints(sprints)
 
 
@@ -915,7 +928,8 @@ def sharepoint_search_url(site_id, query):
             f"/drive/root/search(q='{encoded}')")
 
 
-def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_links=False):
+def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_links=False,
+                        include_resolution=False):
     """Fetch issues with the extra fields lint needs. Returns list of dicts.
 
     Custom-field IDs (story points, start date, acceptance criteria, epic link)
@@ -934,6 +948,8 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
               "description", "parent"]
     if include_links:
         fields.append("issuelinks")
+    if include_resolution:
+        fields.append("resolutiondate")
     for extra in (sp, sd, ac, epic):
         if extra and extra not in fields:
             fields.append(extra)
@@ -980,6 +996,8 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             "description": adf_to_text(f.get("description")),
             "acceptance_criteria": adf_to_text(f.get(ac)) if ac else "",
         })
+        if include_resolution:
+            out[-1]["resolutiondate"] = f.get("resolutiondate")
         if include_links and isinstance(f.get("issuelinks"), list):
             out[-1]["links"] = issue_links(f["issuelinks"])
     return out

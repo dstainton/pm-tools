@@ -357,7 +357,7 @@ def build_parser():
                               help="Weekly state-of-product report, with "
                                    "comments since the last report")
     p_report.add_argument("--publish", action="store_true",
-                          help="Also send the report to Confluence and/or Teams")
+                          help="Also send the report to Confluence or a compatible text webhook")
     p_report.add_argument("--since", metavar="YYYY-MM-DD",
                           help="Start of the window. Does not move last-report memory.")
     p_report.add_argument("--sprint", nargs="?", const="open", default=None,
@@ -511,7 +511,7 @@ def build_parser():
     p_brief.add_argument("--apply", action="store_true",
                          help="With --debrief, create the action tickets")
     p_brief.add_argument("--publish", action="store_true",
-                         help="Also send the brief to Confluence and/or Teams")
+                         help="Also send the brief to Confluence or a compatible text webhook")
     p_brief.add_argument("--audience",
                          choices=["pm", "work", "leadership", "partner",
                                   "analyst", "developer", "service-designer"],
@@ -524,7 +524,7 @@ def build_parser():
     p_brief.set_defaults(func=brief.run, needs_config=True)
 
     p_publish = sub.add_parser("publish", parents=[help_opts, common, write_opts],
-                               help="Send a Markdown file to Confluence and/or Teams")
+                               help="Send a Markdown file to Confluence or a compatible text webhook")
     p_publish.add_argument("file", nargs="?",
                            help="The Markdown file to send")
     p_publish.set_defaults(func=publish.run, needs_config=True)
@@ -627,7 +627,7 @@ def build_parser():
                     "--sprint, --since, --days, or --summary is that window. "
                     "This does not move the weekly report memory.")
     p_me.add_argument("--sprint", nargs="?", const="open", default=None,
-                      help="This Sprint (open), a number (138), or last")
+                      help="Open, last, sprint number, full name or id:138 (inclusive UTC days)")
     p_me.add_argument("--since", metavar="YYYY-MM-DD",
                       help="Start of the window")
     p_me.add_argument("--days", type=int, default=None,

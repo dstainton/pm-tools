@@ -100,6 +100,8 @@ pm me
 pm me --sprint
 ```
 
+Check the [inclusive UTC dates](../EVERYDAY.md#check-assignments-and-blockers). A sprint number can also be a different sprint’s Jira ID. Use the full quoted name or `pm me --sprint id:905` after verifying which one you mean.
+
 `pm me` is your own open work as a snapshot. `pm me --sprint` is that work
 over the open Sprint. A report about a colleague is the product manager's
 command. The design is in the [plan](../ROLE_REPORTS_PLAN.md).

@@ -7,6 +7,8 @@ Open `pm --perspective mixed` for one visit. Use `pm setup --perspective mixed` 
 Use the commands in these guides after adding a workstream. For the examples, Juniper is product **JUN**,
 Routing is workstream **RT**, and **APP-17** is an issue. Use your own names and numbers.
 
+The overview keeps urgent recovery visible. It can withhold the usual live command while a source is restricted or waiting. Check coverage with `pm knowledge status`. Open `pm help roles` for switching and return commands. Reopen `pm` with the same settings and original folder to return to the saved view.
+
 ## Product and delivery
 
 - [Product manager](product-manager.md) · Check priorities, dependencies, commitments, and decisions. Prepare an update.

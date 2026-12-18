@@ -135,6 +135,98 @@ def _confluence_base(cfg):
     return (cfg.get("confluence") or {}).get("base_url") or ""
 
 
+def _validate_destination(url, *, teams=False):
+    """Reject unusable or unsafe destinations before even looking up a page."""
+    try:
+        if not isinstance(url, str):
+            raise ValueError
+        site = urlsplit(url)
+        host = (site.hostname or "").rstrip(".")
+        local = host in ("localhost", "127.0.0.1", "::1")
+        if (not host or (site.scheme != "https" and not (local and site.scheme == "http"))
+                or site.username is not None or site.port == 0 or site.netloc.endswith(":")
+                or re.search(r"[\s\\<>#\x00-\x1f\x7f]", url) or "pending-configuration" in url.lower()
+                or "${" in url or (not teams and "?" in url)
+                or re.search(r"%(?![0-9a-fA-F]{2})", url)
+                or "%" in host or ".." in host
+                or teams and (not site.path.strip("/") or host in ("outlook.office.com", "webhook.office.com")
+                              or host == "outlook.office365.com" or host.endswith(".webhook.office.com"))):
+            raise ValueError
+        requests.Request("POST", url).prepare()
+    except (TypeError, ValueError, AttributeError, requests.RequestException):
+        name = "Teams webhook (legacy connectors retired)" if teams else "Confluence site"
+        sys.exit(f"Check the configured {name}. Nothing sent. The saved file remains available.")
+
+
+def _failure(data):
+    return isinstance(data, dict) and (any(data.get(key) for key in (
+        "error", "errors", "errorMessages", "errorMessage", "errorCode"))
+        or data.get("success") is False or data.get("ok") is False
+        or data.get("status") in ("failed", "error", "Failed")
+        or str(data.get("statusCode", "")).startswith(("4", "5")))
+
+
+def _labels_confirmed(data, requested):
+    if not isinstance(data, dict) or _failure(data):
+        return False
+    rows = data.get("results")
+    if not isinstance(rows, list) or data.get("size", len(rows)) != len(rows):
+        return False
+    names = set()
+    for row in rows:
+        if (not isinstance(row, dict) or _failure(row) or not isinstance(row.get("name"), str)
+                or not isinstance(row.get("prefix"), str)):
+            return False
+        if row["prefix"] == "global":
+            names.add(row["name"])
+    return all(label["name"] in names for label in requested)
+
+
+def _confirmation(action, response):
+    """Only return validated identifiers. Never retain an arbitrary response."""
+    kind = action["kind"]
+    mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+    try:
+        data = response.json()
+    except (ValueError, RecursionError):
+        data = None
+    if _failure(data):
+        return "failure", None
+    if kind == "publish-teams" and mime != "text/html" and re.search(
+            rb"\b(error|failed|failure|denied|invalid|throttled|forbidden)\b", response.content, re.I):
+        return "failure", None
+    if response.status_code == 202:
+        return "accepted", None
+    if response.status_code != 200:
+        return "uncertain", None
+    if kind == "publish-teams":
+        # The legacy text webhook acknowledged with a literal 1. A workflow
+        # trigger accepting a request gives no proof of a Teams post.
+        if mime == "text/plain" and response.content.strip() == b"1":
+            return "success", {}
+        return "uncertain", None
+    if mime != "application/json" or not isinstance(data, dict):
+        return "uncertain", None
+    body = action["body"]
+    if kind == "publish-confluence-label":
+        return ("success", {}) if _labels_confirmed(data, body) else ("uncertain", None)
+    page_id = str(data.get("id", ""))
+    version = data.get("version")
+    if (not re.fullmatch("[1-9][0-9]*", page_id) or data.get("type") != "page"
+            or data.get("status", "current") != "current" or data.get("title") != body["title"]
+            or not isinstance(data.get("space"), dict) or data["space"].get("key") != body["space"]["key"]
+            or not isinstance(version, dict) or type(version.get("number")) is not int
+            or version["number"] != body.get("version", {}).get("number", 1)
+            or action["method"] == "PUT" and page_id != action["path"].split("/")[-1]):
+        return "uncertain", None
+    requested = body.get("metadata", {}).get("labels")
+    if requested:
+        metadata = data.get("metadata")
+        if not isinstance(metadata, dict) or not _labels_confirmed(metadata.get("labels"), requested):
+            return "uncertain", {"id": page_id}
+    return "success", {"id": page_id}
+
+
 def find_page(cfg, space, title):
     base = _confluence_base(cfg).rstrip("/")
     service = cfg.get("confluence") or {}
@@ -155,7 +247,7 @@ def find_page(cfg, space, title):
         if (resp.status_code != 200 or not isinstance(rows, list) or len(rows) > 1
                 or data.get("start", 0) != 0 or data.get("_links", {}).get("next")
                 or any(data.get(key, len(rows)) != len(rows) for key in ("size", "totalSize", "total"))
-                or data.get("errors") or data.get("errorMessages")):
+                or _failure(data)):
             raise ValueError
         if not rows:
             return None
@@ -215,7 +307,7 @@ def confluence_action(cfg, opts, title, markdown, labels=None):
             }
         return {
             "method": "PUT",
-            "url": f"{base}/rest/api/content/{page_id}",
+            "url": f"{base}/rest/api/content/{page_id}?expand=space,version",
             "path": f"/wiki/rest/api/content/{page_id}",
             "body": body,
             "auth": "confluence",
@@ -233,7 +325,7 @@ def confluence_action(cfg, opts, title, markdown, labels=None):
         body["ancestors"] = [{"id": parent["id"]}]
     return {
         "method": "POST",
-        "url": f"{base}/rest/api/content",
+        "url": f"{base}/rest/api/content?expand=space,version,metadata.labels",
         "path": "/wiki/rest/api/content",
         "body": body,
         "auth": "confluence",
@@ -244,9 +336,7 @@ def confluence_action(cfg, opts, title, markdown, labels=None):
 
 
 def teams_action(opts, title, markdown):
-    if not opts["webhook"]:
-        sys.exit("publish.teams.webhook is empty.")
-    # Incoming webhooks accept a simple text card.
+    # Preserve the existing text payload. No workflow or card conversion.
     text = f"**{title}**\n\n{markdown}"
     return {
         "method": "POST",
@@ -273,10 +363,20 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
         match = re.search(r"^#\s+(.+)$", markdown, re.M)
         if match:
             title = match.group(1).strip()
-    cfg = dict(cfg, confluence=dict(cfg.get("confluence") or {}))
     opts = settings(cfg)
+    if opts["teams_enabled"]:
+        _validate_destination(opts["webhook"], teams=True)
+    if opts["confluence_enabled"]:
+        if not isinstance(cfg.get("confluence"), dict) or not isinstance(opts["parent_page"], str):
+            sys.exit("Check Confluence settings. Nothing sent.")
+        _validate_destination(_confluence_base(cfg))
+        if any(not isinstance(value, str) or not value.strip() or not value.isprintable() for value in (
+                opts["space"], cfg["confluence"].get("email"), cfg["confluence"].get("api_token"))):
+            sys.exit("Check Confluence space and sign-in. Nothing sent.")
+    cfg = dict(cfg, confluence=dict(cfg.get("confluence") or {}))
     secrets = [opts["webhook"]] + [(cfg.get(name) or {}).get("api_token") for name in ("jira", "confluence")]
-    if any(value and str(value) in markdown for value in secrets):
+    if any(value and any(str(value) in str(field) for field in (markdown, title, path, opts["space"], labels))
+           for value in secrets):
         sys.exit("Possible service credential in the reviewed file. Remove it before publishing. Nothing sent.")
     actions = []
     if opts["confluence_enabled"]:
@@ -293,6 +393,7 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
         if action["kind"] == "publish-teams":
             token = hashlib.sha256(action["url"].encode()).hexdigest()[:12]
             destination = f"Teams (configured webhook {token})"
+            print("Legacy connectors retired. Text webhook only. Workflow delivery cannot be verified.")
         else:
             site = urlsplit(_confluence_base(cfg))
             destination = f"Confluence {site.netloc} / {opts['space']}"
@@ -318,25 +419,26 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
         kind = action["kind"]
         error = None
         result = None
-        outcome = "success"
         try:
-            result = writes.execute(cfg, action)
-            if kind == "publish-confluence":
-                page_id = str(result.get("id", "")) if isinstance(result, dict) else ""
-                if not page_id.isdecimal() or (action["method"] == "PUT"
-                                              and page_id != action["path"].split("/")[-1]):
-                    raise requests.HTTPError("Page identity unconfirmed")
-        except (requests.RequestException, KeyboardInterrupt) as err:
+            outcome, result = _confirmation(action, writes.send_action(cfg, action))
+            if outcome != "success":
+                error = {"accepted": "Accepted but delivery unconfirmed.",
+                         "failure": "The service reported a failure.",
+                         "uncertain": "The response did not confirm delivery."}[outcome]
+                if result:
+                    error = "Page confirmed. Labels unconfirmed."
+        except (requests.RequestException, KeyboardInterrupt, ValueError) as err:
             error = err
             code = getattr(getattr(err, "response", None), "status_code", None)
             outcome = ("failure" if isinstance(code, int) and 400 <= code < 500 and code != 408
                        else "uncertain")
         try:
-            writes.log_write(cfg, action, result=result if not error else None, error=error, outcome=outcome)
+            writes.log_write(cfg, action, result=result, error=error, outcome=outcome)
         except (OSError, ValueError, SystemExit):
             sys.exit(f"{kind}: {outcome}. Could not save the audit entry. {recovery}")
         if error is not None:
-            sys.exit(f"{kind}: {outcome}. {explain(error)} {recovery}")
+            reason = error if isinstance(error, str) else explain(error)
+            sys.exit(f"{kind}: {outcome}. {reason} {recovery}")
         print(f"Sent ({kind}).")
         results.append(result)
     return results
