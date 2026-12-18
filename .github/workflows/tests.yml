@@ -41,6 +41,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      # pipx checks the full interpreter path on replacement. The hosted
+      # Linux tool cache is under a world-writable /opt.
+      - name: Use a runner-owned Python for pipx on Linux
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install uv
+          python -m uv venv --managed-python --python 3.13 --seed "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - run: python -m pip install pipx
       - uses: actions/checkout@v4
         with:
@@ -48,11 +56,15 @@ jobs:
           path: build/baseline
       - run: python -m pip wheel --no-deps build/baseline -w build/wheels
       - run: python -m pip wheel --no-deps . -w build/wheels
+      # Start each Windows shell independently so Windows PowerShell does
+      # not inherit PowerShell 7's module search path via Python.
       - run: python scripts/check_install.py --wheel build/wheels/pm_tools-0.19.0rc1-py3-none-any.whl
+        shell: ${{ runner.os == 'Windows' && 'cmd' || 'bash' }}
       - run: python scripts/check_install.py --wheel build/wheels/pm_tools-0.19.0rc1-py3-none-any.whl --baseline build/wheels/pm_tools-0.18.0-py3-none-any.whl
+        shell: ${{ runner.os == 'Windows' && 'cmd' || 'bash' }}
       - name: Check the disposable Windows review script
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell
         run: |
           Copy-Item install.ps1,pm_install.py,try-pm.ps1 build/wheels/
           $wheel = "build/wheels/pm_tools-0.19.0rc1-py3-none-any.whl"
