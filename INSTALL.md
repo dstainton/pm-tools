@@ -8,6 +8,12 @@ This is an unpublished candidate, version `0.19.0rc1`. The 0.18.0 release has di
 
 Use approved Python 3.9 or newer with pip and virtual environments, permission to install dependencies from your configured package index, and an encrypted private folder. Keep TLS checks and organizational policies in place. Check backup, access and retention rules before storing Jira data. No credentials, schedule or model are needed to install.
 
+### Check the installation environment
+
+Use a trusted Python interpreter and pip-backed pipx. The installer checks pipx capabilities before preview and installation. With a backend selector it requests pip for this operation only, even when uv is on PATH. It also recognizes pip-only pipx 1.0 through 1.8. An explicit non-pip `PIPX_DEFAULT_BACKEND`, an existing non-pip environment or an unrecognized version without a selector stops the operation. This applies to installation, repeat checks, upgrade and rollback. The installer leaves global preferences alone.
+
+If refused, keep the existing installation intact. Ask the environment owner for a separate approved pip-backed environment and check both launcher locations before switching. A backend that omits the wheel digest cannot establish provenance. For a previous partial installation, inspect `python -m pipx list`, the installed version and the recorded source before taking recovery action. If pipx reports an untrusted interpreter, use an approved interpreter in a protected directory. Do not relax directory permissions or bypass pipx checks. A preview cannot guarantee package index availability or that later replacement will succeed.
+
 ## Windows
 
 Open PowerShell in the reviewed bundle folder. Enter the hash supplied separately when prompted. The installer checks Python and the checksum, installs pipx for your account when missing, checks for conflicting commands and adds the pipx application folder to the user PATH if needed.
@@ -127,6 +133,12 @@ If interrupted, check pipx ownership and both commands before continuing. For mi
 **Reverify Jira and Confluence scans from 0.16.0.** An old completion date alone cannot establish current coverage. Check file roots for changed settings. Doctor can retry temporary failures together. A confirmed denial requires a fresh individual check. A marker without a matching local record may require source verification after access returns. Earlier whole-list reminder dates cannot safely transfer to individual problems. Review reminders and legacy job status in [guided maintenance](docs/MAINTENANCE.md). Check a known issue, page, and file against their originals with the [refresh guide](docs/REFRESH.md) before renewing any approved automation.
 
 Review keeps existing values on Enter. Keep a working model, endpoint, credentials, and tuning. A changed template default is only a suggestion. Saved `local_models` lists can retain old recommendations. Check them against [current model guidance](#choose-a-chat-model) before loading a model. Check `pm inbox`, `pm today --refresh` once a workstream exists, and `pm knowledge status`. Check comparison dates. A changed model cache key may require fresh calls. Changed source settings may require a new sync.
+
+### Verify retained work
+
+Select your original settings and return to the original working folder. Preview settings privately with `pm --config FILE update --config-only --dry-run`. The preview lists affected setting names without a raw YAML diff. Use `pm --config FILE setup --review` for a separate interactive review. Keep schedules paused until you verify the intended account and scope.
+
+After upgrade or rollback, check an existing note and its follow-up with `pm inbox list N`. Use `pm knowledge resume NAME` to recheck a private question and its scope. Check the existing list with `pm do N --dry-run` before running Today again. Verify comparisons under the same selection and report audience. Check `pm knowledge status` and `pm schedule` before resuming jobs. A displayed schedule alone cannot prove registration.
 
 ## Protect your working data
 

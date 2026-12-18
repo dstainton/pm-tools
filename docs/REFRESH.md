@@ -17,6 +17,21 @@ These reads work during a longer collection. They never update Jira or Confluenc
 
 ## Recover after an interruption
 
+The overview reads the saved state of each source separately. A problem with Jira can leave verified Confluence evidence available. Use the suggested command for that profile and return to the selected perspective after the check. For example, with Jira selected, use these routes.
+
+| Local observation | Next step |
+|---|---|
+| Never collected | If authorized, run `pm knowledge sync --source jira` |
+| Resumable scan | `pm knowledge sync --source jira --continue` |
+| Restart needed or unfinished verification expired | Review the source and checkpoint replacement in `pm doctor --guided` |
+| Service wait | Check `pm knowledge status --source jira` and wait until retry is allowed |
+| Denied, authorization changed or live checks outstanding | Use guided Doctor to review access, individual checks and the source separately |
+| Completed verification expired | Refresh the selected source if still authorized |
+| Empty or limited inventory | Check status, scope and omissions before interpreting results |
+
+Opening the overview never starts these operations. A repeated sync alone cannot authorize a restart.
+
+
 1. Run `pm doctor --guided`. Check the affected source, count and reason. Keep working with other verified records. An incomplete source stays unavailable until verification finishes.
 2. Restore your VPN, sign-in or approved access if needed. Respect any service wait. Choose **Recheck current information** and **Recheck affected items now**. This approves a group of reads. Leave the list to pm-tools. It can read issues together or check them separately when permissions or comments are in doubt. **Show private check details** uses short codes to avoid exposing restricted names. After a successful recheck it shows the corresponding confirmed identifiers. Only use it in a private terminal.
 3. Check the number remaining. You can stop and come back. Completed groups stay saved. **Continue working** keeps the checks in Doctor. Use **Manage individual checks and reminders** to defer eligible reminders. Access problems stay visible.

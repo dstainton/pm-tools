@@ -1,12 +1,12 @@
 # Everyday commands
 
-In a private terminal accept the task offer after `pm today`. [Read a live issue or page during a meeting](REFRESH.md) even while the index is busy.
+In a private terminal review the numbered actions from `pm today`. [Read a live issue or page during a meeting](REFRESH.md) even while the index is busy.
 
 Start with `pm`. Use `pm changes` to catch up and `pm knowledge resume` to [reopen saved work](MAINTENANCE.md). Use `pm doctor --guided` for incomplete collection, settings review or deferred verification.
 
 **Before you start**
 
-- `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
+- `pm report` and `pm changes` update memory only after required local files are written. If publishing stops, [check delivery](#check-delivery) before retrying. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
 - View stored notes with `pm inbox` without using a model. For drafts on active notes, request `pm inbox --suggest`. Filing with `pm inbox create` still requests a suggestion. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
 After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` for a workstream or `pm assess` for a project.
@@ -133,3 +133,15 @@ With the M2.1 fix, only a missing `inbox.json` starts an empty inbox. If reading
 - If the outcome is unclear, leave the marker in place and ask the Jira administrator to verify. Only if no issue was created and no filing is running, remove that note's marker and retry.
 
 The inbox uses `state.shared_path` when configured. The write log stays local. Use one writer at a time and let shared folders finish syncing before switching devices.
+
+## Check delivery
+
+Review the saved file first. `pm publish FILE --dry-run` previews enabled destinations. Report and brief publishing use the same approval. Keep the private preparation stream separate from the file. The Confluence account must be able to verify the exact space and page. A configured parent must resolve before creation. Failed, partial or ambiguous lookups stop all sends. The preview shows the page, version or parent where applicable, any separate label operation, and a fingerprint for the configured Teams webhook. The webhook address stays private.
+
+Approve only the shown operations. Enter declines. Use `--yes` only for an explicitly approved automated send. Check each attempt in the private write log. A page can succeed before its label fails. A timeout or unconfirmed response can mean the destination already received the file. Check the actual page, labels and Teams channel with the destination owner. Keep the reviewed file and complete only missing steps. A new publish command can repeat a successful delivery.
+
+## Check assignments and blockers
+
+Use `pm me --workstream RT --sprint` or `pm me --product P --summary` for the selected sprint window when summary defaults to a sprint. Check the displayed sprint and dates. If several sprints are active, specify the name or ID. When access is incomplete, check permissions or use an explicit date with `--since`. The summary uses dates for completed work and shows open assignments in the selection.
+
+Use `pm daily --print` to see the saved Daily Scrum report in the terminal. It checks retrieved work in progress. Personal snapshots check open assignments and the overview checks its bounded sample. All use exact, case-insensitive `blocked.statuses` and `blocked.labels` matches. Defaults are `Blocked` and `blocked`. An empty list disables that marker. Missing enabled inputs can leave a check unavailable. A confirmed marker count cannot establish that other work is clear.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Independent review corrections](docs/LEVEL2-CORRECTIONS.md) protect publishing destinations, settings previews, active profiles and saved items. Sprint summaries, blocker markers and recovery guidance follow the selected evidence. The installer checks pipx backend support before replacement.
+
 - Open `pm` for a read-only overview. Choose a [working perspective](docs/roles/README.md) separately from the report audience.
 - Connect one project with `pm setup`, assess with `pm assess` and reopen saved work with `pm knowledge resume`. Each task finishes at the shell. [Previous shortcuts](docs/LEVEL2.md#command-inventory).
 - Install or replace a reviewed [local wheel](INSTALL.md). Check the target and checksum before making changes. No publication or user-data migration.

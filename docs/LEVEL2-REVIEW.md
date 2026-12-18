@@ -1,6 +1,6 @@
 # Level 2 | Candidate verification
 
-**Independent review pending.** These observations cover the unpublished 0.19.0rc1 candidate on 2026-12-18. See the [command inventory and journey matrix](LEVEL2.md), [owner walkthrough](LEVEL2.md#owner-walkthrough), [installer and rollback](../INSTALL.md#update-an-existing-installation) and [build instructions](CONTRIBUTING.md#candidate-build). The PR records subsequent hosted results separately.
+**Original evidence before R1 to R10.** See [corrections and current verification](LEVEL2-CORRECTIONS.md). The original wheel digest below applies only to the earlier build. These observations cover the unpublished 0.19.0rc1 candidate on 2026-12-18. See the [command inventory and journey matrix](LEVEL2.md), [owner walkthrough](LEVEL2.md#owner-walkthrough), [installer and rollback](../INSTALL.md#update-an-existing-installation) and [build instructions](CONTRIBUTING.md#candidate-build). The PR records subsequent hosted results separately.
 
 ## Identify the implementation
 

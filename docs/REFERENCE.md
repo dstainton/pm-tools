@@ -10,6 +10,8 @@
 
 Use `pm --perspective analyst` once or `pm setup --perspective analyst` to save the optional top-level `perspective` setting. Values are `mixed`, `pm`, `analyst`, `developer`, `service-designer` and `scrum-master`. Use mixed for a shared overview. The setting has no report or collection effect.
 
+Perspective saving follows the active personal settings file, including an existing working-folder `config.yaml` ahead of the home file. Check the path before approving. The completion command reopens the selected file. Report audience, role, credentials and source permissions stay separate. Leave a bundled template untouched. For other setup or migration operations, select the personal file explicitly.
+
 ## Advanced setup
 
 For scripts, use `pm setup --project-url https://example.atlassian.net/projects/APP --email user@example.org --token-env JIRA_TOKEN`. Set the variable in your environment. Add `--yes` to approve saving. The settings store only the variable reference.
@@ -293,7 +295,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
 | `pm triage` | Everything waiting on a decision from you, with the action that clears each one. |
 | `pm daily` | What moved since yesterday, and work in progress. |
-| `pm me` | Your open tickets as they stand today. `--sprint` is that Sprint. |
+| `pm me` | Your open tickets. Sprint summaries use the selected projects and sprint dates. Use a name or ID if multiple sprints are active. |
 
 **Backlog quality**
 
@@ -385,7 +387,7 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 | Reports and other output | `~/.pm-tools/out` (change it with `output.directory`) |
 | Local knowledge | `~/.pm-tools/knowledge.sqlite` |
 | Remembered results | `~/.pm-tools/cache` |
-| Record of Jira changes | `~/.pm-tools/write-log.jsonl` |
+| Record of Jira writes and delivery attempts | `~/.pm-tools/write-log.jsonl` |
 | Daily actions and counter | `~/.pm-tools/today.json` and `today.json.numbers`. Back up both. |
 | Catch-up history | `~/.pm-tools/changes.json` and separate files with suffixes for filtered views |
 | Private questions and meetings | `~/.pm-tools/private/saved-NAME.json`. Forget separately after purging evidence. |
@@ -394,6 +396,8 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 | Snooze decisions, notes, and meeting memory | `~/.pm-tools/decisions.json`, `inbox.json`, and `briefs/` |
 
 `state.local_path` moves local state such as knowledge, private selections, and catch-up history. Check separate `today.state_file`, `cache.path`, and `output.directory` settings. Keep personal memory private. A synced `state.shared_path` can expose the inbox, snooze decisions and meeting memory to everyone with folder access. Use it only with explicit authorization for all included content.
+
+Relative storage paths are interpreted from the folder where you start the command. Keep the same folder for capture, numbered actions and follow-up. A note or action number can exist in more than one store. When a storage path depends on the working folder, pm withholds operational shortcuts. Return to the original folder, select the same settings, read the item and check its identity before editing. For a profile path that cannot be safely quoted, supply it yourself with `--config`. Changing a storage path does not move existing items.
 
 An explicit settings file is authoritative. If it is missing or invalid, repair the selection before continuing. The selection order is
 `--config FILE`, the `PM_CONFIG` environment variable, then automatic discovery of `config.yaml` in the

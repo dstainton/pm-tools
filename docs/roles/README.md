@@ -1,6 +1,6 @@
 # Choose a workflow
 
-Open `pm --perspective mixed` for one visit. Use `pm setup --perspective mixed` to save this view without changing reports.
+Open `pm --perspective mixed` for one visit. Use `pm setup --perspective mixed` to save this view without changing reports. Check the selected file before approval. If the working folder has personal settings, those take precedence over the home profile unless you supply `--config` or `PM_CONFIG`. Reopen using the command shown after saving.
 
 [Guide index](../README.md) · [Connect Jira and add a workstream](../../README.md#set-it-up)
 
