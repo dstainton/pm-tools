@@ -1,4 +1,44 @@
-# Level 2 | Delivery, sprint windows and overview actions
+# Level 2 | Assignment coverage
+
+2026-12-18. This correction on [PR #132](https://github.com/dstainton/pm-tools/pull/132) follows the independent review of [07247eb](https://github.com/dstainton/pm-tools/commit/07247ebb2d21f36737910ed731e55211d30651f0). The reviewer cleared R1 to R4 and R6 to R10 and confirmed the earlier R5 fixes. The remaining R5 question concerns incomplete assignment searches. The PR records the final revision and local and hosted results. Independent review and product owner acceptance remain open.
+
+## Bounded assignment searches
+
+The reviewed implementation fetched open assignments before collecting limitations. Both searches used the ordinary list cache. The UTC margin could therefore consume the allowance without communicating Jira’s continuation to the report. The terminal’s general caution did not identify the affected search and the saved file had no warning.
+
+[CLI regressions](../tests/test_me_coverage.py) run with disposable profiles, synthetic UTC data and comments disabled to isolate search requests. WT inherits project ALT. The active sprint covers 2026-12-01 through 2026-12-14. No assignments are open. ALT-15, resolved at 08:00 UTC on the 15th, precedes ALT-13, resolved at noon on the 13th. The first response at a limit of one has `isLast=false` and a continuation token. Run the following against this fixture.
+
+```text
+pm me --workstream WT --sprint open --plain --refresh
+pm me --workstream WT --sprint open --plain --cached
+```
+
+| Eligible | Maximum | Page size | Shown on both builds | 07247eb warning | Corrected coverage | Completed-work requests on refresh |
+|---:|---:|---:|---:|---|---|---:|
+| 1 | 1 | 1 | 0 | None | Incomplete | 1 |
+| 500 | 500 | 100 | 499 | None | Incomplete | 5 |
+| 500 | 501 | 100 | 500 | None | Complete | 6 |
+| 499 | 500 | 100 | 499 | None | Complete | 5 |
+
+The installed wheel and source agreed. The terminal and Markdown retained identical issue sets and coverage on cache reuse. Refresh made 5, 9, 10 and 9 requests respectively, including one open search and three scope and sprint checks. Each cached run made only those three checks. The sixth completed-work request in the 501 case asked for one record. A confirmed final page exactly at the maximum needs no extra request.
+
+With a limit of one, the earlier file said only “No confirmed completions in this window” under Finished. The corrected terminal and file include the following guidance.
+
+```text
+Incomplete evidence for completed work.
+A search limit or an unfinished request may hide assignments.
+Check Jira for missing work or narrow the scope and run again with --refresh.
+```
+
+The corrected file qualifies the empty section. ALT-13 remains outside the retrieval allowance in that case. A narrower selection can help. Repeating the same capped search cannot guarantee more evidence.
+
+The 78 focused checks include partial open assignments, genuinely empty results, interrupted and malformed continuations, invalidation of an earlier complete result, rejection of list-only cache entries, snapshot counts, UTC boundaries, project inheritance, comparison history and shared readers. The [existing cache](../core/cache.py) retains its account scope and expiry rules. A new search key isolates assignment results and stores a completeness flag with the minimized records. No migration, broader access or extra retrieval was introduced.
+
+The unpublished Linux verification wheel has SHA-256 `04a24c5478b2bafa446446c36cf1335b9a3f30afa55c6ff44947d848f596a2dd`. The digest applies only to this build. Real Jira behaviour, workplace permissions, assistive technology and [independent adoption](ADOPTION.md) still need human validation.
+
+## Historical verification at 07247eb
+
+The delivery, sprint and overview observations and build digest below apply to [07247eb](https://github.com/dstainton/pm-tools/commit/07247ebb2d21f36737910ed731e55211d30651f0).
 
 2026-12-18. [PR #132](https://github.com/dstainton/pm-tools/pull/132) remains the review location for the unpublished 0.19.0rc1 candidate. This follow-up starts at [412d8a1](https://github.com/dstainton/pm-tools/commit/412d8a1bf0e5a9142d74c167da624b37e77986c6). The independent reviewer passed R1, R3, R4, R6, R7, R9 and R10 at that revision. R2, R5 and R8 return for independent review.
 

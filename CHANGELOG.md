@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `pm me` now identifies [incomplete assignment searches](docs/LEVEL2-RECHECK.md#bounded-assignment-searches) in the terminal and saved Markdown, including cached results. The configured limit still applies before UTC date filtering.
+
 - [Second independent review](docs/LEVEL2-RECHECK.md) stops unconfirmed publishing steps, clarifies sprint numbers and Jira IDs, and includes the full last UTC day in assignment summaries. The overview offers at most three next actions. Legacy Teams connectors are retired.
 
 - [Independent review corrections](docs/LEVEL2-CORRECTIONS.md) protect publishing destinations, settings previews, active profiles and saved items. Sprint summaries, blocker markers and recovery guidance follow the selected evidence. The installer checks pipx backend support before replacement.

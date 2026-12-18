@@ -2,7 +2,7 @@
 
 2026-12-18. The unpublished 0.19.0rc1 candidate starts from 0.18.0 at `b8513148545061b2476053f577b1898a5e867304` on the [PR #132 development branch](https://github.com/dstainton/pm-tools/pull/132). See [build and verification](CONTRIBUTING.md#candidate-build), [installation and rollback](../INSTALL.md), [design](ARCHITECTURE.md) and [proposed convention](decisions/0004-terminal-entry.md). Owner acceptance and [M1.3 observation](ADOPTION.md) are pending.
 
-[Original candidate verification and six terminal sessions](LEVEL2-REVIEW.md) · [First corrections at 412d8a1](LEVEL2-CORRECTIONS.md) · [Current review evidence](LEVEL2-RECHECK.md)
+[Original candidate verification and six terminal sessions](LEVEL2-REVIEW.md) · [First corrections at 412d8a1](LEVEL2-CORRECTIONS.md) · [Assignment coverage and earlier review evidence](LEVEL2-RECHECK.md)
 
 ## Command inventory
 
@@ -13,7 +13,7 @@ Both `pm` and `pm-tools` retain the same 32 entries. The plain interactive launc
 | help, init, setup, doctor, update | Short and full help, optional sample, verified connection, one repair, reviewed wheel and separate settings review | test_help, test_home, test_onboarding, test_guided, test_credential_recovery, test_update |
 | products, workstreams, assess, coverage, discover | Scope, membership, project assessment and coverage remain explicit. Frozen experiments retained | test_products_cmd, test_workstreams_cmd, test_assess_command, test_discovery |
 | today, do, changes, triage | Explicit daily numbers, preview, scoped comparison and queue | test_today, test_changes, test_continuity, test_cli_end_to_end |
-| me, show, daily | Assignments, exact issue lookup and meeting window | test_me, test_daily_window, test_cli_end_to_end |
+| me, show, daily | Assignments, exact issue lookup and meeting window | test_me, test_me_coverage, test_daily_window, test_cli_end_to_end |
 | lint, ready, refine, review | Check, plan, draft and approve separately | test_readiness, test_refine, test_review_queue, test_writes |
 | note, inbox, knowledge, brief | Private capture, retrieval, live or indexed evidence and meeting preparation | test_home, test_personal_workflows, test_knowledge, test_m6 |
 | report, metrics, release-notes, publish | Audience-specific drafts, measures, release summaries and approved distribution | test_audience, test_leadership, test_metrics, test_role_reports, test_publish |

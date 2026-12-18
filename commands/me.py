@@ -13,6 +13,8 @@ from core import window as window_core
 
 
 _OUTSIDE = "No direct component match"
+_OPEN = "open assignments"
+_FINISHED = "completed work"
 
 
 def _projects(cfg):
@@ -56,9 +58,14 @@ def _project_clause(cfg):
     return f"project in ({joined})"
 
 
-def _fetch(cfg, jql):
-    jira = cfg.get("jira") or cfg
-    return sources.fetch_jira_detailed(jira, jql)
+def _coverage(limits):
+    if not limits:
+        return []
+    lines = ["Incomplete evidence for " + ", ".join(sorted(limits)) + "."]
+    if _OPEN in limits or _FINISHED in limits:
+        lines.append("A search limit or an unfinished request may hide assignments.")
+    lines.append("Check Jira for missing work or narrow the scope and run again with --refresh.")
+    return lines
 
 
 def _in_open_sprint(cfg, clause, project_clause):
@@ -159,7 +166,7 @@ def _subject(person):
     return "Your"
 
 
-def render_snapshot(cfg, issues, person, today, sprint):
+def render_snapshot(cfg, issues, person, today, sprint, *, limits=()):
     in_sprint = set()
     sprint_name = ""
     sprint_goal = ""
@@ -175,6 +182,7 @@ def render_snapshot(cfg, issues, person, today, sprint):
         f"_{today.isoformat()}_",
         "",
         "Snapshot. This is where the work stands, not what changed since last time.",
+        *_coverage(limits),
         "",
     ]
     if sprint_name and any((issue.get("key") in in_sprint) for issue in issues):
@@ -193,8 +201,11 @@ def render_snapshot(cfg, issues, person, today, sprint):
     elif not any(blocked.names(cfg)):
         lines.append("Blocker markers disabled.")
     overdue_n = sum(1 for issue in issues if _overdue(issue, today))
+    if not issues and _OPEN in limits:
+        return "\n".join(lines + ["_Open assignments could not be verified._", ""])
+    prefix = "Retrieved subset. " if _OPEN in limits else ""
     lines.append(
-        f"{open_n} open, {progressing} in progress, {blocked_n} blocked, "
+        f"{prefix}{open_n} open, {progressing} in progress, {blocked_n} blocked, "
         f"{overdue_n} overdue.")
     lines.append("")
     if not issues:
@@ -235,18 +246,18 @@ def render_summary(cfg, open_issues, finished, person, window, today):
     start = window.get("start")
     start_day = start if isinstance(start, dt.date) else today
     end_day = window.get("end") or today
+    limits = window.get("limitations") or set()
     title = _subject(person)
     heading = f"# {title}'s work" if title != "Your" else "# Your work"
     lines = [
         heading,
         f"_{window.get('label') or 'window'} · {today.isoformat()}_",
+        f"Activity from {start_day} through {end_day} inclusive (UTC).",
+        *_coverage(limits),
         "",
         "## Finished",
         "",
     ]
-    lines.insert(2, f"Activity from {start_day} through {end_day} inclusive (UTC).")
-    if window.get("limitations"):
-        lines.insert(3, "Incomplete evidence for " + ", ".join(sorted(window["limitations"])) + ".")
     if finished:
         for _label, block in _group(cfg, finished):
             lines.append(f"### {block['title']}")
@@ -258,7 +269,10 @@ def render_summary(cfg, open_issues, finished, person, window, today):
                     lines.append(f"- {_key(issue)} — {issue.get('summary') or ''}")
                 lines.append("")
     else:
-        lines.append("_No confirmed completions in this window._")
+        if _FINISHED in limits or "resolution dates" in limits:
+            lines.append("_No completions found in the available records. Others may be missing._")
+        else:
+            lines.append("_No confirmed completions in this window._")
         lines.append("")
     updated = []
     for issue in open_issues:
@@ -272,12 +286,15 @@ def render_summary(cfg, open_issues, finished, person, window, today):
             lines.append(f"- {_key(issue)} — {issue.get('summary') or ''} "
                          f"({issue.get('status') or ''})")
     else:
-        lines.append("_Nothing still open was updated in this window._")
+        if _OPEN in limits or "update and comment dates" in limits:
+            lines.append("_No updates found in the available records._")
+        else:
+            lines.append("_Nothing still open was updated in this window._")
     lines.append("")
     lines.append("## Still open (current assignments, regardless of activity date)")
     lines.append("")
     if not open_issues:
-        lines.append("_Nothing open._")
+        lines.append("_Open assignments could not be verified._" if _OPEN in limits else "_Nothing open._")
     else:
         for issue in open_issues:
             lines.append(f"- {_key(issue)} — {issue.get('summary') or ''} "
@@ -310,18 +327,20 @@ def run(cfg, args):
     today = dt.date.today()
     jira = cfg.get("jira") or cfg
     _summary_default(cfg, args)
+    limits = set()
+    open_jira = dict(jira, _report_limits=limits, _search_label=_OPEN)
+    open_jql = f"{clause} AND {queries.render(cfg, 'status.open')} AND {project_clause}"
     if not _wants_summary(args):
-        status = queries.render(cfg, "status.open")
-        issues = _fetch(cfg, f"{clause} AND {status} AND {project_clause}")
+        issues = sources.fetch_jira_detailed(open_jira, open_jql)
         keys = _in_open_sprint(cfg, clause, project_clause)
         sprints = []
         try:
             projects = _projects(cfg)
             if len(projects) != 1:
                 raise ValueError
-            limits = set()
-            sprints = sources.fetch_active_sprints(dict(jira, _report_limits=limits), projects[0])
-            if limits or len(sprints) != 1:
+            sprint_limits = set()
+            sprints = sources.fetch_active_sprints(dict(jira, _report_limits=sprint_limits), projects[0])
+            if sprint_limits or len(sprints) != 1:
                 raise ValueError
         except Exception:                              # noqa: BLE001
             print("A single active sprint could not be verified for this selection.")
@@ -329,7 +348,7 @@ def run(cfg, args):
         current = dict(sprints[0]) if sprints else {}
         if current:
             current["keys"] = keys
-        text = render_snapshot(cfg, issues, person, today, current or None)
+        text = render_snapshot(cfg, issues, person, today, current or None, limits=limits)
         _write(cfg, args, f"me_snapshot_{today.isoformat()}.md", text)
         return
 
@@ -339,8 +358,8 @@ def run(cfg, args):
             cfg, args, default_start=None, projects=_projects(cfg), today=today, strict_sprint=True)
     except window_core.WindowError as exc:
         sys.exit(str(exc))
-    status_open = queries.render(cfg, "status.open")
-    open_issues = _fetch(cfg, f"{clause} AND {status_open} AND {project_clause}")
+    window["limitations"] = limits
+    open_issues = sources.fetch_jira_detailed(open_jira, open_jql)
     start = window["start"].isoformat()
     done = queries.render(cfg, "status.done")
     # JQL date literals use the account zone. Include a day of margin at
@@ -351,9 +370,9 @@ def run(cfg, args):
     since = queries.render(cfg, "release_notes.since", since=(window["start"] - day).isoformat())
     finished_jql = (f'{clause} AND {done} AND ({since}) AND {project_clause}'
                     f' AND resolved < "{before.date() + day}"')
-    limits = window["limitations"] = set()
+    finished_jira = dict(jira, _report_limits=limits, _search_label=_FINISHED)
     finished = []
-    for issue in sources.fetch_jira_detailed(jira, finished_jql, include_resolution=True):
+    for issue in sources.fetch_jira_detailed(finished_jira, finished_jql, include_resolution=True):
         resolved = sources.parse_timestamp(issue.get("resolutiondate"))
         if resolved is None:
             limits.add("resolution dates")

@@ -140,14 +140,26 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         page_size = min(page_size, max_items)
 
     report_limits = cfg.get("_report_limits")
+    # Named report searches keep the coverage of each bounded result, including
+    # a valid page stopped at the configured cap. Other readers retain their keys.
+    label = cfg.get("_search_label") if report_limits is not None else None
     cache = cfg.get("_fetch_cache")
     key = None
     if cache is not None and not with_metadata:
         # Older list-only cache entries carry no proof of complete pagination.
         kind = "verified-search-v2" if report_limits is not None else "search"
+        if label:
+            kind = "bounded-search-v1"
         key = cache_key(kind, jql, _field_list(fields), expand, max_items)
         hit = cache.get(key)
-        if hit is not None:
+        if label:
+            if (isinstance(hit, dict) and type(hit.get("complete")) is bool
+                    and isinstance(hit.get("issues"), list)
+                    and (not max_items or len(hit["issues"]) <= max_items)):
+                if not hit["complete"]:
+                    report_limits.add(label)
+                return hit["issues"]
+        elif hit is not None:
             return hit
 
     url = _api(cfg, "search/jql")
@@ -155,9 +167,10 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
     seen_keys = set()
     membership_keys = set() if cfg.get("_require_complete_keys") and fields == ["key"] else None
     complete, reason = False, ""
+    capped = False
     while True:
-        body = {"jql": jql, "fields": _field_list(fields),
-                "maxResults": page_size}
+        size = min(page_size, max_items - len(issues)) if label and max_items else page_size
+        body = {"jql": jql, "fields": _field_list(fields), "maxResults": size}
         if expand:
             body["expand"] = expand
         if token:
@@ -182,6 +195,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         if report_limits is not None:
             keys = [row.get("key") for row in page if isinstance(row, dict)]
             if (len(keys) != len(page) or not all(isinstance(k, str) and k for k in keys)
+                    or (label and any(not isinstance(row.get("fields"), dict) for row in page))
                     or len(set(keys)) != len(keys) or seen_keys.intersection(keys)):
                 reason = "Invalid or repeated Jira page"
                 break
@@ -210,6 +224,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         if max_items and len(issues) >= max_items:
             complete = not bool(next_token) and len(issues) == max_items
             if not complete:
+                capped = bool(next_token) and len(issues) == max_items
                 reason = "configured item limit reached"
             break
         if not next_token:
@@ -229,9 +244,15 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         return {"issues": result, "complete": complete, "reason": reason,
                 "pages": pages, "count": len(result)}
     if report_limits is not None and not complete:
-        report_limits.add("Jira")
-    elif cache is not None and key is not None:
-        cache.put(key, audience.report_cache_record(result) if report_limits is not None else result)
+        report_limits.add(label or "Jira")
+    if cache is not None and key is not None:
+        if label:
+            # An interrupted refresh must not leave a previous all-clear reusable.
+            # None is a cache miss. Never store error responses or continuation tokens.
+            cache.put(key, {"issues": audience.report_cache_record(result), "complete": complete}
+                      if complete or capped else None)
+        elif report_limits is None or complete:
+            cache.put(key, audience.report_cache_record(result) if report_limits is not None else result)
     return result
 
 
