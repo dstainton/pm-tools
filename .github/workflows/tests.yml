@@ -41,10 +41,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      # pipx checks the full interpreter path on replacement. The hosted
-      # Linux tool cache is under a world-writable /opt.
-      - name: Use a runner-owned Python for pipx on Linux
-        if: runner.os == 'Linux'
+      # pipx rejects writable ancestors of the hosted interpreter on
+      # replacement (/opt on Linux and Python.framework/Versions on macOS).
+      - name: Use a runner-owned Python for pipx on Linux and macOS
+        if: runner.os != 'Windows'
         run: |
           # Keep uv off PATH so pipx uses pip and records the wheel digest.
           python -m pip install --target "$RUNNER_TEMP/bootstrap" uv
