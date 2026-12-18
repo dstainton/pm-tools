@@ -59,9 +59,9 @@ jobs:
       # Start each Windows shell independently so Windows PowerShell does
       # not inherit PowerShell 7's module search path via Python.
       - run: python scripts/check_install.py --wheel build/wheels/pm_tools-0.19.0rc1-py3-none-any.whl
-        shell: ${{ runner.os == 'Windows' && 'cmd' || 'bash' }}
+        shell: bash
       - run: python scripts/check_install.py --wheel build/wheels/pm_tools-0.19.0rc1-py3-none-any.whl --baseline build/wheels/pm_tools-0.18.0-py3-none-any.whl
-        shell: ${{ runner.os == 'Windows' && 'cmd' || 'bash' }}
+        shell: bash
       - name: Check the disposable Windows review script
         if: runner.os == 'Windows'
         shell: powershell
