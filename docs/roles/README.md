@@ -1,10 +1,10 @@
 # Choose a workflow
 
-Open `pm --perspective mixed` for one visit. Use `pm setup --perspective mixed` to save this view without changing reports. Check the selected file before approval. If the working folder has personal settings, those take precedence over the home profile unless you supply `--config` or `PM_CONFIG`. Reopen using the command shown after saving.
+Start with `pm`, then open `pm task`. General works without a saved role. Choose **Try, change, or schedule a working role** for a one-time view, a usual role, or temporary cover. [Working roles and dates](../JOURNEYS.md#choose-your-working-role) explains `pm role back`. Use the original profile and folder on return.
 
 [Guide index](../README.md) · [Connect Jira and add a workstream](../../README.md#set-it-up)
 
-Use the commands in these guides after adding a workstream. For the examples, Juniper is product **JUN**,
+Connect a project for assessment. Add a workstream when you want planning or reporting. For the examples, Juniper is product **JUN**,
 Routing is workstream **RT**, and **APP-17** is an issue. Use your own names and numbers.
 
 The overview keeps urgent recovery visible. It can withhold the usual live command while a source is restricted or waiting. Check coverage with `pm knowledge status`. Open `pm help roles` for switching and return commands. Reopen `pm` with the same settings and original folder to return to the saved view.

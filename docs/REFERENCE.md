@@ -14,6 +14,23 @@ Perspective saving follows the active personal settings file, including an exist
 
 The overview shows up to three distinct next actions. Urgent source recovery takes priority. Identical Doctor commands share one suggestion. A relative store gets a single reminder to use the original folder. See `pm help roles` for coverage, switching and return routes.
 
+## Complete one task
+
+`pm task` offers prioritized choices. Use `pm help tasks` for all identifiers, `pm help planning`, `pm help refinement`, or `pm help meeting` for a specific outcome, and `pm task -h --advanced` for flags. A direct intention keeps supplied selections. In a private terminal missing choices are offered where needed. Redirected input cannot drive a menu.
+
+- `pm task planning --workstream RT` produces the same plan as `pm ready --workstream RT --plan`. `pm task refinement --product JUN` prepares factual worksheets.
+- `pm task assignments --period snapshot` shows open work. `pm task issue --workstream RT` lets you select an assignment. `pm task scrum --days 2` shows the two-day view.
+- `pm task report --audience leadership --workstream RT --period comparison --format both` writes Markdown and JSON. Use `--format markdown` for the draft alone. `--out` selects a directory. A date or Sprint preserves comparison history.
+- `pm task saved` opens the private picker. `pm task drafts` goes directly to reports, briefs, and worksheets. `pm task repair` opens guided Doctor.
+
+[Manage working roles](JOURNEYS.md#choose-your-working-role) with `pm role`. `--once` opens one overview. `--usual` saves `perspective`. Supplying `--starts` or `--ends` creates temporary coverage. One optional `acting_role` string stores the role identifier, local start date, and inclusive end date or `open`. Cancellation writes `none`. No timer runs. `--yes` explicitly approves a fully specified settings change. The setting `role` still selects a default reporting profile.
+
+## Review proposals safely
+
+`pm triage --workstream RT` reserves fresh numbers. Use the same profile, folder, and scope to apply one. For example, if the displayed number is 7, `pm triage --workstream RT --apply 7 --dry-run` previews it. A stale, replaced, ambiguous, or attempted selection requires a new review. A queue and a daily list have separate counters.
+
+`pm refine --facts --workstream RT` prepares a worksheet. Earlier unbound worksheets remain readable. Compare them with a new worksheet before applying edits. With several revisions, use the draft picker or supply `--worksheet` with the exact path and a single workstream on `pm refine --apply`. Keep the original reference and headings. Only allowed fields with real values can be proposed. An uncertain or partial send leaves attempted items recorded. Verify the audit and Jira before preparing further changes.
+
 ## Advanced setup
 
 For scripts, use `pm setup --project-url https://example.atlassian.net/projects/APP --email user@example.org --token-env JIRA_TOKEN`. Set the variable in your environment. Add `--yes` to approve saving. The settings store only the variable reference.
@@ -289,6 +306,8 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 
 | Command | What it does |
 |---|---|
+| `pm task` | Choose a professional outcome and complete it in this invocation. |
+| `pm role` | Try a working role, set a default, cover a colleague, or return early. |
 | `pm today` | Your morning screen. [Current matters](EVERYDAY.md#current-matters) are read only. `--all` includes private follow-up text, details, mentions and new bugs. |
 | `pm changes` | Compare the current selection with its own last catch-up. `--since` and `--sprint` do not move that memory. |
 | `pm do 17` | Use the number from the latest successful `pm today`. New lists reserve new numbers, so gaps are normal. |
@@ -307,7 +326,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm assess` | Scans all open issues in the Jira project, even outside workstreams. Prints a brief summary and writes a Markdown report to the output folder. By default it reads the projects your workstreams use, then `jira.project`; `--project APP,OPS` chooses them. Completed and excluded issues are counted separately, and an incomplete inventory is reported explicitly. |
 | `pm lint` | Checks every ticket against simple rules: estimate, parent, dates, acceptance criteria, stalled work. |
 | `pm ready` | Pass or fail per ticket against your team's ready rules. `--plan` groups that by Epic for planning. `--deep` also lists the AI model's suggestions on titles and criteria; they never change the pass or fail. |
-| `pm refine` | Drafts missing titles, acceptance criteria, and estimates into a file you edit. `--apply` sends what you kept to Jira. |
+| `pm refine` | Explains unmet readiness criteria and saves an editable worksheet. `--apply` verifies current membership and fields before preview and approval. |
 | `pm review` | Deprecated, and will be removed. It still asks the AI model which titles are unclear and which acceptance criteria are incomplete. With `--apply` it is `pm refine --apply`. |
 | `pm coverage` | Open tickets no workstream owns, tickets two workstreams both claim, and Components nobody uses. |
 
@@ -390,12 +409,16 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 | Local knowledge | `~/.pm-tools/knowledge.sqlite` |
 | Remembered results | `~/.pm-tools/cache` |
 | Record of Jira writes and delivery attempts | `~/.pm-tools/write-log.jsonl` |
+| Triage actions and counter | `~/.pm-tools/triage.json` and `triage.json.numbers` unless `triage.state_file` overrides the path |
+| Saved draft references and proposal history | `drafts/` under `state.local_path`, separated by profile |
 | Daily actions and counter | `~/.pm-tools/today.json` and `today.json.numbers`. Back up both. |
 | Catch-up history | `~/.pm-tools/changes.json` and separate files with suffixes for filtered views |
 | Private questions and meetings | `~/.pm-tools/private/saved-NAME.json`. Forget separately after purging evidence. |
 | Report comparisons | `report_state.json` and profile variants under the output directory |
 | Scheduled jobs | `~/.pm-tools/schedule.json` and `schedule.cron` |
 | Snooze decisions, notes, and meeting memory | `~/.pm-tools/decisions.json`, `inbox.json`, and `briefs/` |
+
+Dated outputs use distinct filenames on collision, including `-v2` and later versions. Planning uses `sprint_plan_DATE.md`. The usual report path can refresh an unchanged draft for the same selection after preserving its previous version under `.pm-revisions/`. Assignment and lint views can refresh unchanged files for the same selection. Check the printed path. Keep the originals, counters, and private state together when backing up. Moving or renaming a profile can disconnect references. Existing files stay in place. Protect hidden revisions with the same access and retention rules as the report.
 
 `state.local_path` moves local state such as knowledge, private selections, and catch-up history. Check separate `today.state_file`, `cache.path`, and `output.directory` settings. Keep personal memory private. A synced `state.shared_path` can expose the inbox, snooze decisions and meeting memory to everyone with folder access. Use it only with explicit authorization for all included content.
 

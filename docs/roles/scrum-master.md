@@ -1,34 +1,17 @@
 # Scrum Master
 
-Open `pm --perspective scrum-master` for one visit. Use `pm setup --perspective scrum-master` to save this view without changing reports.
-
-[All roles](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
-
-Start with a workstream such as Routing in the Juniper product. These tasks use Jira and work without AI.
-Leave the report role in place. The working perspective is independent.
-
-If you use estimates, [check the Jira story point field](../START.md#check-story-points) before relying on readiness or totals.
+Open `pm` to check the observation window and any missing sources. In `pm task` choose the meeting you are preparing for. Use **Find another task** for the remaining choices.
 
 ## Before Daily Scrum
 
-Run `pm daily`.
-Use recent movement, comments, and work in progress to ask what changed and where the team needs help.
-Check the time window. If the team last met three days ago, use `pm daily --days 3`.
-
-Look at `pm today` for impediments and ageing work. Open the original issue to confirm a blocker.
-A quiet issue alone tells you little about someone’s progress.
+Choose **Prepare for Daily Scrum** and Routing. Review the current Sprint and goal when available, recent movement, current work, and explicit blocker markers. For example, APP-17 moved to review while a certificate check remains blocked. Ask who can resolve it. No visible transition may mean missing observations. Confirm uncertain status with the team. Stop with the screen and dated file. The shortcut is `pm daily --print --workstream RT`.
 
 ## Before Sprint Planning
 
-Run `pm ready --plan`. Review the stories grouped by Epic and why individual items fail readiness.
-Use the recent throughput as context for the team’s forecast. Check missing estimates and dependencies
-with the team before agreeing to a commitment.
+Choose **Prepare for Sprint Planning**. Select the teams involved or all configured workstreams. Discuss each Epic, unmet conditions, missing estimates, dependencies, and shared issues. Historical items per week describe previous delivery. The team chooses its own load. Keep the plan for the session. For Routing use `pm ready --workstream RT --plan`.
 
 ## After an interruption
 
-Run `pm changes` to see delivery changes since your previous successful catch-up.
-Use `pm note --follow-up` and revisit it with `pm knowledge resume`.
-Check [where notes are stored](../REFERENCE.md#where-your-files-are) before including private information.
+Choose **Catch up on changes** and the period. A completed default review updates that scope’s comparison. For a read without moving it, choose a date or Sprint. **Review my day** separately shows obligations that may have stayed open throughout. If you were covering a colleague, use `pm role back` to return early. The selected report audience stays in place.
 
-If a workstream looks unexpectedly empty, run `pm doctor --guided` and choose **Check live access**.
-Review membership and [coverage limits](../EVERYDAY.md) before interpreting the report.
+[Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

@@ -1,5 +1,7 @@
 # Working on pm-tools
 
+For journey changes, run `python -m unittest tests.test_journeys tests.test_task_safety` before the full suite. Verify the same outcomes from an installed wheel outside the checkout. Begin with `pm`, use disposable profiles and synthetic services, and inspect actual files, targets, and approvals. Record missing human or platform evidence separately.
+
 [Guide index](README.md) · [Change history](../CHANGELOG.md)
 
 Read the [North Star](../NORTH_STAR.md), [accepted decisions](decisions/README.md), [architecture](ARCHITECTURE.md), and [roadmap](../ROADMAP.md). Follow the [contribution and agent instructions](../AGENTS.md), [accessibility requirements](ACCESSIBILITY.md), [terminal feedback guidance](CLI-PROGRESS.md), and [information governance](KNOWLEDGE-INTEGRITY.md). Keep changes scoped to an approved assignment. Use synthetic examples. Keep credentials and workplace data out of the repository.

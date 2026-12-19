@@ -1,5 +1,7 @@
 # Find a guide
 
+**Know what you want to accomplish?** Open `pm`, then choose one outcome in `pm task`. [Find a task](JOURNEYS.md) or [try a working role](JOURNEYS.md#choose-your-working-role).
+
 [New to pm-tools? Install and connect Jira](../README.md#install) · [Already installed? Update safely](../INSTALL.md#update-an-existing-installation)
 
 Open `pm` for the overview. Use `pm help` for offline orientation or [find a former shortcut](LEVEL2.md#command-inventory).

@@ -1,5 +1,7 @@
 # M1.3 independent adoption check
 
+Begin the next observation with the professional objective and only the name `pm`. Include acting cover, a planning discussion, a competing worksheet edit, and a return to an ordinary note. Record prompts, copied identifiers, lookup needs, and failures to recover. Keep scripted [candidate checks](LEVEL2.md#product-completeness-review) separate from participant outcomes.
+
 **Pending human observation.** Automated tests cannot establish whether colleagues can complete these tasks independently. No participant outcomes have been recorded.
 
 Invite consenting non-technical colleagues to use a clean account on a supported machine and an approved training project. Provide the [installation instructions](../INSTALL.md) and [setup guide](../README.md#set-it-up). Keep credentials, private notes and project content out of observation records.

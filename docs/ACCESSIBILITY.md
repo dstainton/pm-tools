@@ -1,5 +1,7 @@
 # Accessibility by design
 
+For a [guided task](JOURNEYS.md), verify the first screen, number and name selection, More, filtering, correction, visible defaults, Enter, cancellation, EOF, and interruption at 60 and 80 columns. Read prompts and errors in order without colour. Confirm that private text stays out of the overview. Review the outcome from a fresh terminal without copying identifiers. Independent keyboard and assistive technology observations remain required.
+
 Exercise the entire [return and recovery journey](REFRESH.md) from the overview and direct daily commands. Require warnings before interpretation, dates per incident, explicit recovery types independent of wording, a way back to the original task and no additional prompts in non-interactive use.
 
 These permanent acceptance requirements apply to installation, setup, everyday commands, maintenance and generated reports. They describe the expected outcome. Existing behaviour may fall short.
