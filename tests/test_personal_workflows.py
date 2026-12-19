@@ -269,6 +269,8 @@ class PersonalTests(unittest.TestCase):
                 patch("core.epics.build", return_value=[]):
             brief.run(self.cfg, self.parse(["brief", "--for", "Board", "--sprint", "25", "--topic", "Launch"]))
         self.assertIn("Verify status in Jira", self.out.getvalue())
+        self.assertNotIn("Outstanding task", self.out.getvalue())
+        self.assertNotIn("No changes detected", self.out.getvalue())
         self.assertIn("No snapshot", self.private.getvalue())
         self.assertEqual(path.read_text(), before)
 

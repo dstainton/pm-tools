@@ -231,9 +231,16 @@ def gather(cfg, audience_name, window=None, author=True):
         prev_snap = prev.get(key) or {}
         first = key not in prev
         new, changed, dropped = state.compute_changes(prev_snap, items)
-        if changed_scope or (window or {}).get("sprint_id"):
-            # Absence from a different selection says nothing about the old ticket.
+        if changed_scope:
             dropped = []
+        outside = bool(dropped and (window or {}).get("sprint_id"))
+        if outside:
+            # Keep the warning without copying old details across Sprint boundaries.
+            dropped = []
+        change = state.build_change_block(new, changed, dropped, first, meeting=True)
+        if outside:
+            warning = "Earlier work is absent from this Sprint view. Verify status in Jira."
+            change = change + "\n" + warning if new or changed else warning
         snapshot[key] = state.snapshot_items(items)
         sections.append({
             "streams": {ws["abbrev"] for ws in group},
@@ -241,7 +248,7 @@ def gather(cfg, audience_name, window=None, author=True):
             "issues": product_issues,
             "private_issues": private_issues if privacy else product_issues,
             "needs": _needs(product_issues, cfg),
-            "change": state.build_change_block(new, changed, dropped, first, meeting=True),
+            "change": change,
             "first": first,
             "risks": [],
             "pages": product_pages,
