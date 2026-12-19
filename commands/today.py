@@ -9,7 +9,9 @@ actions are written to `today.state_file` (default `~/.pm-tools/today.json`) so
 writes to Jira, and appends a line to the write log.
 """
 
-from core import resources
+import requests
+
+from core import artifacts, citations, progress, proposals, resources
 import contextlib
 import datetime as dt
 import json
@@ -284,9 +286,6 @@ def gather(cfg):
     """Fetch the facts `pm today` needs. Deterministic; no model."""
     opts = settings(cfg)
     lint_cfg = cfg.get("lint", {})
-    ready_cfg = cfg.get("ready", {})
-    blocking = set(ready_cfg.get("blocking_criteria",
-                                 list(ready.CRITERION_RULES.keys())))
     stale_days = int(lint_cfg.get("stale_days", 14) or 14)
     days = int((cfg.get("daily") or {}).get("lookback_days", 1) or 1)
 
@@ -294,14 +293,13 @@ def gather(cfg):
     groups = product_core.group_workstreams(cfg, streams)
 
     limits = set()
-    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits))
+    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits, _readiness=True))
     open_items = []
     moved = []
     ready_gaps = []
     projects = []
     seen_projects = set()
 
-    from core import progress
     seen = 0
     for product, group in groups:
         product_ready = {"ready": 0, "total": 0, "streams": []}
@@ -318,18 +316,19 @@ def gather(cfg):
             lint_jql = workstreams.scope_jql(cfg, ws, "lint")
             issues = (sources.fetch_jira_detailed(cfg["jira"], lint_jql, include_links=True)
                       if lint_jql else [])
+            if not lint_jql:
+                limits.add(ws["abbrev"] + " scope")
             inherited = workstreams.uses_component_scope(cfg, ws)
             not_ready = 0
             unverified = False
             for issue in issues:
                 tagged = _tag_issue(issue, ws, product)
                 open_items.append(tagged)
-                verdict = ready.evaluate_issue(
-                    issue, lint_cfg, blocking, None, inherited)
+                verdict = ready.agreement(cfg, issue, inherited)
                 if not verdict["ready"]:
                     not_ready += 1
                     if issue.get("estimate_unverified") and any(
-                            f["criterion"] == "has-estimate" for f in verdict["failed"]):
+                            f["criterion"] in ("has-estimate", "too-big-for-a-sprint") for f in verdict["failed"]):
                         unverified = True
             product_ready["ready"] += len(issues) - not_ready
             product_ready["total"] += len(issues)
@@ -436,6 +435,11 @@ def build_needs(open_items, opts, today=None, cfg=None, sprint_end=None,
                 kind, issue, today=today, sprint_end=sprint_end)
         actions.append({
             "n": n,
+            "source": artifacts.digest(issue),
+            "revision": artifacts.digest([issue.get("_record_id"), issue.get("updated")]),
+            "verified": bool(issue.get("_record_id") and _parse_datetime(issue.get("updated"))
+                             and issue.get("_daily_fields") and issue.get("status_category") in ("new", "indeterminate")
+                             and issue.get("issuetype") and not issue.get("restricted")),
             "key": issue["key"],
             "summary": issue.get("summary") or "",
             "kind": kind,
@@ -567,7 +571,12 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         except ValueError:
             return False
 
-    visible = [s for s in bundle["sprints"] if s.get("goal") or s.get("end")]
+    from core import window
+    visible = bundle["sprints"]
+    if not visible:
+        lines.append("No active Sprint verified.")
+    elif len(visible) > 1:
+        lines.append("Multiple Sprint records. Check your team's dates.")
     current = [s for s in visible if not _ended(s)]
     ended = [s for s in visible if _ended(s)]
     if current:
@@ -580,6 +589,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             lines.append(f"  {prefix}")
             if sprint.get("goal"):
                 lines.extend(_goal_lines(sprint["goal"], width))
+            lines.append("  " + window.currency(sprint, today))
             sentence = sprint_risk_sentence(
                 sprint, items_by_project.get(project) or [],
                 today=today, cfg=cfg)
@@ -594,6 +604,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
                          "This is not the current Sprint Goal.")
             if sprint.get("goal"):
                 lines.extend(_goal_lines(sprint["goal"], width))
+            lines.append("  " + window.currency(sprint, today))
             project = sprint.get("project") or ""
             sentence = sprint_risk_sentence(
                 sprint, (bundle.get("sprint_items") or {}).get(project) or [],
@@ -659,7 +670,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             f"{('  (' + loc + ')') if loc else ''}")
     lines.append("")
 
-    lines.append("REFINEMENT GAPS")
+    lines.append("REFINEMENT GAPS | Retrieved lint scope. Planning checks ready scope.")
     any_gaps = False
     for product, stats in bundle["ready_gaps"]:
         if not stats["total"]:
@@ -671,7 +682,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             if stream.get("unverified"):
                 lines.append(f"  {stream['abbrev']} readiness unconfirmed for {stream['not_ready']} of "
                              f"{stream['total']} items. Some estimates could not be checked. "
-                             "Check Jira field access or use pm setup --guided, More options.")
+                             "Check Jira field access or choose More options in this profile’s guided setup.")
                 continue
             lines.append(
                 f"  {stream['abbrev']:<6} {stream['not_ready']} of "
@@ -747,14 +758,21 @@ def run_today(cfg, args):
                              width=terminal_width())
     print(text, flush=True)
     path = bundle["opts"]["state_file"]
-    from core import artifacts
-    save_actions(path, {
+    record = {
+        "scope": [w["abbrev"] for w in cfg["_workstreams"]],
+        "binding": proposals.identity(cfg),
+        "actor": bundle["actor"],
+        "complete": not bundle["jira_limited"],
+        "expanded": bool(getattr(args, "all", False)),
+        "sprints": artifacts.digest(bundle["sprints"]),
         "owner": artifacts.profile(cfg),
         "date": dt.date.today().isoformat(),
         "jira_site": cfg["jira"].get("base_url"),
         "generated_at": started,
         "actions": actions,
-    })
+    }
+    record["generation"] = artifacts.digest(record)
+    save_actions(path, record)
     if not machine:
         print(f"\nActions saved to {path}.")
         _next_actions(cfg, args, bundle, actions)
@@ -762,19 +780,20 @@ def run_today(cfg, args):
 
 def _next_actions(cfg, args, bundle, actions):
     from core.next_steps import scoped, suggest
-    if actions:
+    if actions and actions[0].get("verified", True) and not bundle.get("jira_limited") and bundle.get("actor", True):
         suggest(cfg, "Preview the first numbered action without sending",
                 f"do {actions[0]['n']} --dry-run")
     if bundle.get("more_matters"):
         suggest(cfg, "Show all current matters and replace action numbers", scoped(args, "today --all"))
     elif any(s["not_ready"] for _, group in bundle["ready_gaps"] for s in group["streams"]):
-        suggest(cfg, "Check refinement gaps", scoped(args, "lint"))
+        suggest(cfg, "Prepare a factual worksheet", scoped(args, "refine --facts"))
     if not bundle.get("jira_limited"):
         suggest(cfg, "Compare this scope and save catch-up history", scoped(args, "changes"))
 
 
 def _prepare_today(cfg, args):
     print("Gathering today's picture ...")
+    cfg = dict(cfg, jira=dict(cfg["jira"], _proposal_fields=True))
     bundle = gather(cfg)
     sprint_end = _open_sprint_end(bundle["sprints"])
     if getattr(args, "all", False):
@@ -783,6 +802,9 @@ def _prepare_today(cfg, args):
         bundle["open_items"], bundle["opts"], cfg=cfg,
         sprint_end=sprint_end,
         include_triage=bool(getattr(args, "all", False)))
+    bundle["actor"] = daily_actor(cfg) if actions else None
+    if actions and (not bundle["actor"] or bundle["jira_limited"]):
+        print("Daily actions unavailable. Check Jira access and refresh Today.", file=sys.stderr)
     bundle["needs_total"] = needs_total
     _reserve_numbers(bundle["opts"]["state_file"], actions)
     aging = build_aging(bundle["open_items"], bundle["stale_days"],
@@ -790,54 +812,118 @@ def _prepare_today(cfg, args):
     return bundle, actions, aging
 
 
-def run_do(cfg, args):
-    opts = settings(cfg)
-    n = getattr(args, "number", None)
-    if n is None:
-        sys.exit("Which action? e.g.  pm do 1")
-    stored = load_actions(opts["state_file"])
-    if not stored or not stored.get("actions"):
-        sys.exit(f"No numbered list at {opts['state_file']}. "
-                 f"Run `pm today` first.")
+def daily_actor(cfg):
+    progress.start("Checking Jira identity for daily actions")
+    try:
+        account = sources.fetch_myself(cfg["jira"]).get("accountId")
+        return artifacts.digest(account) if account else None
+    except (requests.RequestException, ValueError, AttributeError):
+        return None
+    finally:
+        progress.finish()
 
-    if stored.get("jira_site") != cfg["jira"].get("base_url"):
-        sys.exit("Jira site changed or unknown. Review a fresh pm today list.")
-    when = stored.get("date") or "an unknown day"
-    print(f"This numbered list is from {when}.")
-    if stored.get("date") and stored.get("date") != dt.date.today().isoformat():
-        print("Warning: this list is stale. Run `pm today` before writing, "
-              "or the number may mean a different issue.")
 
-    action = next((a for a in stored["actions"] if a.get("n") == n), None)
-    if action is None:
-        available = ", ".join(str(a["n"]) for a in stored["actions"])
-        sys.exit(f"No action {n}. List replaced or number unknown. Review pm today. Available: {available}. "
-                 f"(List from {stored.get('date') or 'the last pm today'}.)")
+def _attempt(path, token, reserve=False):
+    # A newly numbered list is not reconciliation. Keep the reservation until
+    # Jira evidence changes, even after an interruption or uncertain response.
+    try:
+        with contextlib.closing(sqlite3.connect(path + ".numbers")) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT last FROM counter").fetchone():
+                sys.exit("Daily number history is missing. Check the write log and restore local state.")
+            db.execute("CREATE TABLE IF NOT EXISTS attempts(token TEXT PRIMARY KEY)")
+            if db.execute("SELECT 1 FROM attempts WHERE token=?", (token,)).fetchone():
+                sys.exit("Already attempted. Check Jira and the write log before reconciling this change.")
+            if reserve:
+                db.execute("INSERT INTO attempts VALUES (?)", (token,))
+    except sqlite3.Error:
+        sys.exit("Cannot verify prior attempts. Check daily storage and the write log.")
 
-    preview = dict(action.get("preview") or {})
-    preview.setdefault("key", action.get("key"))
-    preview.setdefault("summary", action.get("summary"))
-    preview.setdefault("description", action.get("description"))
-    preview.setdefault("kind", action.get("kind"))
-    body = preview.get("body")
-    if isinstance(body, dict):
-        assignee = (body.get("fields") or {}).get("assignee") or {}
-        if assignee.get("accountId") == "(current user)":
-            me = sources.fetch_myself(cfg["jira"])
-            account = me.get("accountId")
-            if not account:
-                sys.exit("Could not resolve your Jira account id.")
-            body = dict(body)
-            fields = dict(body.get("fields") or {})
-            fields["assignee"] = {"accountId": account}
-            body["fields"] = fields
-            preview["body"] = body
-    writes.apply_action(cfg, args, preview)
+
+def daily_scope(cfg, args, saved):
+    if not isinstance(saved, dict) or not saved.get("actions"):
+        sys.exit("No numbered list. Review pm today first.")
+    scope = saved.get("scope") or []
+    if not isinstance(scope, list) or not all(isinstance(k, str) for k in scope):
+        sys.exit("Daily scope unavailable. Review pm today again.")
+    available = {ws["abbrev"]: ws for ws in cfg["workstreams"]}
+    selected = [available[k] for k in scope if k in available]
+    scoped = dict(cfg, _workstreams=selected, jira=dict(cfg["jira"], _proposal_fields=True))
+    explicit = getattr(args, "workstream", None) or getattr(args, "product", None)
+    if (not scope or len(set(scope)) != len(scope) or scope != [ws["abbrev"] for ws in selected]
+            or (explicit and selected != cfg["_workstreams"])
+            or saved.get("generation") != artifacts.digest({k: v for k, v in saved.items() if k != "generation"})
+            or saved.get("owner") != artifacts.profile(cfg)
+            or saved.get("binding") != proposals.identity(scoped)
+            or saved.get("jira_site") != cfg["jira"]["base_url"]
+            or not saved.get("generated_at") or not saved.get("complete") or not saved.get("actor")
+            or saved.get("date") != dt.date.today().isoformat()):
+        sys.exit("Stale or incomplete list, different profile or scope. Review a fresh pm today list.")
+    return scoped
+
+
+def _daily_target(cfg, args, saved):
+    scoped = daily_scope(cfg, args, saved)
+    rows = [row for row in saved["actions"] if row.get("n") == args.number]
+    if len(rows) != 1 or not rows[0].get("verified") or not citations.is_issue_key(rows[0]["key"]):
+        sys.exit("Unknown, replaced, ambiguous or unverified action. Review pm today.")
+    return scoped, rows[0]
+
+
+def _verified_daily(cfg, saved, action):
+    live = proposals.fresh(cfg)
+    if daily_actor(live) != saved["actor"]:
+        sys.exit("Cannot verify the original Jira account. Check access and review pm today.")
+    try:
+        bundle = gather(live)
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+        sys.exit("Incomplete Jira evidence. Check access and refresh Today.")
+    issues = [i for i in bundle["open_items"] if i["key"] == action["key"]]
+    if (bundle["jira_limited"] or len(issues) != 1
+            or artifacts.digest(bundle["sprints"]) != saved["sprints"]):
+        sys.exit("Incomplete, missing, ambiguous or changed evidence. Check Jira and refresh Today.")
+    actions, _ = build_needs(issues, bundle["opts"], cfg=live, sprint_end=_open_sprint_end(bundle["sprints"]),
+                             include_triage=saved["expanded"])
+    if not actions or dict(actions[0], n=action["n"]) != action:
+        sys.exit("Daily action changed or no longer eligible. Review pm today again.")
+    preview = dict(action["preview"])
+    for key in ("key", "summary", "description", "kind"):
+        preview.setdefault(key, action[key])
+    preview = writes._fill_current_user(live, preview)
+    if action["kind"] == "unassigned":
+        if artifacts.digest(preview["body"]["fields"]["assignee"]["accountId"]) != saved["actor"]:
+            sys.exit("Jira account changed. Review pm today again.")
+    proposals.check(live)
+    if saved["date"] != dt.date.today().isoformat():
+        sys.exit("Day changed. Review pm today again.")
+    return preview
+
+
+def run_do(cfg, args, *, expected=None):
+    path = settings(cfg)["state_file"]
+    revision = resources.revision(path)
+    if expected:
+        resources.check(path, expected)
+    saved = state.load_checkpoint(path)
+    scoped, action = _daily_target(cfg, args, saved)
+    token = artifacts.digest([saved["jira_site"], saved["actor"], action["revision"], action["kind"]])
+    _attempt(path, token)
+    preview = _verified_daily(scoped, saved, action)
+    resources.check(path, revision)
+    print("Verified today for " + ", ".join(saved["scope"]))
+
+    def reserve(approved):
+        with resources.guard(path, "daily actions"):
+            resources.check(path, revision)
+            if _verified_daily(scoped, saved, action) != approved:
+                sys.exit("Proposal changed. Review pm today again.")
+            resources.check(path, revision)
+            _attempt(path, token, reserve=True)
+
+    return writes.apply_action(scoped, args, preview, before_send=reserve)
 
 
 def run(cfg, args):
-    if getattr(args, "do_number", None) is not None or \
-            getattr(args, "command", "") == "do":
-        run_do(cfg, args)
-        return
-    run_today(cfg, args)
+    if getattr(args, "number", None) is not None:
+        return run_do(cfg, args)
+    return run_today(cfg, args)

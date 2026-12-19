@@ -85,7 +85,8 @@ def evaluate_issue(issue, lint_cfg, blocking, deep_findings,
 
     failed, advisory = [], []
     if "too-big-for-a-sprint" in blocking:
-        reason = size_failure(issue, max_points)
+        reason = ("Cannot verify Sprint size. Check access to story points."
+                  if issue.get("estimate_unverified") else size_failure(issue, max_points))
         if reason:
             failed.append({"criterion": "too-big-for-a-sprint", "reason": reason})
 
@@ -117,6 +118,12 @@ def evaluate_issue(issue, lint_cfg, blocking, deep_findings,
         "advisory": advisory,
         "suggestions": suggestions,
     }
+
+
+def agreement(cfg, issue, inherited, suggestions=None):
+    settings = cfg.get("ready") or {}
+    return evaluate_issue(issue, cfg.get("lint", {}), set(settings.get("blocking_criteria", CRITERION_RULES)),
+                          suggestions, inherited, max_points=settings.get("max_points", 8))
 
 
 def label_gaps(done_issues, items):
@@ -385,7 +392,7 @@ def render_plan(cfg, plan_rows, throughput=None):
         lines.append("")
     for epic, bucket in by_epic.items():
         shown = epic
-        if epic != "No Epic":
+        if epic not in ("No Epic", "Epic unverified"):
             shown = render.markdown_link(epic, render.browse_url(cfg, epic, sample))
         labels = sorted({name for status in ("ready", "not") for row, _ in bucket[status]
                          for name in members.get(row["key"], [])})
@@ -491,11 +498,6 @@ def coverage(limits):
 
 def run(cfg, args):
     from core import progress
-    lint_cfg = cfg.get("lint", {})
-    ready_cfg = cfg.get("ready", {})
-    blocking = set(ready_cfg.get("blocking_criteria",
-                                 list(CRITERION_RULES.keys())))
-    max_points = ready_cfg.get("max_points", 8)
     deep = getattr(args, "deep", False)
 
     limits = set()
@@ -529,13 +531,11 @@ def run(cfg, args):
         verdicts = []
         for issue in issues:
             df = deep_map.get(issue["key"]) if deep else None
-            verdicts.append(evaluate_issue(
-                issue, lint_cfg, blocking, df, component_inherited,
-                max_points=max_points))
+            verdicts.append(agreement(cfg, issue, component_inherited, df))
 
         if any(item.get("estimate_unverified") for item in issues):
             print("  Story points unverified. A required estimate must be confirmed to pass. "
-                  "Check field access or use pm setup --guided, More options.")
+                  "Check field access or choose More options in this profile’s guided setup.")
         ready_n = sum(1 for v in verdicts if v["ready"])
         print(f"  {len(issues)} items — {ready_n} ready, "
               f"{len(issues) - ready_n} not ready.")
@@ -556,6 +556,14 @@ def run(cfg, args):
     path = output.place(cfg, f"{purpose}_{dt.date.today().isoformat()}.md", getattr(args, "out", None))
     plan = ""
     if planning:
+        from core import epics
+        progress.start("Checking Epic ancestry for planning")
+        candidates = [issue for _, _, issues in plan_rows for issue in issues]
+        ancestry = epics.planning_ancestry(cfg, candidates)
+        if "Epic unverified" in ancestry.values():
+            limits.add("Epic ancestry")
+        plan_rows = [(ws, verdicts, [dict(issue, epic=ancestry[issue["key"]]) for issue in issues])
+                     for ws, verdicts, issues in plan_rows]
         progress.start("Checking delivery history and membership")
         history_limits = set()
         history = _recent_throughput(dict(cfg, jira=dict(cfg["jira"], _report_limits=history_limits)))

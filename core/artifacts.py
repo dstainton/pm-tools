@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from pathlib import Path
 
 from core import paths, resources, state
@@ -22,8 +22,8 @@ def profile(cfg):
 
 
 def binding(cfg, streams):
-    # Include expanded scope rules as well as the on-disk revision. Ignore run caches.
-    return digest([profile(cfg), cfg.get("_revision"), cfg.get("membership"),
+    # Include expanded scope rules and material settings. Ignore run caches.
+    return digest([profile(cfg), cfg.get("_proposal_revision", cfg.get("_revision")), cfg.get("membership"),
                    cfg.get("scopes"), cfg.get("products"),
                    [{k: v for k, v in ws.items() if not k.startswith("_")} for ws in streams]])
 
@@ -108,6 +108,33 @@ def destination(cfg, args, path, kind=None, audience="", period="", checkpoint=N
                         saved=dt.datetime.now().astimezone().isoformat(),
                         path=absolute, revision=resources.revision(path), **extra)
             state.save_state(root / ("item-" + digest(absolute) + ".json"), item)
+
+
+@contextmanager
+def draft(cfg, args, path, kind, audience, period, checkpoint, expected, comparison, **extra):
+    """Hold both publication locks through registration and comparison."""
+    target = None
+    rendering = False
+    try:
+        folder(cfg).mkdir(mode=0o700, parents=True, exist_ok=True)
+        with ExitStack() as locks:
+            with destination(cfg, args, path, kind, audience, period, checkpoint, **extra) as target:
+                locks.enter_context(resources.publishing(checkpoint, expected, target))
+                rendering = True
+                yield target
+                rendering = False
+            if comparison is not None:
+                resources.check(checkpoint, expected)
+                state.save_state(checkpoint, comparison)
+    except (OSError, SystemExit, KeyboardInterrupt) as error:
+        print("Draft incomplete. Comparison not advanced by this run. "
+              "Check the output folder, local drafts directory, permissions, and free space.",
+              file=sys.stderr)
+        if target and os.path.isfile(target):
+            print(f"Inspect any retained output privately at {target} before retrying.", file=sys.stderr)
+        if isinstance(error, OSError) and not rendering:
+            sys.exit("Cannot save draft. Check local storage and retry.")
+        raise
 
 
 def save(cfg, args, path, text, kind=None, **extra):

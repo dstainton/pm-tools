@@ -684,6 +684,8 @@ def run(cfg, args):
     except window.WindowError as exc:
         sys.exit(str(exc))
     try:
+        if resolved.get("sprint_id"):
+            resolved["label"] = window.describe(resolved)
         payload = gather(cfg, resolved, previous)
     except Exception as exc:
         progress.finish()

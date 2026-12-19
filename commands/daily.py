@@ -187,6 +187,7 @@ def run(cfg, args):
         results.append((ws, moved, wip))
 
     from commands import ready
+    from core import window
     from core import progress
     progress.start("Checking active Sprint context")
     context = []
@@ -198,8 +199,12 @@ def run(cfg, args):
             limits.add("active Sprint")
         if not sprints:
             context.append(f"{project}: no active Sprint verified.")
+        if len(sprints) > 1:
+            context.append(f"{project} has multiple Sprint records. Confirm the team’s Sprint.")
         for sprint in sprints:
-            context.append(f"{project} | {sprint.get('name')} | Goal: {sprint.get('goal') or 'unavailable'}")
+            context.append(f"{project} | {sprint.get('name')} | {window.currency(sprint)} | "
+                           f"{sprint.get('start') or '?'} to {sprint.get('end') or '?'} | "
+                           f"Goal: {sprint.get('goal') or 'unavailable'}")
     report = ready.coverage(limits) + "\n".join(context) + "\n" + build_markdown(cfg, results, days, group_by)
     report += ("\n## Discuss with the team\nWho can help with blockers? What changed against the Sprint goal? "
                "Check missing work and unobserved transitions before drawing conclusions.\n")

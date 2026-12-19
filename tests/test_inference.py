@@ -163,11 +163,13 @@ class LintJudgementTests(unittest.TestCase):
             summary="Fix the retry backoff in the exchange client"), self.CFG)
         self.assertFalse(any(f["rule"] == "vague-title" for f in findings))
 
-    def test_a_short_title_points_at_review(self):
+    def test_a_short_title_describes_the_problem_without_an_unscoped_command(self):
         findings = lint.check_issue(self._issue(summary="Fix stuff"), self.CFG)
         vague = [f for f in findings if f["rule"] == "vague-title"]
         self.assertEqual(len(vague), 1)
-        self.assertIn("pm refine", vague[0]["message"])
+        self.assertIn("2 word(s)", vague[0]["message"])
+        self.assertIn("intended outcome", vague[0]["message"])
+        self.assertNotIn("pm refine", vague[0]["message"])
 
     def test_the_word_when_is_not_acceptance_criteria(self):
         findings = lint.check_issue(self._issue(

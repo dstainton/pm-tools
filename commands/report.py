@@ -849,7 +849,7 @@ def _append_delivery(cfg, report, profile):
             return report
     except Exception as exc:                              # noqa: BLE001
         print(f"Delivery note skipped: {explain(exc)}")
-        return report + "\nDelivery metrics unavailable. Check pm metrics.\n"
+        return report + "\nDelivery metrics unavailable. Review metrics for the same scope and period.\n"
     return report.rstrip() + "\n\n" + extra
 
 
@@ -896,7 +896,7 @@ def run(cfg, args):
     privacy = profile["privacy"]
     if privacy == "partner" and getattr(args, "publish", False):
         sys.exit("Read a partner report before it leaves. "
-                 "Publish it with: pm publish <file>")
+                 "Review the saved draft in this profile before approving distribution.")
     refs = getattr(args, "leadership_ref", None) or []
     confirmed = getattr(args, "confirm_leadership_sharing", False)
     selection = getattr(args, "leadership_selection", None)
@@ -936,6 +936,8 @@ def run(cfg, args):
     except window_core.WindowError as exc:
         sys.exit(str(exc))
 
+    if window.get("sprint_id"):
+        window["label"] = window_core.describe(window)
     if cfg.get("registers"):
         progress.start("Reading registers")
     found_registers, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
@@ -1098,8 +1100,9 @@ def run(cfg, args):
     out_path = output.place(
         cfg, audience.output_name(cfg, who, dt.date.today().isoformat()),
         getattr(args, "out", None))
-    with artifacts.destination(cfg, args, out_path, "report", who, window.get("label"), checkpoint=state_path) as out_path, \
-            resources.publishing(state_path, expected, out_path):
+    advance = not (window.get("explicit") or limited or cfg.get("_register_incomplete"))
+    with artifacts.draft(cfg, args, out_path, "report", who, window.get("label"),
+                         state_path, expected, new_state if advance else None) as out_path:
         with output.required_file(out_path, state_path) as fh:
             fh.write(report)
 
@@ -1137,18 +1140,17 @@ def run(cfg, args):
         calls = int((cfg.get("model") or {}).get("_calls") or 0)
         hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
         print(f"{calls} model call(s), {hits} already cached.")
-        print(f"\nDone. Report written to: {out_path}")
         shown, rest = terminal.preview(report)
         print()
         terminal.show(shown, args)
         if rest:
             print(f"\n({rest} more lines in the file.)")
         sys.stdout.flush()
-        if not (window.get("explicit") or limited or cfg.get("_register_incomplete")):
-            state.save_state(state_path, new_state)
-            print("Report comparison saved for this audience.")
-        elif window.get("explicit"):
-            print("Explicit window. Report comparison unchanged.")
+    print(f"\nDone. Report written to: {out_path}")
+    if advance:
+        print("Report comparison saved for this audience.")
+    elif window.get("explicit"):
+        print("Explicit window. Report comparison unchanged.")
     if getattr(args, "publish", False):
         from commands import publish as pub
         print("Local report complete. Starting external publishing.")

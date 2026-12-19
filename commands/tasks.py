@@ -70,9 +70,9 @@ def help_page(topic, prefix):
         return ("Open " + (prefix or "pm") + " task to choose by name or number.\n"
                 "Topic help: pm help planning | pm help refinement | pm help meeting\n"
                 + "\n".join(f"{key:<14} {label}" for key, label in TASKS.items()) + "\n")
-    effect = {"planning": "Group candidates by Epic, explain readiness, and check delivery history.",
-              "refinement": "Find gaps and save an editable worksheet. Review before any Jira write.",
-              "meeting": "Combine commitments and evidence privately. Reopen from Saved work."}
+    effect = {"planning": "Group candidates by verified Epic, explain readiness, and check delivery history.",
+              "refinement": "Save a factual worksheet. Changing working roles keeps edits. Review before a Jira write.",
+              "meeting": "Check Sprint dates and save private preparation. Reopen from Saved work with the same Sprint ID."}
     return f"{TASKS[key]}\n{effect[key]}\n" + (f"{prefix} task {key}\n" if prefix else "Keep this profile and open task.\n")
 
 
@@ -143,7 +143,7 @@ def _selected(cfg, args):
 
 
 def _sprint(cfg, args):
-    from core import sources, workstreams, progress
+    from core import sources, workstreams, progress, window
     streams = _selected(cfg, args)
     projects = sorted({workstreams.project_of(cfg, w) for w in streams}) or knowledge_sources.projects(cfg)
     rows = []
@@ -151,20 +151,28 @@ def _sprint(cfg, args):
     with progress.running():
         progress.start("Checking current Sprint choices")
         for project in projects:
-            rows.extend(sources.fetch_active_sprints(dict(cfg["jira"], _report_limits=limits), project))
-    rows = sources.dedupe_sprints(rows)
-    if limits or not rows or any(not str(r.get("id", "")).isdecimal() for r in rows):
+            found = sources.fetch_active_sprints(dict(cfg["jira"], _report_limits=limits), project)
+            if not found:
+                limits.add("Sprint availability")
+            rows.extend(found)
+    rows = [s for s in sources.dedupe_sprints(rows) if s.get("state") == "active"]
+    if (limits or not rows or any(not re.fullmatch("[1-9][0-9]*", str(r.get("id")))
+                                  or window.calendar_state(r) == "undated" for r in rows)):
         print("Current Sprints could not be verified. Choose another period or check access.")
         return None
-    options = [(f"{s['name']} | {s.get('start') or '?'} to {s.get('end') or '?'} | ID {s['id']}",
+    options = [(f"{s['name']} | {s['start']} to {s['end']} | ID {s['id']} | {window.currency(s)}",
                 "id:" + str(s["id"])) for s in rows]
-    return options[0][1] if len(options) == 1 else choose("Which active Sprint?", options)
+    if len(rows) == 1 and window.calendar_state(rows[0]) == "current":
+        print(_safe(options[0][0]))
+        return options[0][1]
+    return choose("Which Jira Sprint? Check the dates.", options + [("Another period", "other")],
+                  default="other")
 
 
 def _period(cfg, args, key):
     if args.since or args.sprint or args.days or args.period:
         return
-    options = [("Current active Sprint", "sprint"), ("From a calendar date", "date")]
+    options = [("Review open Sprints and dates", "sprint"), ("From a calendar date", "date")]
     default = "snapshot" if key == "assignments" else "comparison"
     options.insert(0, ("Open now" if default == "snapshot" else "Since last comparison or first look", default))
     while True:
@@ -172,6 +180,8 @@ def _period(cfg, args, key):
         if selection != "sprint":
             break
         args.sprint = _sprint(cfg, args)
+        if args.sprint == "other":
+            args.sprint = None
         if args.sprint:
             return
     if selection == "date":
@@ -329,14 +339,18 @@ def run(explicit, args):
         return maintenance.action(cfg, "timer", [], {})
     if key == "action":
         from commands import today
-        from datetime import date
-        saved = today.load_actions(today.settings(cfg)["state_file"]) or {}
-        if (saved.get("jira_site") != cfg["jira"]["base_url"] or saved.get("date") != str(date.today())
-                or saved.get("owner") != artifacts.profile(cfg)):
-            sys.exit("No current daily list verified for this profile. Review your day first.")
-        rows = saved.get("actions", [])
+        from core import progress
+        path = today.settings(cfg)["state_file"]
+        revision = resources.revision(path)
+        saved = today.load_actions(path) or {}
+        with progress.running():
+            today.daily_scope(cfg, args, saved)
+            if today.daily_actor(cfg) != saved["actor"]:
+                sys.exit("Cannot verify the original Jira account. Check access and review your day.")
+        rows = saved["actions"]
         item = choose("Saved daily actions", [(r["key"] + " " + r["summary"], r) for r in rows])
-        return invoke(cfg, "do", str(item["n"]))
+        with progress.running():
+            return today.run_do(cfg, SimpleNamespace(number=item["n"]), expected=revision)
     if key == "status":
         return invoke(cfg, "knowledge", "status")
     if key == "assess":
@@ -420,11 +434,18 @@ def _execute(cfg, args, key, interactive):
             if key == "issue" and choose("Find an issue", [("My assignments", "mine"), ("Enter a key", "key")],
                                          default="mine") == "key":
                 from core import citations
+                from commands import show
                 while True:
                     issue = _ask("Jira key").upper()
-                    if citations.is_issue_key(issue):
-                        break
-                    print("Use a project key and number such as APP-17.")
+                    if not citations.is_issue_key(issue):
+                        print("Use a project key and number such as APP-17.")
+                    elif issue.rsplit("-", 1)[0] not in knowledge_sources.projects(cfg):
+                        print("Choose an issue in a configured project. Try again or q to cancel.")
+                    else:
+                        try:
+                            return invoke(cfg, "show", *scope, *common, "--", issue)
+                        except show.IssueUnavailable as error:
+                            print(str(error), "Try another key or q to cancel.")
             else:
                 rows = invoke(cfg, "me", *flags)
                 if key == "assignments" or not rows:
@@ -451,3 +472,5 @@ def _execute(cfg, args, key, interactive):
         shortcut = next_steps.command(cfg, next_steps.scoped(args, " ".join(operation)))
         if shortcut:
             print("Next time, use this direct shortcut\n  " + shortcut)
+        else:
+            print("Return to this profile and folder. Choose the same task and scope in guided tasks.")

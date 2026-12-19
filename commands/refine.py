@@ -37,12 +37,9 @@ def _gaps(cfg, ws, store, show_all=False):
     issues = sources.fetch_jira_detailed(cfg["jira"], jql, include_links=True)
     inherited = workstreams.uses_component_scope(cfg, ws)
     lint_cfg = cfg.get("lint", {})
-    blocking = set((cfg.get("ready") or {}).get(
-        "blocking_criteria", list(ready.CRITERION_RULES.keys())))
     out, hidden = [], []
     for issue in issues:
-        verdict = ready.evaluate_issue(issue, lint_cfg, blocking, None, inherited,
-                                       max_points=(cfg.get("ready") or {}).get("max_points", 8))
+        verdict = ready.agreement(cfg, issue, inherited)
         if verdict["ready"]:
             continue
         findings = lint.check_issue(issue, lint_cfg, inherited)

@@ -136,11 +136,11 @@ def check_issue(issue, lint_cfg, component_inherited=False):
     if len(title.split()) < min_words:
         add("vague-title", "review",
             f"Title is only {len(title.split())} word(s). "
-            f"Run `pm refine` for a judgement.")
+            "Name the intended outcome.")
     elif normalized in alone:
         add("vague-title", "review",
             f"Title is only the vague word {normalized!r}. "
-            f"Run `pm refine` for a judgement.")
+            "Name the intended outcome.")
 
     # --- Missing acceptance criteria (stories/bugs) -----------------------
     story_types = [t.lower() for t in lint_cfg.get("story_types",
@@ -151,7 +151,7 @@ def check_issue(issue, lint_cfg, component_inherited=False):
             add("missing-acceptance-criteria", "warn",
                 "Acceptance criteria unverified. Check field access." if issue.get("criteria_unverified") else
                 "No acceptance criteria found. "
-                "Run `pm refine` for a judgement.")
+                "Add observable conditions for success.")
 
     # --- Missing estimate (stories only, and only if in scope) ------------
     estimate_types = [t.lower() for t in lint_cfg.get("estimate_types", ["story"])]
@@ -161,7 +161,7 @@ def check_issue(issue, lint_cfg, component_inherited=False):
         if issue.get("estimate_unverified"):
             add("estimate-unverified", "review",
                 "Cannot verify the estimate. Check Jira field access or choose More options "
-                "in pm setup --guided to connect story points.")
+                "in guided setup for this profile to connect story points.")
         elif sp in (None, "", 0, 0.0):
             add("no-estimate", "warn", "No story-point estimate.")
 
@@ -377,7 +377,7 @@ def run(cfg, args):
         counts = decisions.summarise(store, hidden)
         print(f"  {len(hidden)} hidden ({counts['snoozed']} snoozed, "
               f"{counts['accepted']} accepted, {counts['assigned']} assigned). "
-              f"pm lint --all to see everything again.")
+              "Use --all with this same lint selection to see everything again.")
 
     if getattr(args, "json", False):
         out_path = output.place(

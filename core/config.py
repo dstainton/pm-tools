@@ -187,9 +187,15 @@ def parse_config(raw, path, *, local=False):
             return re.sub(r"\$\{ENV:([A-Za-z0-9_]+)\}", sub, node)
         return node
 
+    original = data
     data = walk(data)
     if not isinstance(data, dict):
         sys.exit("Config must be a YAML mapping.")
+    # Both credential references and expanded values matter. Presentation alone
+    # may change between sessions. During approval the entire file stays pinned.
+    material = [{k: v for k, v in settings.items() if k not in ("perspective", "acting_role")}
+                for settings in (original, data)]
+    data["_proposal_revision"] = hashlib.sha256(yaml.safe_dump(material).encode()).hexdigest()
     data["_revision"] = revision
     data["_config_path"] = os.path.abspath(path)
     apply_defaults(data)

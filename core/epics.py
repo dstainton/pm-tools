@@ -65,6 +65,71 @@ def epic_of(key, parents, types_by_key, epic_types):
     return None
 
 
+def planning_ancestry(cfg, candidates):
+    """Use only confirmed types and same-project parent links in the selected scope."""
+    from core import citations
+    import requests
+
+    projects = {workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"]}
+    jira = cfg["jira"]
+    opts = jira.get("_report_opts") or {}
+    nodes = {}
+    unknown = "Epic unverified"
+
+    def observe(issue):
+        key = issue["key"]
+        parent = issue.get("epic")
+        node = None
+        if (issue.get("issuetype") and (parent is None or isinstance(parent, str))
+                and not audience.excluded(issue, opts)
+                and (workstreams.is_epic(cfg, issue) or issue.get("_parent_known"))):
+            node = (issue["issuetype"], parent)
+        nodes[key] = node if nodes.get(key, node) == node else None
+
+    for issue in candidates:
+        observe(issue)
+    for _ in range(3):
+        missing = {node[1] for node in nodes.values() if node and isinstance(node[1], str) and node[1] and node[1] not in nodes
+                   and not workstreams.is_epic(cfg, {"issuetype": node[0]})
+                   and citations.is_issue_key(node[1])
+                   and node[1].rsplit("-", 1)[0] in projects}
+        if not missing:
+            break
+        fields = ["issuetype", "parent", "labels"]
+        link = jira.get("epic_link_field")
+        if link and link not in fields:
+            fields.append(link)
+        limits = set()
+        try:
+            check = dict(jira, _report_limits=limits, _readiness=True)
+            check.pop("_fetch_cache", None)
+            raw = sources.fetch_issues_by_key(check, sorted(missing), fields)
+            if limits:
+                break
+            for row in sources.fetch_jira_detailed(check, None, raw_issues=raw):
+                if row["key"] in missing:
+                    observe(row)
+        except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+            break
+        for key in missing:
+            nodes.setdefault(key, None)
+    parents = {k: v[1] for k, v in nodes.items() if v}
+    types = {k: v[0] for k, v in nodes.items() if v}
+    epic_types = workstreams.membership_settings(cfg)["epic_types"]
+
+    def resolve(key):
+        epic = epic_of(key, parents, types, epic_types)
+        if epic:
+            return epic
+        seen = set()
+        while key and key in parents and key not in seen:
+            seen.add(key)
+            key = parents[key]
+        return unknown if key else "No Epic"
+
+    return {item["key"]: resolve(item["key"]) for item in candidates}
+
+
 def assign(items, parents, types_by_key, epic_types):
     """Set item['epic'] on every Jira item (None when not under an Epic)."""
     for item in items:

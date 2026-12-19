@@ -11,6 +11,10 @@ from core import render
 from core import sources
 
 
+class IssueUnavailable(SystemExit):
+    """Manual entry may be corrected without changing the selected scope."""
+
+
 def run(cfg, args):
     key = (getattr(args, "key", None) or "").strip()
     if not key:
@@ -28,7 +32,7 @@ def run(cfg, args):
     issues = sources.fetch_jira_detailed(cfg["jira"], jql, include_links=not getattr(args, "json", False))
     issue = next((item for item in issues if item.get("key") == key), None)
     if issue is None:
-        sys.exit(f"No issue {key} returned. Check the key, selected scope and Jira access.")
+        raise IssueUnavailable(f"No issue {key} returned. Check the key, selected scope and Jira access.")
     progress.finish()
     plain = render.plain_requested(args)
     links = render.terminal_links() and not plain

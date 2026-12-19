@@ -262,7 +262,7 @@ class PersonalTests(unittest.TestCase):
         before = '{"_last":"2025-01-01","P":{"APP-1":{"title":"Outstanding task"}}}'
         path.write_text(before)
         self.cfg["jira"]["project"] = "APP"
-        sprint = dict(name="Review 25", id=25, start="2025-01-05")
+        sprint = dict(name="Review 25", id=25, state="closed", start="2025-01-05", end="2025-01-19")
         with patch("core.workstreams.scope_jql", return_value=None), \
                 patch("core.sources.fetch_sprints", return_value=[sprint]), \
                 patch("core.pages.gather", return_value=[]), \

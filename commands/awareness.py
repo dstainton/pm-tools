@@ -56,7 +56,7 @@ def snapshot(cfg, args):
     progress.start("Checking local topic evidence" if topic else "Checking knowledge freshness")
     try:
         if not (Path(paths.local_dir(cfg)) / "knowledge.sqlite").is_file():
-            return "Knowledge unavailable. No snapshot found. See pm knowledge status."
+            return "Knowledge unavailable. No snapshot found. Check source freshness in this profile."
         with knowledge.connect(cfg) as db:
             if not topic:
                 coverage = knowledge.status(db, cfg, knowledge_sources.configured(cfg))
@@ -65,7 +65,7 @@ def snapshot(cfg, args):
                 if refresh and refresh["result"] != "complete" and issues:
                     issues.append("last refresh " + refresh["result"])
                 if not coverage:
-                    return "Knowledge unconfigured. See pm knowledge status."
+                    return "Knowledge unconfigured. Check source freshness in this profile."
                 verified = min((v.get("started", "") for v in coverage.values()
                                 if v["status"] == "complete"), default="")
                 if issues:
@@ -73,11 +73,11 @@ def snapshot(cfg, args):
                                      if v.get("last_complete"))
                     return ("Knowledge incomplete | " + ", ".join(issues)
                             + (" | last verified UTC " + last if last else "")
-                            + ". Run pm knowledge status for recovery.")
+                            + ". Check source freshness in this profile for recovery.")
                 skipped = [s for s, v in coverage.items() if v.get("decline") or v.get("held") or v.get("unindexed") or
                            (s.startswith("files:") and v.get("limitations"))]
                 return ("Knowledge " + ("limited" if skipped else "ready") + " | earliest scan start " + verified[:16] + " UTC"
-                        + (" | gaps in " + ", ".join(skipped) + ". See pm knowledge status." if skipped else ""))
+                        + (" | gaps in " + ", ".join(skipped) + ". Check source freshness in this profile." if skipped else ""))
             products_in = [knowledge_cli._scope(cfg["products"], v.strip())
                            for v in (getattr(args, "product", None) or "").split(",") if v.strip()]
             streams = [knowledge_cli._scope(cfg["workstreams"], v.strip())
@@ -93,9 +93,9 @@ def snapshot(cfg, args):
                                    note=progress.note, **scope) for scope in scopes]
             return results[0] if len(results) == 1 else results
     except ValueError:
-        return "Knowledge unavailable. Check the topic, check the selected scopes and run pm knowledge status."
+        return "Knowledge unavailable. Check the topic, check the selected scopes and check source freshness in this profile."
     except (sqlite3.Error, OSError, KeyError, TypeError):
-        return "Knowledge unavailable. Check local access and run pm knowledge status."
+        return "Knowledge unavailable. Check local access and check source freshness in this profile."
     finally:
         progress.finish()
 
@@ -236,6 +236,6 @@ def daily(cfg, args, bundle, actions, knowledge_status):
                 lines.append("  " + title)
                 show([row[-1] for row in sorted(rows)])
     except SystemExit:
-        lines.append("  Inbox unavailable. Run pm inbox for recovery instructions.")
+        lines.append("  Inbox unavailable. Check this profile’s inbox for recovery instructions.")
     lines.extend(["  " + freshness(cfg), "  " + knowledge_status])
     return lines

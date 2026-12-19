@@ -47,6 +47,33 @@ def is_explicit(args):
         weeks not in (None, 8) and weeks is not None)
 
 
+def calendar_state(sprint, today=None):
+    today = today or dt.date.today()
+    start, end = (parse_date(sprint.get(field)) for field in ("start", "end"))
+    if not start or not end or end < start:
+        return "undated"
+    state = sprint.get("state")
+    if state != "active":
+        return state if state in ("future", "closed") else "unknown"
+    if end < today:
+        return "overdue"
+    return "early" if start > today else "current"
+
+
+def currency(sprint, today=None):
+    return {"undated": "Sprint dates unverified",
+            "overdue": "Still open in Jira, past its planned end",
+            "early": "Open in Jira before its planned start",
+            "current": "Current by Jira state and dates",
+            "closed": "Closed in Jira", "future": "Future in Jira",
+            "unknown": "Sprint state unverified"}[calendar_state(sprint, today)]
+
+
+def describe(period):
+    return (f"{period['label']} | ID {period['sprint_id']} | "
+            f"{period['start']} to {period['end']} | {period['currency']}")
+
+
 def resolve_sprint(sprints, token):
     """Match a number or a name. Ambiguous answers list the candidates."""
     token = "" if token is None else str(token).strip()
@@ -59,12 +86,16 @@ def resolve_sprint(sprints, token):
         active = [s for s in sprints if (s.get("state") or "active") == "active"]
         if not active:
             raise WindowError("No open Sprint.")
+        if len(active) != 1:
+            raise WindowError("Open Sprint is ambiguous. Choose a specific ID or a calendar date.")
         return active[0]
     if token.lower() == "last":
         closed = [s for s in sprints if s.get("state") == "closed" and s.get("end")]
         closed.sort(key=lambda s: s.get("end") or "")
         if not closed:
             raise WindowError("No closed Sprint to use as last.")
+        if len(closed) > 1 and closed[-1]["end"] == closed[-2]["end"]:
+            raise WindowError("Last Sprint is ambiguous. Choose a specific ID or a calendar date.")
         return closed[-1]
     want = token.lower()
     number = token if token.isdigit() else None
@@ -94,8 +125,8 @@ def resolve_sprint(sprints, token):
     return hits[0]
 
 
-def _personal_sprint(rows, token):
-    """A personal summary needs one verified calendar, independent of board order."""
+def _verified_sprint(rows, token):
+    """A Sprint window needs one verified calendar, independent of board order."""
     token = str(token or "open").strip().casefold()
     rows = sources.dedupe_sprints(rows)
     if token == "open":
@@ -150,17 +181,16 @@ def resolve(cfg, args=None, *, default_start=None, default_days=None,
             jira = cfg.get("jira") or cfg
             limits = set()
             rows = sources.fetch_sprints(
-                dict(jira, _report_limits=limits, _utc_sprints=True) if strict_sprint else jira, project,
+                dict(jira, _report_limits=limits, _utc_sprints=strict_sprint), project,
                 states=("active", "closed", "future"))
-            if strict_sprint and (limits or not rows):
+            if limits or not rows:
                 raise WindowError("Cannot verify sprints for this selection. Check access or use --since.")
             found.extend(rows)
-        if strict_sprint:
-            chosen = _personal_sprint(found, sprint_token)
-        else:
-            chosen = resolve_sprint(found, sprint_token)
-        start = parse_date(chosen.get("start")) or today
-        end = parse_date(chosen.get("end")) or today
+        chosen = _verified_sprint(found, sprint_token or "open")
+        start = parse_date(chosen.get("start"))
+        end = parse_date(chosen.get("end"))
+        if chosen.get("state") not in ("active", "closed", "future"):
+            raise WindowError("Sprint state unverified. Choose a calendar date.")
         sprint_id = chosen.get("id")
         jql = f"sprint = {int(sprint_id)}" if sprint_id is not None else None
         label = chosen.get("name") or "Sprint"
@@ -200,6 +230,7 @@ def resolve(cfg, args=None, *, default_start=None, default_days=None,
         "label": label,
         "explicit": explicit,
         "sprint_id": sprint_id if sprint_token is not None else None,
+        "currency": currency(chosen, today) if sprint_token is not None else None,
     }
 
 

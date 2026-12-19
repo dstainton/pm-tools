@@ -201,6 +201,7 @@ def render_snapshot(cfg, issues, person, today, sprint, *, limits=(), failures=N
     ]
     if sprint_name and any((issue.get("key") in in_sprint) for issue in issues):
         lines.append(f"Open Sprint: {sprint_name}")
+        lines.append(window_core.currency(sprint, today))
         if sprint_goal:
             lines.append("")
             lines.append(sprint_goal)
@@ -375,6 +376,8 @@ def run(cfg, args):
             cfg, args, default_start=None, projects=_projects(cfg), today=today, strict_sprint=True)
     except window_core.WindowError as exc:
         sys.exit(str(exc))
+    if window.get("sprint_id"):
+        window["label"] = window_core.describe(window)
     window["limitations"] = limits
     window["failures"] = failures
     open_issues = sources.fetch_jira_detailed(open_jira, open_jql)

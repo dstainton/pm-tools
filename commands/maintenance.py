@@ -29,7 +29,7 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
         more = len(options) > page_size
         hint = ", m for more, /word to filter" if len(all_options) > page_size else ""
         label = next((label for label, value in all_options if value == default), default)
-        end = "Enter to go back" if default is None else f"Enter for {cli._safe(label)}"
+        end = "Enter to stop" if default is None else f"Enter for {cli._safe(label)}"
         answer = setup._ask(f"Number or name{hint}, {end}, q cancels: ").casefold()
         if not answer and default is not None:
             return default
@@ -58,7 +58,7 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
         elif answer.isdecimal() and len(answer) <= 2 and 1 <= int(answer) <= len(rows):
             return rows[int(answer)-1][1]
         else:
-            print("Choose a number shown above or press Enter to go back. Nothing changed.")
+            print(f"Choose a number shown above. {end}, q cancels.")
 
 
 def consent(prompt):

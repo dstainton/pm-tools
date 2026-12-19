@@ -265,7 +265,7 @@ def build_parser():
                       help="With `check`, print the JQL pm generates")
     p_ws.set_defaults(func=workstreams.run, needs_config=True)
 
-    p_today = sub.add_parser("today", parents=[help_opts, common],
+    p_today = sub.add_parser("today", parents=[help_opts, common, write_opts],
                              help="Bounded daily screen across the portfolio")
     p_today.add_argument("--guided", action="store_true", help="Show the read-only pm overview")
     p_today.add_argument("--all", action="store_true",
@@ -273,7 +273,8 @@ def build_parser():
                               "mentions and new bugs")
     p_today.add_argument("--json", action="store_true",
                          help="Print the numbered actions as JSON")
-    p_today.set_defaults(func=today.run_today, needs_config=True)
+    p_today.add_argument("--do", dest="number", type=int, help="Recheck and preview a saved daily action")
+    p_today.set_defaults(func=today.run, needs_config=True)
 
     p_do = sub.add_parser("do", parents=[help_opts, common, write_opts],
                           help="Preview, then write, the numbered action "
@@ -954,6 +955,10 @@ def _main(argv=None, *, journey=False, expected=None):
         setup.select_flow(args)
         if args.save_view and not args.path and chosen is None and "PM_CONFIG" not in os.environ:
             chosen = resolve_config_path(None)
+    if command == "today" and args.number is not None:
+        if args.guided or args.all or args.json or args.out:
+            sys.exit("Use --do with a number, separately from daily output options.")
+        args.command = command = "do"
     if command == "today" and args.guided:
         if not credentials.private() or any((args.json, args.product, args.workstream,
                                              args.cached, args.refresh, args.all, args.out)):
@@ -1033,7 +1038,7 @@ def _main(argv=None, *, journey=False, expected=None):
     product_sel = getattr(args, "product", None)
     action = getattr(args, "action", None)
     skip_product_filter = (
-        args.command in ("do", "note", "publish", "schedule")
+        args.command in ("note", "publish", "schedule")
         or (args.command in ("workstreams", "products")
             and action in ("add", "remove"))
         or (args.command == "inbox" and action in ("edit", "create", "drop"))

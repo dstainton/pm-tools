@@ -17,6 +17,11 @@ def check(cfg):
         sys.exit("Incomplete Jira search. Verify scope and access before trying again.")
     if cfg.get("_revision"):
         resources.check(cfg["_config_path"], cfg["_revision"])
+        if cfg.get("_proposal_revision"):
+            from core import config
+            current = config.load_config(cfg["_config_path"])
+            if current["_proposal_revision"] != cfg["_proposal_revision"]:
+                sys.exit("Settings or credentials changed. Reopen this task.")
 
 
 def identity(cfg):

@@ -121,4 +121,4 @@ def refresh(cfg):
         state = health.inspect(cfg).get(source, {})
         if state.get("held"):
             print("Saved investigations still exclude unverified records.")
-            print("Review outstanding checks with pm doctor --guided.")
+            print("Review outstanding checks in this profile’s guided Doctor.")
