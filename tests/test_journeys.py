@@ -2,6 +2,7 @@
 import datetime as dt
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import sys
@@ -41,6 +42,11 @@ class Journey(cli.CliTestCase):
         self.assertEqual(len(answers), prompt.call_count, out.getvalue()[-220:])
         return out.getvalue()
 
+    def visible(self, *answers, **kwargs):
+        """Compare words across terminal styles and soft line wraps."""
+        output = self.visit(*answers, **kwargs)
+        return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", output).split())
+
     def settings(self, **changes):
         data = yaml.safe_load(self.file.read_bytes())
         data.update(changes)
@@ -61,7 +67,9 @@ class Intentions(Journey):
         self.assertIn("Actions saved", self.visit("day", "1"))
         self.assertIn("Observed changes", self.visit("more", "changes", "1", ""))
         self.assertIn("Drafts in", self.visit("more", "refinement", "SDX"))
-        self.assertIn("Discuss with the team", self.visit("more", "scrum", "1"))
+        self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
+        with patch.dict(os.environ, COLUMNS="60", NO_COLOR="1"):
+            self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
         self.assertIn("Nothing was sent", self.visit("triage", "APS", "1", "n"))
         self.assertIn("Local factual", self.visit("overview", "1"))
         self.assertIn("Indexed leads", self.visit("more", "risks", "1"))
@@ -130,7 +138,6 @@ class Intentions(Journey):
             publish.assert_called_once()
 
     def test_documented_task_examples_and_short_help(self):
-        import re
         from commands.tasks import TASKS
         docs = Path(__file__).resolve().parents[1] / "docs"
         parser = pm.build_parser()

@@ -79,8 +79,9 @@ class Preparation(Journey):
     def test_readiness_only_threshold_and_suppression(self):
         self.settings(ready={"blocking_criteria": ["too-big-for-a-sprint"], "max_points": 1})
         for command in ("ready --plan", "refine --facts"):
-            self.assertIn("above the sprint size of 1", self.visit(words=command + " -w ITK"))
+            self.assertIn("above the sprint size of 1", self.visible(words=command + " -w ITK"))
         self.assertIn("too-big-for-a-sprint", next(Path().glob("refine_ITK*.md")).read_text(encoding="utf8"))
+        self.assertIn("above the sprint size of 1", next(Path().glob("sprint_plan*.md")).read_text(encoding="utf8"))
         self.settings(ready={"blocking_criteria": ["clear-title"]})
         with patch("core.decisions.is_hidden", return_value=True):
             text = self.visit(words="refine --facts -w SDX")
