@@ -2,7 +2,9 @@
 
 ## Authority and status
 
-**Under review, 2026-12-18.** Start with `pm` and complete one task at a time. The [candidate review](docs/LEVEL2.md) covers installation, an evidence-based overview and independent workflows. Owner acceptance and M1.3 observation remain pending. Prior milestone descriptions below record their original scope.
+**Level 2 accepted, 2026-12-18.** Product owner Drew Stainton accepted [Start with pm](docs/LEVEL2.md) after independent review confirmed resolution of R1 through R10 in [PR #132](https://github.com/dstainton/pm-tools/pull/132). Level 2 simplifies installation and lets people start from an evidence-based overview, complete one task and return to the shell.
+
+The [accepted implementation](docs/LEVEL2-RECHECK.md#implementation-acceptance) remains unpublished at `0.19.0rc1`. [M1.3 independent adoption](docs/ADOPTION.md) and workplace validation remain open. [ADR 0004](docs/decisions/0004-terminal-entry.md) remains proposed. Earlier milestones below retain their original scope.
 
 The product owner accepted **M7 for 0.18.0** on 2026-12-17. [#130](https://github.com/dstainton/pm-tools/pull/130) integrated the simpler introduction, guided onboarding, role guides, and [all three review corrections](docs/M7-REVIEW.md). See the [Windows upgrade guide](docs/UPGRADE-0.18.md). Implementation acceptance leaves [independent human adoption and workplace validation](docs/ADOPTION.md) open.
 

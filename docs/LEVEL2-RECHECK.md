@@ -1,8 +1,14 @@
 # Level 2 | Assignment coverage
 
+## Implementation acceptance
+
+On 2026-12-18, product owner Drew Stainton accepted the [Level 2 implementation at 5ee523d](https://github.com/dstainton/pm-tools/commit/5ee523d956431766f41a717973d6342ebfd8ba93) in [PR #132](https://github.com/dstainton/pm-tools/pull/132). Independent review confirmed the final R5 corrections for failed assignment searches and repeated continuation tokens. All findings R1 through R10 are resolved.
+
+The [push checks](https://github.com/dstainton/pm-tools/actions/runs/50414481496) and [pull request checks](https://github.com/dstainton/pm-tools/actions/runs/50414486105) passed at the accepted commit. The candidate remains unpublished at `0.19.0rc1`. [Workplace, accessibility, operational and M1.3 checks](LEVEL2.md#verification-limits) remain open. The historical records below describe the status and evidence at each earlier revision.
+
 ## Assignment failures and recovery
 
-2026-12-18. Independent review of [8b701d6](https://github.com/dstainton/pm-tools/commit/8b701d6a21dc203f28abc3f59b1b4692698915b9) confirmed the four UTC cases below. Two R5 corrections return for independent review on [PR #132](https://github.com/dstainton/pm-tools/pull/132). R1 through R4 and R6 through R10 remain cleared. The candidate remains unpublished.
+2026-12-18. Independent review of [8b701d6](https://github.com/dstainton/pm-tools/commit/8b701d6a21dc203f28abc3f59b1b4692698915b9) confirmed the [four UTC cases](#bounded-assignment-searches). The final R5 review covered search failure and pagination at the configured limit. R1 through R4 and R6 through R10 had already passed.
 
 The [CLI tests](../tests/test_me_coverage.py) use disposable profiles and synthetic Jira responses. The snapshot used `pm me --plain --refresh`. The date and sprint summaries added `--since 2026-12-01` and `--workstream WT --sprint open` respectively. For each selection, detailed searches returned HTTP 401, 403 or 503 after a valid report. Sprint membership, board and sprint checks succeeded.
 
@@ -20,7 +26,7 @@ All 83 focused checks passed locally. All ten assignment tests also passed again
 
 ## Historical verification at 8b701d6
 
-2026-12-18. This correction on [PR #132](https://github.com/dstainton/pm-tools/pull/132) follows the independent review of [07247eb](https://github.com/dstainton/pm-tools/commit/07247ebb2d21f36737910ed731e55211d30651f0). The reviewer cleared R1 to R4 and R6 to R10 and confirmed the earlier R5 fixes. The remaining R5 question concerns incomplete assignment searches. The PR records the final revision and local and hosted results. Independent review and product owner acceptance remain open.
+2026-12-18. This correction on [PR #132](https://github.com/dstainton/pm-tools/pull/132) follows the independent review of [07247eb](https://github.com/dstainton/pm-tools/commit/07247ebb2d21f36737910ed731e55211d30651f0). The reviewer cleared R1 to R4 and R6 to R10 and confirmed the earlier R5 fixes. The remaining R5 question concerns incomplete assignment searches. The PR records the final revision and local and hosted results. At that revision, independent review and product owner acceptance were still open.
 
 ## Bounded assignment searches
 
@@ -60,7 +66,7 @@ The unpublished Linux verification wheel has SHA-256 `04a24c5478b2bafa446446c36c
 
 The delivery, sprint and overview observations and build digest below apply to [07247eb](https://github.com/dstainton/pm-tools/commit/07247ebb2d21f36737910ed731e55211d30651f0).
 
-2026-12-18. [PR #132](https://github.com/dstainton/pm-tools/pull/132) remains the review location for the unpublished 0.19.0rc1 candidate. This follow-up starts at [412d8a1](https://github.com/dstainton/pm-tools/commit/412d8a1bf0e5a9142d74c167da624b37e77986c6). The independent reviewer passed R1, R3, R4, R6, R7, R9 and R10 at that revision. R2, R5 and R8 return for independent review.
+2026-12-18. [PR #132](https://github.com/dstainton/pm-tools/pull/132) remains the review location for the unpublished 0.19.0rc1 candidate. This follow-up starts at [412d8a1](https://github.com/dstainton/pm-tools/commit/412d8a1bf0e5a9142d74c167da624b37e77986c6). The independent reviewer passed R1, R3, R4, R6, R7, R9 and R10 at that revision. R2, R5 and R8 returned for independent review at that stage.
 
 See the [original implementation record](LEVEL2-REVIEW.md), [first corrections](LEVEL2-CORRECTIONS.md) and [assignment inventory](LEVEL2.md). The PR records the final revision and platform checks. All accounts and responses used here are synthetic.
 
@@ -118,4 +124,4 @@ The installed launcher ran in a Linux pseudo-terminal outside the checkout with 
 
 The local Linux verification wheel has SHA-256 `8387cb7bb69c067e293ef0a2f75850649cdc8e81fee3b3b5f6cbddae219cb997`. The digest identifies this build only. [Rebuild and lifecycle instructions](CONTRIBUTING.md#candidate-build) use the [0.18.0 baseline](https://github.com/dstainton/pm-tools/commit/b8513148545061b2476053f577b1898a5e867304). [Installation and rollback](../INSTALL.md) and the retained-state requirements are unchanged.
 
-Independent workplace validation remains open for real permissions, managed deployment, assistive technology, shared folders, retention, live publishing and [M1.3 adoption](ADOPTION.md). [ADR 0004](decisions/0004-terminal-entry.md) remains proposed. Product owner acceptance remains outstanding.
+Independent workplace validation remains open for real permissions, managed deployment, assistive technology, shared folders, retention, live publishing and [M1.3 adoption](ADOPTION.md). [ADR 0004](decisions/0004-terminal-entry.md) remains proposed. Product owner acceptance was outstanding at 07247eb.

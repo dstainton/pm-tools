@@ -1,6 +1,8 @@
 # Start with pm | Review guide
 
-2026-12-18. The unpublished 0.19.0rc1 candidate starts from 0.18.0 at `b8513148545061b2476053f577b1898a5e867304` on the [PR #132 development branch](https://github.com/dstainton/pm-tools/pull/132). See [build and verification](CONTRIBUTING.md#candidate-build), [installation and rollback](../INSTALL.md), [design](ARCHITECTURE.md) and [proposed convention](decisions/0004-terminal-entry.md). Owner acceptance and [M1.3 observation](ADOPTION.md) are pending.
+**Implementation accepted on 2026-12-18.** Product owner Drew Stainton accepted [PR #132](https://github.com/dstainton/pm-tools/pull/132) at [5ee523d](https://github.com/dstainton/pm-tools/commit/5ee523d956431766f41a717973d6342ebfd8ba93) after successful independent review. [All findings R1 through R10 are resolved](LEVEL2-RECHECK.md#implementation-acceptance).
+
+The candidate remains unpublished at `0.19.0rc1` and builds on [0.18.0](https://github.com/dstainton/pm-tools/commit/b8513148545061b2476053f577b1898a5e867304). See [build and verification](CONTRIBUTING.md#candidate-build), [installation and rollback](../INSTALL.md) and [design](ARCHITECTURE.md). [ADR 0004](decisions/0004-terminal-entry.md) remains proposed.
 
 [Original candidate verification and six terminal sessions](LEVEL2-REVIEW.md) · [First corrections at 412d8a1](LEVEL2-CORRECTIONS.md) · [Assignment coverage and earlier review evidence](LEVEL2-RECHECK.md)
 
@@ -81,6 +83,8 @@ These are synthetic regression and walkthrough criteria. The module names below 
 6. Use `pm report --facts --audience leadership`. Verify the audience, sources, comparison and saved file. Compare with `pm report --facts --audience partner`. Keep both private during review. Close the trial shell to leave.
 
 ## Verification limits
+
+[M1.3 independent adoption](ADOPTION.md), [accessibility checks with assistive technology](ACCESSIBILITY.md) and [operational validation](OPERATIONS-REVIEW.md#pending-operational-validation) remain open. Workplace checks still include managed installation, live tenant permissions and publishing, retention, synchronized storage, performance and real schedules. Older 0.16 and 0.17 upgrades and customized environments need separate verification.
 
 The overview samples up to 100 eligible records per source including history, so a large inventory may show few issues. Files require separate access checks. Unknown assignment, sprint goals, capacity and authorization cannot be inferred from a local status. Use the indicated direct command when permitted. The scan window describes recorded edits and transitions. There is no new last-visit checkpoint.
 
