@@ -24,6 +24,7 @@ import json
 import re
 import sys
 
+from core import artifacts
 from core import decisions, output, sources, workstreams, writes
 
 
@@ -148,6 +149,7 @@ def check_issue(issue, lint_cfg, component_inherited=False):
         has_ac = _has_criteria(issue)
         if not has_ac:
             add("missing-acceptance-criteria", "warn",
+                "Acceptance criteria unverified. Check field access." if issue.get("criteria_unverified") else
                 "No acceptance criteria found. "
                 "Run `pm refine` for a judgement.")
 
@@ -381,16 +383,14 @@ def run(cfg, args):
         out_path = output.place(
             cfg, "lint_report_{}.json".format(dt.date.today().isoformat()),
             getattr(args, "out", None))
-        with open(out_path, "w", encoding="utf-8") as fh:
-            json.dump(flat, fh, indent=2)
+        out_path = artifacts.personal(cfg, args, out_path, json.dumps(flat, indent=2))
         print(f"\nDone. Findings written to: {out_path}")
     else:
         report = build_markdown(cfg, results)
         out_path = output.place(
             cfg, "lint_report_{}.md".format(dt.date.today().isoformat()),
             getattr(args, "out", None))
-        with open(out_path, "w", encoding="utf-8") as fh:
-            fh.write(report)
+        out_path = artifacts.personal(cfg, args, out_path, report)
         print(f"\nDone. Lint report written to: {out_path}")
 
     fail_on = getattr(args, "fail_on", None)

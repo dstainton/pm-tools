@@ -5,6 +5,7 @@ import os
 import sys
 
 from core.diagnostics import explain
+from core import artifacts
 from core import assessment, dispositions, inventory, output, progress, queries, review_queue, workstreams, sources
 
 
@@ -276,8 +277,7 @@ def run(cfg, args):
     filename = "assessment-{}.md".format(today.isoformat())
     progress.start('Writing Markdown assessment report')
     target = output.place(cfg, filename, getattr(args, "out", None))
-    with open(target, "w", encoding="utf-8") as stream:
-        stream.write(markdown(results))
+    target = artifacts.save(cfg, args, target, markdown(results))
     progress.finish()
     print("Detailed report: " + target)
     if any(not result["complete"] for _, result in results):

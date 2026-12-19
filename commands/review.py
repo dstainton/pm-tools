@@ -20,6 +20,7 @@ call misfires, skip that batch rather than sink the run.
 
 import datetime as dt
 
+from core import artifacts
 from core import output, render, sources, model, prompts, workstreams
 
 
@@ -241,6 +242,5 @@ def run(cfg, args):
         out_path = output.place(
             cfg, f"review_{asp}_{dt.date.today().isoformat()}.md",
             getattr(args, "out", None))
-        with open(out_path, "w", encoding="utf-8") as fh:
-            fh.write(report)
+        out_path = artifacts.save(cfg, args, out_path, report)
         print(f"Done. {asp.capitalize()} review written to: {out_path}\n")

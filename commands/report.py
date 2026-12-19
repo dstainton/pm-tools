@@ -8,6 +8,7 @@ Reads the workstream list from `cfg['_workstreams']`, which pm.py has already
 narrowed if --workstream was given.
 """
 
+from core import artifacts
 from core import resources
 from core.diagnostics import explain
 import datetime as dt
@@ -1097,7 +1098,8 @@ def run(cfg, args):
     out_path = output.place(
         cfg, audience.output_name(cfg, who, dt.date.today().isoformat()),
         getattr(args, "out", None))
-    with resources.publishing(state_path, expected, out_path):
+    with artifacts.destination(cfg, args, out_path, "report", who, window.get("label"), checkpoint=state_path) as out_path, \
+            resources.publishing(state_path, expected, out_path):
         with output.required_file(out_path, state_path) as fh:
             fh.write(report)
 
@@ -1125,9 +1127,7 @@ def run(cfg, args):
             if privacy == "pm" and (notice or limited or cfg.get("_register_incomplete")):
                 payload["warnings"] = ([notice] if notice else []) + (
                     ["Source coverage incomplete."] if limited or cfg.get("_register_incomplete") else [])
-            json_path = out_path.replace(".md", ".json")
-            if json_path == out_path:
-                json_path = out_path + ".json"
+            json_path = artifacts.companion(out_path)
             with output.required_file(json_path, state_path) as fh:
                 json.dump(payload, fh, default=str, indent=2)
         if cfg.get("_register_incomplete"):

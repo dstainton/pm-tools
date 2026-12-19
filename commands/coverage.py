@@ -124,6 +124,8 @@ def render(reports, links=False):
 
 
 def run(cfg, args):
+    limits = set()
+    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits))
     projects = _projects(cfg)
     reports = []
     for project in projects:
@@ -132,7 +134,9 @@ def run(cfg, args):
         reports.append(inspect_project(cfg, project))
     text = render(reports, links=render_core.terminal_links()
                   and not render_core.plain_requested(args))
+    if limits:
+        print("Incomplete Jira coverage. Open records or membership may be missing. Verify before assigning work.")
     print(text, end="")
     unclaimed = sum(len(report["unclaimed"]) for report in reports)
-    if unclaimed:
+    if unclaimed or limits:
         sys.exit(1)

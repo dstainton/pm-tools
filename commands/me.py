@@ -8,6 +8,7 @@ is still open in that stretch. Neither run moves the weekly-report memory.
 import datetime as dt
 import sys
 
+from core import artifacts
 from core import blocked, citations, comments, output, queries, render, sources, terminal, workstreams
 from core import window as window_core
 
@@ -167,8 +168,7 @@ def _group(cfg, issues):
 
 def _write(cfg, args, name, text):
     path = output.place(cfg, name, getattr(args, "out", None))
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path = artifacts.personal(cfg, args, path, text)
     terminal.show(text, args)
     print()
     print(f"Written to {path}")
@@ -367,7 +367,7 @@ def run(cfg, args):
             current["keys"] = keys
         text = render_snapshot(cfg, issues, person, today, current or None, limits=limits, failures=failures)
         _write(cfg, args, f"me_snapshot_{today.isoformat()}.md", text)
-        return
+        return issues
 
     today = _utc_today()
     try:

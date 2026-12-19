@@ -747,7 +747,9 @@ def run_today(cfg, args):
                              width=terminal_width())
     print(text, flush=True)
     path = bundle["opts"]["state_file"]
+    from core import artifacts
     save_actions(path, {
+        "owner": artifacts.profile(cfg),
         "date": dt.date.today().isoformat(),
         "jira_site": cfg["jira"].get("base_url"),
         "generated_at": started,

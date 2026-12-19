@@ -1023,6 +1023,14 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             "description": adf_to_text(f.get("description")),
             "acceptance_criteria": adf_to_text(f.get(ac)) if ac else "",
         })
+        if cfg.get("_proposal_fields") or cfg.get("_readiness"):
+            out[-1]["criteria_unverified"] = ("description" not in f or bool(ac and ac not in f))
+        if cfg.get("_proposal_fields"):
+            out[-1]["_original_description"] = f.get("description")
+            out[-1]["_record_id"] = iss.get("id")
+            out[-1]["_original_criteria"] = f.get(ac) if ac else None
+            out[-1]["_missing"] = [k for k in ("description", "summary", "updated", ac, sp)
+                                    if k and k not in f]
         if include_resolution:
             out[-1]["resolutiondate"] = f.get("resolutiondate")
         if include_links and isinstance(f.get("issuelinks"), list):

@@ -152,7 +152,7 @@ def load_config(path):
         sys.exit(f"Cannot read configuration at {path}. Check access and YAML formatting.")
 
 
-def parse_config(raw, path):
+def parse_config(raw, path, *, local=False):
     """Apply the same expansion and validation to a proposed in-memory edit."""
     import hashlib
     revision = hashlib.sha256(raw).hexdigest()
@@ -175,6 +175,8 @@ def parse_config(raw, path):
                 value = os.environ.get(var)
                 if (not optional and credential_path(location) and match.group() == node
                         and not (value or "").strip()):
+                    if local:
+                        return node
                     raise MissingCredential(location, var, revision)
                 if value is None:
                     if optional:
@@ -192,6 +194,11 @@ def parse_config(raw, path):
     data["_config_path"] = os.path.abspath(path)
     apply_defaults(data)
     validate(data)
+    from core import working
+    try:
+        working.resolve(data)
+    except (ValueError, AttributeError, TypeError):
+        sys.exit("Check acting_role. Use a working role, start date, and end date or open.")
     return data
 
 

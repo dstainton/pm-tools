@@ -221,7 +221,7 @@ def _start(args, path, original):
     if original is not None:
         preview.insert(0, "Replace the untouched starter template, including sample workstreams.")
     if _save(path, original, text, args, preview, verified_env=(env, token) if env else None):
-        print("Project saved. Access verified.")
+        print("Project saved. Access verified. Optional: choose your usual working role with pm role.")
         return text.encode("utf-8")
     return False
 
@@ -239,8 +239,13 @@ def _choose(question, choices):
             if answer:
                 break
     else:
-        answer = setup._ask("Number (Enter to cancel): ")
+        answer = setup._ask("Number or name (Enter to cancel): ")
     while not answer.isdecimal() or len(answer) > 9 or not 1 <= int(answer) <= i:
+        matches = [value for label, value in choices if answer and
+                   (str(label).casefold() == answer.casefold() or
+                    isinstance(value, str) and value.casefold() == answer.casefold())]
+        if len(matches) == 1:
+            return matches[0]
         if not answer or answer.casefold() == "q":
             raise maintenance.Back
         answer = setup._ask("Choose a listed number. Nothing saved. Try again or press Enter to go back: ")
@@ -560,7 +565,7 @@ def _more():
     return maintenance.choose("Optional setup", options)
 
 
-def _refine(args, path, original):
+def _refine(args, path, original, kind=None):
     from commands import credentials, maintenance
     if args.yes or not setup._tty() or args.project_url:
         sys.exit("Settings already exist. Run pm setup --guided interactively to add a scope.")
@@ -575,15 +580,18 @@ def _refine(args, path, original):
         sys.exit("Set up Jira before adding a scope. Nothing saved.")
     print(_safe(f"Using {path} | Jira {cfg['jira'].get('project', '')} | "
                 f"{len(cfg.get('products') or [])} products | {len(cfg['workstreams'])} workstreams"))
-    kind = maintenance.choose("Change one setting or press Enter to finish", [
+    kind = kind or maintenance.choose("Change one setting or press Enter to finish", [
         ("Add a product", "product"), ("Add a workstream", "workstream"),
         ("Connect a Confluence page", "page"), ("Add a decision or risk register", "register"),
         ("Check workstream membership", "membership"),
-        ("More options: AI, folders, search, reports, automation and estimates", "more")], sign_in=True)
+        ("More options: AI, folders, search, reports, automation and estimates", "more"),
+        ("Choose your usual working role", "working")], sign_in=True)
     if kind == "more":
         kind = _more()
     resources.check(path, cfg["_revision"])
     text = original.decode("utf-8")
+    if kind == "working":
+        return maintenance.invoke(cfg, "role", "--usual")
     if kind == "membership":
         return maintenance.invoke(cfg, "workstreams", "check")
     if kind in ("product", "workstream"):
@@ -622,7 +630,7 @@ def _perspective(path, original, args):
     from core import config_template
     if not original:
         sys.exit("Connect a project with pm setup first.")
-    config.parse_config(original, path)
+    config.parse_config(original, path, local=True)
     text = original.decode()
     view = args.save_view
     data = yaml.safe_load(text)

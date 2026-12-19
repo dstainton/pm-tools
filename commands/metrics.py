@@ -9,6 +9,7 @@ import datetime as dt
 import json
 import sys
 
+from core import artifacts
 from core import fiscal
 from core import metrics as core
 from core import output
@@ -552,16 +553,14 @@ def run_sprint(cfg, args):
         path = output.place(
             cfg, f"sprint_metrics_{dt.date.today().isoformat()}.json",
             getattr(args, "out", None))
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, indent=2, default=str)
+        path = artifacts.save(cfg, args, path, json.dumps(payload, indent=2, default=str))
         print(f"\nDone. Sprint metrics written to: {path}")
         return
     text = render_sprint(sprint_name, groups, cfg=cfg, year_end=year_end_of(cfg))
     path = output.place(
         cfg, f"sprint_metrics_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path = artifacts.save(cfg, args, path, text)
     terminal.show(text, args)
     print(f"\nDone. Sprint metrics written to: {path}")
 
@@ -585,8 +584,7 @@ def run(cfg, args):
             getattr(args, "out", None))
         payload = as_json(groups, opts["weeks"])
         payload["audience"] = who
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, indent=2, default=str)
+        path = artifacts.save(cfg, args, path, json.dumps(payload, indent=2, default=str))
         print(f"\nDone. Metrics written to: {path}")
         return
     today = dt.date.today()
@@ -598,7 +596,6 @@ def run(cfg, args):
     path = output.place(
         cfg, f"metrics_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path = artifacts.save(cfg, args, path, text)
     terminal.show(text, args)
     print(f"\nDone. Metrics written to: {path}")

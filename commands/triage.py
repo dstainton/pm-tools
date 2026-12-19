@@ -5,7 +5,6 @@ that clears it. `--apply N` uses the same write path as `pm do`.
 """
 
 import datetime as dt
-import json
 import os
 import re
 import sys
@@ -13,7 +12,7 @@ import sys
 from commands import today as today_cmd
 from core import (
     comments as comment_core, conventions, paths, products as product_core, render as render_core,
-    sources, workstreams, writes,
+    artifacts, citations, next_steps, proposals, resources, sources, state, workstreams, writes,
 )
 
 
@@ -64,6 +63,8 @@ def _mentioned(issue, me, within_days, jira_cfg, cfg=None):
     try:
         thread = sources.fetch_comments(jira_cfg, issue["key"], cutoff=cutoff)
     except Exception:                              # noqa: BLE001
+        if jira_cfg.get("_require_complete_keys"):
+            sys.exit("Cannot verify the current discussion. Check Jira before acting.")
         return False
     matched = None
     for comment in thread:
@@ -98,6 +99,8 @@ def _blocked_by_link(issue, jira_cfg, cfg=None):
     try:
         links = sources.fetch_issue_links(jira_cfg, issue["key"])
     except Exception:                              # noqa: BLE001
+        if jira_cfg.get("_require_complete_keys"):
+            sys.exit("Cannot verify current dependencies. Check Jira before acting.")
         return None
     for link in links:
         if _is_blocked_by(link, cfg):
@@ -170,6 +173,8 @@ def gather(cfg):
         me = sources.fetch_myself(cfg["jira"])
     except Exception:                              # noqa: BLE001
         me = {}
+    if cfg["jira"].get("_require_complete_keys") and not me.get("accountId"):
+        sys.exit("Current Jira identity unavailable. Verify sign-in and list triage again.")
     from core import progress
     streams = cfg.get("_workstreams") or []
     items = []
@@ -196,6 +201,8 @@ def gather(cfg):
         actions.append({
             "n": n,
             "key": issue["key"],
+            "source": artifacts.digest([issue, me.get("accountId")]),
+            "verified": bool(issue.get("_record_id") and issue.get("updated") and me.get("accountId")),
             "summary": issue.get("summary") or "",
             "kind": kind,
             "product": issue.get("product"),
@@ -210,14 +217,14 @@ def gather(cfg):
     return actions, opts
 
 
-def render(actions, links=False):
+def render(actions, links=False, cfg=None, args=None):
     lines = [
-        "Same queue as `pm today --all`. One number per issue.",
+        "Review before sending. A new triage list replaces these numbers.",
         f"TRIAGE ({len(actions)})",
         "",
     ]
     if not actions:
-        lines.append("Nothing waiting on you.")
+        lines.append("No actions found in the retrieved records.")
         return "\n".join(lines)
     current = None
     for action in actions:
@@ -230,32 +237,69 @@ def render(actions, links=False):
             f"{render_core.issue_cell(action['key'], action.get('url'), 8, links)} "
             f"{sources.short(action['summary'], 52)}")
         lines.append(f"     {action['tags']}")
-        lines.append(f"     → pm triage --apply {action['n']}     "
-                     f"{action['description']}")
+        lines.append(f"     {action['description']}")
+        op = next_steps.scoped(args, f"triage --apply {action['n']}")
+        command = next_steps.command(cfg or {}, op)
+        if not action.get("verified", True):
+            lines.append("     Unverified target. Check access before acting.")
+        elif command and os.path.isabs(settings(cfg or {})["state_file"]):
+            lines.append(f"     {command}")
+    if cfg and (not os.path.isabs(settings(cfg)["state_file"]) or not next_steps.command(cfg, "triage")):
+        lines.append("Return to this folder, profile, and scope. Syntax only: pm triage --apply NUMBER")
     return "\n".join(lines)
 
 
+def _verified(cfg, saved, n):
+    if (saved.get("date") != dt.date.today().isoformat()
+            or saved.get("binding") != proposals.identity(cfg)):
+        sys.exit("Stale triage list or different profile or scope. Review triage again.")
+    matches = [row for row in saved["actions"] if row["n"] == n]
+    if len(matches) != 1 or matches[0].get("attempted"):
+        sys.exit("Unknown, replaced, or already attempted action. Review triage and the audit log.")
+    expected = matches[0]
+    if not expected.get("verified"):
+        sys.exit("Triage identity or revision unavailable. Verify Jira access before acting.")
+    if not citations.is_issue_key(expected["key"]):
+        sys.exit("Cannot verify this Jira key.")
+    live = proposals.fresh(cfg)
+    actions, _ = gather(live)
+    proposals.check(live)
+    rows = [row for row in actions if row["key"] == expected["key"]]
+    if len(rows) != 1 or dict(rows[0], n=n) != expected:
+        sys.exit("This item changed, is missing, or has ambiguous membership. Review triage again.")
+    return expected
+
+
 def run(cfg, args):
-    actions, opts = gather(cfg)
-    today_cmd.save_actions(opts["state_file"], {
-        "date": dt.date.today().isoformat(),
-        "actions": actions,
-    })
-    apply_n = getattr(args, "apply", None)
-    if apply_n is None:
+    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=set(), _proposal_fields=True))
+    path = settings(cfg)["state_file"]
+    n = getattr(args, "apply", None)
+    if n is None:
+        started = dt.datetime.now(dt.timezone.utc).isoformat()
+        actions, _ = gather(cfg)
+        if cfg["jira"]["_report_limits"]:
+            print("Incomplete triage. Verify access and limits before acting.")
+        today_cmd._reserve_numbers(path, actions)
+        today_cmd.save_actions(path, dict(date=dt.date.today().isoformat(), generated_at=started,
+                                          binding=proposals.identity(cfg), actions=actions))
         print(render(actions, links=render_core.terminal_links()
-                     and not render_core.plain_requested(args)))
-        print(f"\nActions saved to {opts['state_file']}.")
-        return
-    action = next((a for a in actions if a["n"] == apply_n), None)
-    if action is None:
-        stored = today_cmd.load_actions(opts["state_file"]) or {}
-        action = next((a for a in stored.get("actions") or []
-                       if a.get("n") == apply_n), None)
-    if action is None:
-        sys.exit(f"No triage action {apply_n}. Run `pm triage` first.")
-    preview = dict(action.get("preview") or {})
-    preview.setdefault("key", action.get("key"))
-    preview.setdefault("summary", action.get("summary"))
-    preview.setdefault("kind", action.get("kind"))
-    writes.apply_action(cfg, args, preview)
+                     and not render_core.plain_requested(args), cfg=cfg, args=args))
+        print(f"\nActions saved to {path}.")
+        return actions
+    revision = resources.revision(path)
+    saved = state.load_checkpoint(path)
+    item = _verified(cfg, saved, n)
+    preview = dict(item["preview"])
+    for field in ("key", "summary", "kind"):
+        preview.setdefault(field, item[field])
+
+    def reserve(approved):
+        with resources.guard(path, "triage actions"):
+            resources.check(path, revision)
+            _verified(cfg, saved, n)
+            if writes._fill_current_user(cfg, preview) != approved:
+                sys.exit("Jira identity changed. Review triage again.")
+            item["attempted"] = True
+            state.save_state(path, saved)
+
+    return writes.apply_action(cfg, args, preview, before_send=reserve)

@@ -411,6 +411,8 @@ def _edit(cfg, args):
                  and not x.get("dropped")), None)
     if note is None:
         sys.exit(f"No inbox note #{n}.")
+    if note != getattr(args, "expected_note", note):
+        sys.exit("The note changed. Reopen it before changing the reminder.")
     _timing(note, args)
     if title is not None:
         note["title"] = title
