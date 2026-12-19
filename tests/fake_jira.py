@@ -370,10 +370,10 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):                    # keep test output readable
         return
 
-    def _send(self, payload, status=200):
-        body = json.dumps(payload).encode("utf-8")
+    def _send(self, payload, status=200, mime="application/json"):
+        body = (json.dumps(payload) if mime == "application/json" else payload).encode("utf-8")
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -568,7 +568,7 @@ class _Handler(BaseHTTPRequestHandler):
             },
             "history": {"createdDate": page.get("created") or page.get("when") or ""},
             "metadata": {"labels": {"results": [
-                {"name": label} for label in (page.get("labels") or [])]}},
+                {"name": label, "prefix": "global"} for label in (page.get("labels") or [])]}},
             "ancestors": ancestors,
             "_links": {"webui": page.get("webui", f"/pages/{page['id']}")},
         }
@@ -635,9 +635,9 @@ class _Handler(BaseHTTPRequestHandler):
             return self._model(body)
 
         if self.path.rstrip("/") == "/teams/webhook":
-            return self._send({"ok": True}, status=200)
+            return self._send("1", mime="text/plain")
 
-        if self.path.rstrip("/") == "/wiki/rest/api/content":
+        if self.path.split("?")[0].rstrip("/") == "/wiki/rest/api/content":
             fields = body if isinstance(body, dict) else {}
             labels = []
             for label in ((fields.get("metadata") or {}).get("labels") or []):
@@ -653,7 +653,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "labels": labels,
             }
             self.pages.append(page)
-            return self._send({"id": page["id"], "title": page["title"]}, status=200)
+            return self._send(self._page_payload(page))
 
         label_match = re.match(r"/wiki/rest/api/content/([^/]+)/label/?$", self.path)
         if label_match:
@@ -666,7 +666,7 @@ class _Handler(BaseHTTPRequestHandler):
                     names.append(row["name"])
             if page is not None:
                 page.setdefault("labels", []).extend(names)
-            return self._send({"results": names}, status=200)
+            return self._send({"results": rows, "size": len(rows)}, status=200)
 
         match = re.match(r"/rest/api/3/issue/([^/]+)/comment", self.path)
         if match:
@@ -717,7 +717,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_PUT(self):                                 # noqa: N802
         body = self._body()
         self.calls.append(("PUT", self.path, body))
-        match = re.match(r"/wiki/rest/api/content/([^/]+)", self.path)
+        match = re.match(r"/wiki/rest/api/content/(\d+)", self.path)
         if match:
             page = next((p for p in self.pages if str(p.get("id")) == match.group(1)), None)
             if page is None:
@@ -727,8 +727,7 @@ class _Handler(BaseHTTPRequestHandler):
             storage = ((body.get("body") or {}).get("storage") or {}).get("value")
             if storage:
                 page["body"] = storage
-            return self._send({"id": page["id"], "title": page["title"],
-                               "version": {"number": page["version"]}})
+            return self._send(self._page_payload(page))
         match = re.match(r"/rest/api/3/issue/([^/]+)", self.path)
         if not match:
             return self._send({"errorMessages": [f"no route for {self.path}"]}, 404)

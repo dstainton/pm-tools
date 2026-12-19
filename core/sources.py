@@ -21,13 +21,13 @@ from urllib.parse import quote
 
 import requests
 
-from core import audience, queries
+from core import audience, jira_time, queries
 from core.cache import cache_key
 from core import http
 
 
 def send(method, url, **kwargs):
-    """One HTTP call. On 429, wait for Retry-After and try once more.
+    """Read requests may retry once. Pass mutation=True to prohibit replay.
 
     Uses requests.get/post/put so tests can patch those on this module.
     A stand-in response with no status_code is returned as-is.
@@ -140,14 +140,28 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         page_size = min(page_size, max_items)
 
     report_limits = cfg.get("_report_limits")
+    # Named report searches keep the coverage of each bounded result, including
+    # a valid page stopped at the configured cap. Other readers retain their keys.
+    label = cfg.get("_search_label") if report_limits is not None else None
     cache = cfg.get("_fetch_cache")
     key = None
     if cache is not None and not with_metadata:
         # Older list-only cache entries carry no proof of complete pagination.
         kind = "verified-search-v2" if report_limits is not None else "search"
+        if label:
+            kind = "bounded-search-v1"
         key = cache_key(kind, jql, _field_list(fields), expand, max_items)
         hit = cache.get(key)
-        if hit is not None:
+        if label:
+            # Earlier partial entries did not check for a repeated token at the cap.
+            if (isinstance(hit, dict) and type(hit.get("complete")) is bool
+                    and isinstance(hit.get("issues"), list)
+                    and (not max_items or len(hit["issues"]) <= max_items)
+                    and (hit["complete"] or (hit.get("capped") is True and len(hit["issues"]) == max_items))):
+                if not hit["complete"]:
+                    report_limits.add(label)
+                return hit["issues"]
+        elif hit is not None:
             return hit
 
     url = _api(cfg, "search/jql")
@@ -155,9 +169,11 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
     seen_keys = set()
     membership_keys = set() if cfg.get("_require_complete_keys") and fields == ["key"] else None
     complete, reason = False, ""
+    capped = False
+    failure = None
     while True:
-        body = {"jql": jql, "fields": _field_list(fields),
-                "maxResults": page_size}
+        size = min(page_size, max_items - len(issues)) if label and max_items else page_size
+        body = {"jql": jql, "fields": _field_list(fields), "maxResults": size}
         if expand:
             body["expand"] = expand
         if token:
@@ -174,7 +190,8 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
                 raise
             if not with_metadata and report_limits is None:
                 raise
-            reason = f"Jira search failed: {type(exc).__name__}: {explain(exc)}"
+            failure = explain(exc)
+            reason = f"Jira search failed: {type(exc).__name__}: {failure}"
             break
 
         pages += 1
@@ -182,6 +199,7 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         if report_limits is not None:
             keys = [row.get("key") for row in page if isinstance(row, dict)]
             if (len(keys) != len(page) or not all(isinstance(k, str) and k for k in keys)
+                    or (label and any(not isinstance(row.get("fields"), dict) for row in page))
                     or len(set(keys)) != len(keys) or seen_keys.intersection(keys)):
                 reason = "Invalid or repeated Jira page"
                 break
@@ -207,9 +225,13 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         if len(issues) > len(page):
             from core import progress
             progress.note(f"{len(issues)} issues")
+        if next_token and next_token in seen_tokens:
+            reason = "Jira repeated a continuation token"
+            break
         if max_items and len(issues) >= max_items:
             complete = not bool(next_token) and len(issues) == max_items
             if not complete:
+                capped = bool(next_token) and len(issues) == max_items
                 reason = "configured item limit reached"
             break
         if not next_token:
@@ -217,9 +239,6 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
             break
         if not page:
             reason = "Jira returned an empty page with a continuation token"
-            break
-        if next_token in seen_tokens or next_token == token:
-            reason = "Jira repeated a continuation token"
             break
         seen_tokens.add(next_token)
         token = next_token
@@ -229,9 +248,17 @@ def search_issues(cfg, jql, fields=None, expand=None, max_items=None,
         return {"issues": result, "complete": complete, "reason": reason,
                 "pages": pages, "count": len(result)}
     if report_limits is not None and not complete:
-        report_limits.add("Jira")
-    elif cache is not None and key is not None:
-        cache.put(key, audience.report_cache_record(result) if report_limits is not None else result)
+        report_limits.add(label or "Jira")
+        if label and not capped and "_search_failures" in cfg:
+            cfg["_search_failures"][label] = failure or "Jira returned inconsistent search pages."
+    if cache is not None and key is not None:
+        if label:
+            # An interrupted refresh must not leave a previous all-clear reusable.
+            # None is a cache miss. Never store error responses or continuation tokens.
+            cache.put(key, {"issues": audience.report_cache_record(result), "complete": complete, "capped": capped}
+                      if complete or capped else None)
+        elif report_limits is None or complete:
+            cache.put(key, audience.report_cache_record(result) if report_limits is not None else result)
     return result
 
 
@@ -335,11 +362,12 @@ def parse_timestamp(value):
     return None
 
 
-def fetch_comments(cfg, key, cutoff=None, limit=None):
+def fetch_comments(cfg, key, cutoff=None, limit=None, *, before=None):
     """Comments on one issue.
 
     With no cutoff and no limit, every comment is returned in the order
-    Jira sends. With either, comments are read newest-first and the result
+    Jira sends. The exclusive upper bound applies before counting matches.
+    With a window, comments are read newest-first and the result
     is the kept ones, oldest first. Reading stops at `cutoff` or once
     `limit` comments are kept, so a long thread is not downloaded whole.
     """
@@ -348,6 +376,8 @@ def fetch_comments(cfg, key, cutoff=None, limit=None):
     if cache is not None:
         stamp = cutoff.isoformat() if cutoff is not None else None
         cache_id = cache_key("comments", key, stamp, limit)
+        if before is not None:
+            cache_id = cache_key("comments", key, stamp, limit, before.isoformat())
         hit = cache.get(cache_id)
         if hit is not None:
             return hit
@@ -355,7 +385,7 @@ def fetch_comments(cfg, key, cutoff=None, limit=None):
     kept = []
     start = 0
     page_size = 50
-    windowed = cutoff is not None or limit is not None
+    windowed = cutoff is not None or limit is not None or before is not None
     for _page in range(40):
         params = {"startAt": start, "maxResults": page_size}
         if windowed:
@@ -373,6 +403,11 @@ def fetch_comments(cfg, key, cutoff=None, limit=None):
         stop = False
         for comment in comments:
             created = parse_timestamp(comment.get("created"))
+            if before is not None:
+                if created is None:
+                    raise ValueError("Undated Jira comment")
+                if created >= before:
+                    continue
             if cutoff is not None and created is not None and created < cutoff:
                 stop = True
                 break
@@ -600,7 +635,12 @@ def fetch_sprints(cfg, project, states=("active",)):
         except requests.RequestException:
             continue
         for sprint in raw:
-            sprints.append(_sprint_record(sprint, board, project))
+            record = _sprint_record(sprint, board, project)
+            if cfg.get("_utc_sprints"):
+                for field in ("start", "end"):
+                    raw_date = sprint.get(field + "Date") or sprint.get(field)
+                    record[field] = (jira_time.normalized(raw_date) or "")[:10] or None
+            sprints.append(record)
     return dedupe_sprints(sprints)
 
 
@@ -915,7 +955,8 @@ def sharepoint_search_url(site_id, query):
             f"/drive/root/search(q='{encoded}')")
 
 
-def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_links=False):
+def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_links=False,
+                        include_resolution=False):
     """Fetch issues with the extra fields lint needs. Returns list of dicts.
 
     Custom-field IDs (story points, start date, acceptance criteria, epic link)
@@ -934,6 +975,8 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
               "description", "parent"]
     if include_links:
         fields.append("issuelinks")
+    if include_resolution:
+        fields.append("resolutiondate")
     for extra in (sp, sd, ac, epic):
         if extra and extra not in fields:
             fields.append(extra)
@@ -968,6 +1011,7 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
                                                       "Unassigned"),
             **audience.restriction_flag(iss, f),
             "labels": f.get("labels") or [],
+            "_labels_unavailable": not isinstance(f.get("labels"), list),
             "epic": epic_key,
             "story_points": f.get(sp) if sp else None,
             "estimate_unverified": not sp or sp not in f,
@@ -979,6 +1023,8 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             "description": adf_to_text(f.get("description")),
             "acceptance_criteria": adf_to_text(f.get(ac)) if ac else "",
         })
+        if include_resolution:
+            out[-1]["resolutiondate"] = f.get("resolutiondate")
         if include_links and isinstance(f.get("issuelinks"), list):
             out[-1]["links"] = issue_links(f["issuelinks"])
     return out
@@ -997,7 +1043,7 @@ def fetch_jira_cards(cfg, jql, max_results=None):
     if not jql:
         return []
 
-    fields = ["summary", "status", "assignee", "issuetype", "updated"]
+    fields = ["summary", "status", "assignee", "issuetype", "updated", "labels"]
 
     out = []
     for iss in search_issues(cfg, jql, fields=fields, max_items=max_results):
@@ -1006,6 +1052,8 @@ def fetch_jira_cards(cfg, jql, max_results=None):
             "key": iss["key"],
             "url": f"{cfg['base_url'].rstrip('/')}/browse/{iss['key']}",
             "summary": f.get("summary") or "",
+            "labels": f.get("labels") or [],
+            "_labels_unavailable": not isinstance(f.get("labels"), list),
             "status": (f.get("status") or {}).get("name", "Unknown"),
             "assignee": (f.get("assignee") or {}).get("displayName",
                                                       "Unassigned"),

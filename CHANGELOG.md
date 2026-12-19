@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- When all assignment searches fail and there are no usable findings, `pm me` [leaves the saved report unchanged](docs/EVERYDAY.md#check-assignments-and-blockers) and exits unsuccessfully. Partial reports identify failed searches. A repeated page token at the retrieval limit forces a fresh check of that search.
+
+- `pm me` now identifies [incomplete assignment searches](docs/LEVEL2-RECHECK.md#bounded-assignment-searches) in the terminal and saved Markdown, including cached results. The configured limit still applies before UTC date filtering.
+
+- [Second independent review](docs/LEVEL2-RECHECK.md) stops unconfirmed publishing steps, clarifies sprint numbers and Jira IDs, and includes the full last UTC day in assignment summaries. The overview offers at most three next actions. Legacy Teams connectors are retired.
+
+- [Independent review corrections](docs/LEVEL2-CORRECTIONS.md) protect publishing destinations, settings previews, active profiles and saved items. Sprint summaries, blocker markers and recovery guidance follow the selected evidence. The installer checks pipx backend support before replacement.
+
+- Open `pm` for a read-only overview. Choose a [working perspective](docs/roles/README.md) separately from the report audience.
+- Connect one project with `pm setup`, assess with `pm assess` and reopen saved work with `pm knowledge resume`. Each task finishes at the shell. [Previous shortcuts](docs/LEVEL2.md#command-inventory).
+- Install or replace a reviewed [local wheel](INSTALL.md). Check the target and checksum before making changes. No publication or user-data migration.
+
 ## 0.18.0 - 2026-12-17
 
 - Start with a shorter [introduction](README.md) and simpler installation steps. Follow the [guide for your role](docs/roles/README.md) in product management, business analysis, Scrum, development, or service design.

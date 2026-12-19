@@ -320,3 +320,13 @@ def scope_jql(cfg, ws, scope_name, overrides=None, days=None):
 def confluence_cql(ws, cfg=None):
     """The Confluence query for this workstream, built from space + labels."""
     return filters.build_cql(ws, cfg)
+
+
+def selected_membership(cfg):
+    """Constrain issue and assignment reads when a narrower scope was requested."""
+    selected = cfg.get("_workstreams") or []
+    strict = dict(cfg, jira=dict(cfg["jira"], _require_complete_keys=True))
+    parts = [membership_jql(strict, dict(ws), "everything") for ws in selected]
+    if not parts or not all(parts):
+        raise SystemExit("Cannot verify the selected workstreams. Check membership before retrying.")
+    return "(" + " OR ".join(f"({part})" for part in parts) + ")"

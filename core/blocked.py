@@ -38,3 +38,11 @@ def is_blocked(issue, cfg=None):
     present = {str(label).strip().lower()
                for label in (issue.get("labels") or [])}
     return any(label in present for label in labels)
+
+
+def unavailable(issue, cfg=None):
+    """A positive marker suffices. A negative needs every enabled field."""
+    statuses, labels = names(cfg)
+    return not is_blocked(issue, cfg) and bool(
+        (statuses and (not issue.get("status") or issue["status"] == "Unknown"))
+        or (labels and (issue.get("_labels_unavailable") or not isinstance(issue.get("labels"), list))))

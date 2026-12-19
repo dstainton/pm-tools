@@ -1,29 +1,10 @@
-# ============================================================================
-#  Packaging for pm-tools.
-#
-#  This is what turns `python pm.py lint` into `pm lint` (and `pm-tools lint`).
-#
-#  First install (no clone):
-#      pipx install git+https://github.com/dstainton/pm-tools.git
-#      pm setup --guided
-#
-#  Development, from a clone:
-#      pip install -e .
-#
-#  The -e means "editable": pip links to these files in place. `pm update`
-#  will not git-pull an editable checkout; you pull it yourself.
-#
-#  Uninstall: pipx uninstall pm-tools
-#  Check command conflicts in INSTALL.md before making changes.
-# ============================================================================
-
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pm-tools"
-version = "0.18.0"
+version = "0.19.0rc1"
 description = "Local-first work and knowledge assistant for Jira, Confluence, and approved documents"
 requires-python = ">=3.9"
 dependencies = [
@@ -38,7 +19,7 @@ pm = "pm:main"
 pm-tools = "pm:main"
 
 [tool.setuptools]
-py-modules = ["pm"]
+py-modules = ["pm", "pm_install"]
 packages = ["core", "commands"]
 
 [tool.setuptools.package-data]

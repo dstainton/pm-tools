@@ -1,5 +1,7 @@
 # Leadership
 
+The author can open `pm` first. Check that the announced audience is **leadership** before using the draft. Working perspective never grants distribution approval.
+
 [Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
 
 Recipients can read the reviewed report without installing pm-tools. The instructions below are for the person preparing it.

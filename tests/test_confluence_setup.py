@@ -293,7 +293,7 @@ class RegisterSetupTests(unittest.TestCase):
 class HelpTests(unittest.TestCase):
     def _help(self, *args):
         proc = subprocess.run(
-            [sys.executable, os.path.join(ROOT, "pm.py"), *args, "--help"],
+            [sys.executable, os.path.join(ROOT, "pm.py"), *args, "--help", "--advanced"],
             capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout

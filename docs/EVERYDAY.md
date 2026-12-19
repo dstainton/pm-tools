@@ -1,12 +1,12 @@
 # Everyday commands
 
-In a private terminal accept the task offer after `pm today`. [Read a live issue or page during a meeting](REFRESH.md) even while the index is busy.
+In a private terminal review the numbered actions from `pm today`. [Read a live issue or page during a meeting](REFRESH.md) even while the index is busy.
 
-Use `pm today --guided` to [catch up, find a task or reopen saved work](MAINTENANCE.md). Use `pm doctor --guided` for incomplete collection, settings review or deferred verification.
+Start with `pm`. Use `pm changes` to catch up and `pm knowledge resume` to [reopen saved work](MAINTENANCE.md). Use `pm doctor --guided` for incomplete collection, settings review or deferred verification.
 
 **Before you start**
 
-- `pm report` and `pm changes` update memory only after required local files are written. If publishing fails, use `pm publish` with the saved report. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
+- `pm report` and `pm changes` update memory only after required local files are written. If publishing stops, [check delivery](#check-delivery) before retrying. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
 - View stored notes with `pm inbox` without using a model. For drafts on active notes, request `pm inbox --suggest`. Filing with `pm inbox create` still requests a suggestion. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
 After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` for a workstream or `pm assess` for a project.
@@ -23,7 +23,7 @@ After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` fo
 - After `pm knowledge sync`, ask `pm knowledge ask "What changed for APP-17?"`. Check the retrieval mode, gaps and cited sources. [Authorized hybrid search](REFERENCE.md#search-approved-evidence) falls back to words and links when unavailable. Add `--lexical` to keep models off.
 - `pm show APP-17` is one issue, on screen.
 
-A Sprint is both the issues in it and the fortnight it covers. `--sprint 138` uses both.
+The [personal summary](#check-assignments-and-blockers) uses the selected sprint as a period. An assignment can be in scope without belonging to that sprint.
 
 ## Current matters
 
@@ -31,7 +31,7 @@ Start with `pm today`. Use the number shown beside an action. Check the separate
 
 Wait for the daily list to finish before using its numbers. Each run reserves new numbers, so gaps are normal. If another run replaces your list, review the new list before acting. Never substitute the same position in a new list. The screen or JSON must print successfully before pm-tools replaces the action list. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
 
-The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The catalogue limit still applies. Leadership requests and urgent deadlines appear ahead of lower priority entries within their groups. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. The daily screen itself never synchronizes or searches knowledge. You can start a separate check from its task menu. `--json` stays actions only.
+The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The catalogue limit still applies. Leadership requests and urgent deadlines appear ahead of lower priority entries within their groups. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. The daily screen itself never synchronizes or searches knowledge. Run `pm knowledge sync --source jira` separately only when authorized to index Jira. `--json` stays actions only.
 
 Capture as usual with `pm note "Call supplier"`. Use `pm note --follow-up "Call supplier"` to keep a reminder on the daily screen. For a saved note use `pm inbox edit 7 --follow-up`. Clear it with `pm inbox edit 7 --clear-follow-up` to keep the note. Filing or dropping retires the note. No dates or promises are inferred. Global reminders have their own group even on filtered days. Tagged reminders follow the selected scope.
 
@@ -133,3 +133,39 @@ With the M2.1 fix, only a missing `inbox.json` starts an empty inbox. If reading
 - If the outcome is unclear, leave the marker in place and ask the Jira administrator to verify. Only if no issue was created and no filing is running, remove that note's marker and retry.
 
 The inbox uses `state.shared_path` when configured. The write log stays local. Use one writer at a time and let shared folders finish syncing before switching devices.
+
+## Check delivery
+
+Review the saved file first. `pm publish FILE --dry-run` previews enabled destinations. Report and brief publishing use the same approval. Keep the private preparation stream separate from the file. The Confluence account must be able to verify the exact space and page. A configured parent must resolve before creation. Failed, partial or ambiguous lookups stop all sends. The preview shows the page, version or parent where applicable, any separate label operation, and a fingerprint for the configured Teams webhook. The webhook address stays private.
+
+Leave Teams disabled unless an approved endpoint already accepts the existing JSON `text` payload. Microsoft has [retired Office 365 connectors](https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/). Its [Teams guidance](https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook) points to Workflows. This candidate neither creates a flow nor verifies a flow run. Pasting a new URL cannot establish compatibility. A compatible endpoint’s acknowledgement cannot prove that a person saw the message.
+
+Use HTTPS. Plain HTTP is limited to loopback testing. Missing or invalid URLs and recognized retired endpoints stop the entire request before preview. A valid URL alone cannot prove access or delivery.
+
+Approve only the shown operations. Enter declines. Use `--yes` only for an explicitly approved automated send. Check each attempt in the private write log. A page can succeed before its label fails. A timeout or unconfirmed response can mean the destination already received the file. Check the actual page, labels and Teams channel with the destination owner. Keep the reviewed file and complete only missing steps. A new publish command can repeat a successful delivery.
+
+Only a confirmed operation records `success` and permits the next operation. The other outcomes stop the command with a nonzero exit.
+
+| Log outcome | What to check |
+|---|---|
+| `accepted` | The service accepted a request for processing. Ask the destination owner to verify completion. |
+| `failure` | Check the rejected operation, even when the service returned HTTP 200 with an error. |
+| `uncertain` | A timeout, redirect, sign-in page, missing label or unexpected response leaves the result unknown. Check what already exists. |
+
+## Check assignments and blockers
+
+Use `pm me --workstream RT --sprint` or `pm me --product P --summary` for the selected sprint window when summary defaults to a sprint. Check the displayed sprint and dates. If several sprints are active, specify the name or ID. When access is incomplete, check permissions or use an explicit date with `--since`. The summary uses dates for completed work and shows open assignments in the selection.
+
+For example, a workstream can have Sprint 7 with Jira ID 138 and Sprint 138 with ID 905. In that case `pm me --workstream WT --sprint 138` stops. Choose `--sprint "ALT Sprint 138"` or `--sprint id:905` for the latter, and `--sprint id:138` for the former. Use `name:` inside the quotes to force a literal name. `last` needs one closed sprint with the latest end date. Missing dates, multiple active sprints or a tie require a clearer selection or `--since`.
+
+Personal summaries use UTC calendar dates, including both displayed dates. A window from 2026-12-01 through 2026-12-14 includes noon on the 14th and ends just before 00:00 UTC on the 15th. **Finished** uses resolution time. **Updated and still open** uses the latest edit, so a later edit can obscure earlier work. **Still open** shows current assignments regardless of activity date. Comments use creation time. Later comments do not use up the per-issue allowance. Search, issue and thread limits still apply. These summaries leave comparison history alone.
+
+**If the summary says “Incomplete evidence”**, check which search is affected. A search for completions includes a day on either side to account for Jira time zones. An issue outside the displayed dates can use up part of the search limit before the date check. A blank section can therefore mean that no matching work was retrieved. Open assignments can also be partial. The warning stays in the saved report.
+
+**If the search reached its limit**, check the missing work in Jira or select a narrower workstream and retry with `--refresh`. Refresh keeps the configured limits. `--cached` retains the warning on a limited result.
+
+**If a search failed**, check the message for that search. Check your credentials for a sign-in failure or your permissions for access denied. For a temporary outage or inconsistent pages, retry when Jira is available. Repeat the same command with `--refresh`. Even `--cached` can contact Jira to retry a failed search or verify scope and sprint dates.
+
+If all required searches fail and there are no usable findings, the command exits unsuccessfully. It leaves an existing report unchanged and creates no new report. Check the date before relying on an older file. When a search succeeds or earlier pages contain usable work, the report keeps that evidence and flags any failed search. A verified empty result is a successful check.
+
+Use `pm daily --print` to see the saved Daily Scrum report in the terminal. It checks retrieved work in progress. Personal snapshots check open assignments and the overview checks its bounded sample. All use exact, case-insensitive `blocked.statuses` and `blocked.labels` matches. Defaults are `Blocked` and `blocked`. An empty list disables that marker. Missing enabled inputs can leave a check unavailable. A confirmed marker count cannot establish that other work is clear.

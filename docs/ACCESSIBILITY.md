@@ -1,6 +1,6 @@
 # Accessibility by design
 
-Exercise the entire [return and recovery journey](REFRESH.md) from ordinary Today. Require warnings before interpretation, dates per incident, explicit recovery types independent of wording, a way back to the original task and no additional prompts in non-interactive use.
+Exercise the entire [return and recovery journey](REFRESH.md) from the overview and direct daily commands. Require warnings before interpretation, dates per incident, explicit recovery types independent of wording, a way back to the original task and no additional prompts in non-interactive use.
 
 These permanent acceptance requirements apply to installation, setup, everyday commands, maintenance and generated reports. They describe the expected outcome. Existing behaviour may fall short.
 
@@ -12,7 +12,7 @@ These permanent acceptance requirements apply to installation, setup, everyday c
 
 ## Cognitive access
 
-- Make `pm today` the recognizable everyday starting point. Show scope and freshness, a short prioritized result and the next action in a predictable order. State what was omitted and how to see more.
+- Make `pm` the recognizable starting point. Keep `pm today` available to collect and number actions. Show scope and freshness, a short prioritized result and the next action in a predictable order. State what was omitted and how to see more.
 - Hold context for the user. Retain decisions, reasons and review dates across runs. Support quick capture without forcing immediate filing. Resume longer workflows from a safe point where applicable.
 - Explain what will change before confirmation. On cancellation or error, say what was saved, what remains and how to recover without duplicating work. On success, identify the result and its location.
 

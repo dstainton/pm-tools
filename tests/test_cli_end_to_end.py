@@ -361,7 +361,9 @@ class CliTestCase(unittest.TestCase):
         cls.jira.__exit__(None, None, None)
 
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="pm-e2e-")
+        # Use the full profile path for command examples, even when Windows
+        # supplies an 8.3 temporary directory such as RUNNER~1.
+        self.dir = os.path.realpath(tempfile.mkdtemp(prefix="pm-e2e-"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         self.write_config("config.yaml")
 
@@ -526,6 +528,19 @@ class LintTests(CliTestCase):
 
 
 class DailyTests(CliTestCase):
+    @classmethod
+    def setUpClass(cls):
+        data = backlog()
+        next(issue for issue in data if issue["key"] == "APS-11")["labels"] = ["blocked"]
+        cls.jira = FakeJira(data, PROJECT_COMPONENTS, pages())
+        cls.jira.__enter__()
+
+    def test_label_only_blocker_reaches_screen_and_file(self):
+        shown = self.run_pm("daily", "-w", "SDX", "--plain", "--print")
+        for text in (shown, self.read_output(r"daily_.*\.md")):
+            section = text.split("Confirmed blocker markers")[1].split("In progress now")[0]
+            self.assertIn("APS-11", section)
+
     def test_movement_and_work_in_progress(self):
         before = len(self.jira.calls)
         self.run_pm("daily", "-w", "SDX")
@@ -783,8 +798,32 @@ class TodayTests(CliTestCase):
         self.assertIn("pm do", out)
         self.assertTrue(os.path.exists(os.path.join(self.dir, "today.json")))
 
+        self.assertIn("original folder", out)
+        self.assertNotIn(" do 1 --dry-run", out)
+        self.assertIn("Would PUT", self.run_pm("do", "1", "--dry-run"))
+
+    def test_absolute_daily_continuation_from_another_folder(self):
+        import shlex
+        from pathlib import Path
+        profile = Path(self.dir, "config.yaml")
+        original = profile.read_text(encoding="utf-8")
+        selected = original.replace('state_file: "today.json"', "state_file: " + json.dumps(str(profile.parent / "today.json")))
+        for key in ("shared_path", "local_path"):
+            selected = selected.replace(key + ': "."', key + ": " + json.dumps(self.dir))
+        profile.write_text(selected, encoding="utf-8")
+        out = self.run_pm("today")
         before = len([c for c in self.jira.calls if c[0] == "PUT"])
-        preview = self.run_pm("do", "1", "--dry-run")
+        command = next(l for l in out.splitlines() if l.startswith("  pm ") and " do 1 --dry-run" in l)
+        arguments = shlex.split(command)[1:]
+        self.assertEqual(arguments[:2], ["--config", os.path.join(self.dir, "config.yaml")])
+        with tempfile.TemporaryDirectory() as other:
+            foreign = Path(other, "today.json")
+            foreign.write_text("{}")
+            result = subprocess.run([sys.executable, PM, *arguments], cwd=other, capture_output=True,
+                                    encoding="utf-8", timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(foreign.read_text(), "{}")
+            preview = result.stdout
         self.assertIn("Would PUT", preview)
         self.assertIn("--dry-run: nothing was sent.", preview)
         self.assertIn("/rest/api/3/issue/", preview)
@@ -1059,6 +1098,23 @@ class BriefTests(CliTestCase):
 
 
 class PublishTests(CliTestCase):
+    @classmethod
+    def setUpClass(cls):
+        parent = {"id": "4500", "space": "APS", "title": "Weekly Reports"}
+        cls.jira = FakeJira(backlog(), PROJECT_COMPONENTS, pages() + [parent])
+        cls.jira.__enter__()
+
+    def test_publish_brief_keeps_personal_preparation_private(self):
+        self.run_pm("note", "private-brief-marker")
+        before = len(self.jira.calls)
+        self.run_pm("brief", "--for", "review", "-w", "SDX", "--note", "1",
+                    "--facts", "--publish", "--yes")
+        sends = [c for c in self.jira.calls[before:] if c[0] in ("POST", "PUT")
+                 and ("/content" in c[1] or "/webhook" in c[1])]
+        self.assertGreaterEqual(len(sends), 2)
+        self.assertNotIn("private-brief-marker", str(sends))
+
+
     def test_publish_dry_run_hits_neither_destination(self):
         path = os.path.join(self.dir, "update.md")
         with open(path, "w", encoding="utf-8") as fh:
@@ -1071,11 +1127,59 @@ class PublishTests(CliTestCase):
         posts = [c for c in new if c[0] == "POST"]
         self.assertEqual(posts, [])
 
+    def test_publication_stops_and_keeps_the_file_across_all_entry_points(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from tests.fake_jira import _Handler
+
+        root = Path(self.dir)
+        review = root / "review.md"
+        review.write_text("# Review\n\nPublic summary", encoding="utf-8")
+        settings = root / "config.yaml"
+        valid = settings.read_text(encoding="utf-8")
+        original = _Handler._send
+
+        def respond(handler, payload, status=200, mime="application/json"):
+            if handler.path == "/teams/webhook" and mode == "error":
+                return original(handler, "Microsoft Teams endpoint returned HTTP error 429 secret-body",
+                                mime="text/plain")
+            if handler.path.endswith("/label") and mode == "signin":
+                return original(handler, "<html>secret-body</html>", mime="text/html")
+            return original(handler, payload, status, mime)
+
+        with patch.object(_Handler, "_send", respond):
+            for args in [("publish", str(review)), ("report", "-w", "SDX", "--facts", "--publish"),
+                         ("brief", "--for", "Scope", "-w", "SDX", "--facts", "--publish")]:
+                for mode in ("invalid", "preview", "error", "signin"):
+                    if mode == "signin" and args[0] == "publish":
+                        continue  # Standalone files do not request labels.
+                    with self.subTest(entry=args[0], mode=mode):
+                        settings.write_text(valid.replace(self.jira.url + "/teams/webhook", "pending-configuration")
+                                            if mode == "invalid" else valid, encoding="utf-8")
+                        before = len(self.jira.calls)
+                        output = self.run_pm(*args, "--dry-run" if mode == "preview" else "--yes",
+                                             expect=0 if mode == "preview" else 1)
+                        sent = [path for method, path, *_ in self.jira.calls[before:]
+                                if method in ("POST", "PUT") and path.startswith(("/wiki/", "/teams/"))]
+                        self.assertNotRegex(output, "secret-body|pending-configuration|/teams/webhook")
+                        if mode in ("invalid", "preview"):
+                            self.assertEqual(sent, [])
+                        elif mode == "error":
+                            self.assertEqual(sent.count("/teams/webhook"), 1)
+                            self.assertIn("publish-teams: failure", output)
+                        else:
+                            self.assertEqual(len(sent), 2)
+                            self.assertTrue(sent[-1].endswith("/label"))
+                            self.assertIn("publish-confluence-label: uncertain", output)
+                        if mode in ("error", "signin"):
+                            self.assertIn("saved file remains available", output)
+                        self.assertEqual(review.read_text(encoding="utf-8"), "# Review\n\nPublic summary")
+
     def test_report_publish_yes_sends_to_confluence_and_teams(self):
         out = self.run_pm("report", "-w", "SDX", "--publish", "--yes")
         self.assertIn("Sent (publish-confluence)", out)
         self.assertIn("Sent (publish-teams)", out)
-        conf = [c for c in self.jira.calls if c[0] == "POST"
+        conf = [c for c in self.jira.calls if c[0] in ("POST", "PUT")
                 and "/wiki/rest/api/content" in str(c[1])]
         teams = [c for c in self.jira.calls if c[0] == "POST"
                  and "/teams/webhook" in str(c[1])]

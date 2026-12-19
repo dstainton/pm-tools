@@ -310,19 +310,15 @@ class WindowsSafety(unittest.TestCase):
 
 
 class Intentions(unittest.TestCase):
-    def test_every_action_parses(self):
-        from commands import intentions
+    def test_every_example_parses(self):
+        import shlex
+        from core import helptext
         parser = pm.build_parser()
-        cfg = {"products": [{"name": "Example", "abbrev": "EX"}]}
-        with patch("commands.maintenance.invoke") as invoke, patch("commands.maintenance.consent", return_value=True), \
-                patch("commands.maintenance.choose", return_value="EX"), patch("commands.setup._ask", return_value="Test"):
-            for _, key in intentions.TASKS:
-                if key in ("sources", "resume"):
-                    continue
-                intentions.perform(cfg, key)
-                argv = invoke.call_args.args[1:]
-                args = parser.parse_args(argv)
-                self.assertFalse(getattr(args, "publish", False))
+        for entry in helptext.CATALOGUE.values():
+            for example in entry["examples"]:
+                with self.subTest(example=example):
+                    args = parser.parse_args(shlex.split(example)[1:])
+                    self.assertFalse(getattr(args, "publish", False))
 
     def test_reopen_by_recognition(self):
         from commands import intentions
@@ -337,7 +333,7 @@ class Intentions(unittest.TestCase):
                 intentions.resume(cfg)
                 invoke.assert_called_once_with(cfg, "brief", "--reopen", "hard_to_recall")
 
-    def test_private_follow_up_from_today(self):
+    def test_private_follow_up_without_shell_history(self):
         from core import migrations
         from commands import inbox
         import yaml
@@ -348,9 +344,9 @@ class Intentions(unittest.TestCase):
                        workstreams=[])
             path.write_text(yaml.safe_dump(cfg))
             with patch("commands.setup._tty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
-                    patch("commands.setup._ask", side_effect=["m", "1", "Check prototype", "y", ""]), \
+                    patch("commands.setup._ask", side_effect=["Check prototype"]), \
                     patch("core.sources.send") as send:
-                pm._main(["--config", str(path), "today", "--guided"])
+                pm._main(["--config", str(path), "note", "--follow-up"])
                 send.assert_not_called()
             self.assertTrue(inbox._load(cfg)["notes"][0]["follow_up"])
 
@@ -380,6 +376,8 @@ class GuidedJourney(unittest.TestCase):
                 patch("core.sources.list_confluence_page_descendants", return_value=([],None)), \
                 patch("core.sources.list_confluence_comments", return_value=([],False)):
             wiki_setup.manage(self.cfg)
+            from commands import maintenance
+            maintenance.verify(config.load_config(self.path), "confluence")
         current = config.load_config(self.path)
         self.assertEqual(health.inspect(current)["confluence"]["status"], "complete")
         self.assertEqual(current["confluence"]["team_page_id"], "10")
@@ -394,6 +392,7 @@ class GuidedJourney(unittest.TestCase):
         answers = ["1", str(folder), "Plans", "", "y", "y"]
         with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", side_effect=answers):
             maintenance.folders(self.cfg)
+            maintenance.verify(config.load_config(self.path), "files:Plans")
         current = config.load_config(self.path)
         self.assertEqual(health.inspect(current)["files:Plans"]["indexed"], 1)
         with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", side_effect=["2","2","y"]):

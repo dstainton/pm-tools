@@ -1,5 +1,7 @@
 # Product manager
 
+Open `pm --perspective pm` for one visit. Use `pm setup --perspective pm` to save this view without changing reports.
+
 [Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
 
 Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
@@ -122,6 +124,8 @@ pm brief --for "Monthly portfolio review" --debrief notes.md
 ```
 
 Send a file you have read:
+
+[Check the destination and delivery result](../EVERYDAY.md#check-delivery). Legacy Teams connectors are retired. If delivery is uncertain, check the destination before attempting anything else.
 
 ```text
 pm publish ~/.pm-tools/out/weekly_report_leadership_2026-09-28.md

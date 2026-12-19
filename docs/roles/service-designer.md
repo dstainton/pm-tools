@@ -1,5 +1,7 @@
 # Service designer
 
+Open `pm --perspective service-designer` for one visit. Use `pm setup --perspective service-designer` to save this view without changing reports.
+
 [Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
 
 Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).

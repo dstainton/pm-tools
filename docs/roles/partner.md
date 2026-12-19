@@ -1,5 +1,7 @@
 # Partner
 
+The author can open `pm` first. Check that the announced audience is **partner** before using the draft. Working perspective never grants distribution approval.
+
 [Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
 
 Recipients can read the reviewed report without installing pm-tools. The instructions below are for the person preparing it.
@@ -28,6 +30,8 @@ Each audience has its own file and its own memory. A partner report does
 not move the window of your product-management report.
 
 Send it after you have read it:
+
+[Check the destination and delivery result](../EVERYDAY.md#check-delivery). Legacy Teams connectors are retired. If delivery is uncertain, check the destination before attempting anything else.
 
 ```text
 pm publish ~/.pm-tools/out/weekly_report_partner_2026-09-28.md

@@ -43,6 +43,7 @@ def _moved_jql(cfg, ws, days):
 
 
 def build_markdown(cfg, results, days, group_by):
+    from core import blocked
     today = dt.date.today().isoformat()
     window = "since yesterday" if days == 1 else f"in the last {days} days"
     lines = [
@@ -86,7 +87,7 @@ def build_markdown(cfg, results, days, group_by):
         lines.append(f"### Moved {window}")
         lines.append("")
         if not moved:
-            lines.append("_No status changes._")
+            lines.append("_No transitions returned. Other work may have occurred._")
         else:
             for m in moved:
                 last = m["transitions"][-1]
@@ -104,10 +105,22 @@ def build_markdown(cfg, results, days, group_by):
         lines.append("")
 
         # --- In progress now ----------------------------------------------
+        impediments = [c for c in wip if blocked.is_blocked(c, cfg)]
+        lines.append("### Confirmed blocker markers in retrieved work in progress")
+        missing = sum(blocked.unavailable(c, cfg) for c in wip)
+        if impediments:
+            lines.append(", ".join(c["key"] for c in impediments))
+        elif not any(blocked.names(cfg)):
+            lines.append("Blocker markers disabled.")
+        elif not missing:
+            lines.append("None returned. Check coverage with the team.")
+        if missing:
+            lines.append(f"Blocker check unavailable for {missing} cards. Check the missing fields.")
+        lines.append("")
         lines.append("### In progress now")
         lines.append("")
         if not wip:
-            lines.append("_Nothing in progress._")
+            lines.append("_No work in progress returned._")
             lines.append("")
             continue
 
@@ -147,6 +160,7 @@ def run(cfg, args):
     days = lookback(cfg, args)
     group_by = getattr(args, "by", "assignee")
 
+    print(f"Jira movement over {days} day(s). Missing reads or capped searches can omit work.")
     results = []
     for ws in cfg["_workstreams"]:
         from core import progress

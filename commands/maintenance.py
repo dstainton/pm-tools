@@ -119,7 +119,7 @@ def recheck(cfg, source):
         after = result["coverage"][source]
         if after.get("held") and after["live_causes"].keys() & live_recovery.VERIFY:
             print("Source verification can check changed or missing items. Denied items stay protected.")
-            verify(cfg, source)
+            print("Use pm doctor --guided to verify the source separately.")
         return
 
 
@@ -138,7 +138,7 @@ def folders(cfg):
     result = file_setup.configure(cfg, SimpleNamespace(yes=False, json=False, from_menu=True), index, remove)
     if result.get("verify"):
         print("Folder saved.")
-        verify(reloaded(cfg), result["verify"])
+        print("Verify this folder separately with pm doctor --guided.")
     else:
         print(result["configured"])
 
@@ -247,48 +247,31 @@ def run(cfg, args):
         sys.exit("Use guided maintenance in a private terminal without --json or --yes.")
     progress.finish()
     print("Guided Doctor. Enter goes back. Only approved changes are saved.")
-    while True:
-        name = None
-        try:
-            cfg = reloaded(cfg)
-            states = health.inspect(cfg)
-            items = health.concerns(cfg, states)
-            print(cli._safe(health.summary(cfg, states)) or "No open collection alerts. Live access has not been tested here.")
-            usable = [s for s, v in states.items() if v["status"] == "complete"]
-            print("Verified sources " + (", ".join(map(cli._safe, usable)) or "none") + ". Private notes remain separate.")
-            options = []
-            if items:
-                item = items[0]
-                if not item.until:
-                    reason = states.get(item.source, {}).get("reason")
-                    if reason:
-                        print(cli._safe(reason))
-                    options.append((f"Recommended • {item.next_step} {item.source}".strip(), item.action))
-                options.append(("Manage individual checks and reminders", "incidents"))
-            options += [("Refresh or read current information", "refresh"), ("Verify a source", "verify"), ("Add or change a folder", "folder"),
-                        ("Explain skipped documents", "diagnose"),
-                        ("Manage Confluence links and registers", "wiki"), ("Show active settings", "settings"),
-                        ("Review upgrade and optional settings", "review"), ("Check live access", "check"),
-                        ("Add product or workstream", "setup"), ("Review automation", "timer"),
-                        ("Delete retained evidence", "delete")]
-            name = choose("Choose an action", list(dict.fromkeys(options)), sign_in=True)
-            try:
-                action(cfg, name, items, states)
-            except Back:
-                continue
-        except (Back, KeyboardInterrupt, EOFError):
-            print("Stopped. Return to Doctor to review outstanding checks.")
-            return
-        except SystemExit as error:
-            if name in (None, "signin"):
-                raise
-            if isinstance(error.code, str):
-                print(cli._safe(error.code))
-            elif error.code:
-                print("Check incomplete. Review the result above.")
-        except diagnostics.InputError as error:
-            print(cli._safe(error))
-        except Exception as error:
-            print(diagnostics.explain(error))
-            if not consent("Return to Doctor?"):
-                return
+    try:
+        cfg = reloaded(cfg)
+        states = health.inspect(cfg)
+        items = health.concerns(cfg, states)
+        print(cli._safe(health.summary(cfg, states)) or "No open collection alerts. Live access has not been tested here.")
+        usable = [s for s, v in states.items() if v["status"] == "complete"]
+        print("Verified sources " + (", ".join(map(cli._safe, usable)) or "none") + ". Private notes remain separate.")
+        options = []
+        if items:
+            item = items[0]
+            if not item.until:
+                reason = states.get(item.source, {}).get("reason")
+                if reason:
+                    print(cli._safe(reason))
+                options.append((f"Recommended • {item.next_step} {item.source}".strip(), item.action))
+            options.append(("Manage individual checks and reminders", "incidents"))
+        options += [("Refresh or read current information", "refresh"), ("Verify a source", "verify"), ("Add or change a folder", "folder"),
+                    ("Explain skipped documents", "diagnose"),
+                    ("Manage Confluence links and registers", "wiki"), ("Show active settings", "settings"),
+                    ("Review upgrade and optional settings", "review"), ("Check live access", "check"),
+                    ("Add product or workstream", "setup"), ("Review automation", "timer"),
+                    ("Delete retained evidence", "delete")]
+        name = choose("Choose an action", list(dict.fromkeys(options)), sign_in=True)
+        return action(cfg, name, items, states)
+    except (Back, KeyboardInterrupt, EOFError):
+        print("Stopped. Return to Doctor to review outstanding checks.")
+    except diagnostics.InputError as error:
+        sys.exit(cli._safe(error))

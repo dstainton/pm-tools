@@ -119,6 +119,8 @@ def _email(value):
 
 def _login(args, interactive, retry=False):
     from commands import credentials, maintenance
+    print("Use an approved token variable to save only its name. Pasted tokens are stored in plain text "
+          "on this device after approval.")
     env = None if retry else args.token_env
     while True:
         if not env and setup._tty() and not args.yes:
@@ -373,6 +375,14 @@ def _portfolio(text, cfg, kind):
                 sys.exit("Cannot safely change membership. Nothing saved.")
             preview.append("Use labels for all workstreams in these settings.")
         preview.append(f"Jira project {project}, {what}: {value}")
+        from commands import doctor
+        probe = dict(cfg, membership=dict(settings, by=mode))
+        query = _read_service(cfg, "Resolving membership", lambda: doctor._membership_jql(probe, dict(entry)))
+        if not query:
+            sys.exit("Cannot verify workstream membership. Nothing saved.")
+        keys = _read_service(cfg, "Checking open workstream membership",
+                             lambda: sources.fetch_jira_keys(dict(cfg["jira"], _require_complete_keys=True), query))
+        preview.append(f"Matching open issues: {len(set(keys))}. Check membership before using this scope.")
         updated = workstreams.add_entry_to_text(text, entry)
     _check_append(text, updated, key, entry)
     return updated, preview
@@ -539,62 +549,6 @@ def _role(text, cfg):
     return updated, ["Default help and report profile: " + role]
 
 
-def _report(cfg, *args):
-    from commands import credentials, maintenance
-    while True:
-        resources.check(cfg["_config_path"], cfg["_revision"])
-        try:
-            maintenance.invoke(cfg, *args)
-            return True
-        except SystemExit as error:
-            if error.code == 1:
-                print("Check the incomplete result above before using it.")
-                return False
-            if not error.code:
-                return True
-            if not isinstance(error.__context__, Exception):
-                raise
-            problem = credentials.advice(error.__context__)
-        except Exception as error:
-            problem = credentials.advice(error)
-        progress.finish()
-        resources.check(cfg["_config_path"], cfg["_revision"])
-        print(problem, "Report incomplete. Earlier settings are saved.")
-        if not maintenance.consent("Retry this report? Enter returns to setup."):
-            raise maintenance.Back
-
-
-def _daily(cfg):
-    from commands import doctor, maintenance
-    print("Checking which open Jira issues belong to each workstream.")
-    jira = dict(cfg["jira"], _require_complete_keys=True)
-    for row in cfg["workstreams"]:
-        name = _safe(row["abbrev"])
-
-        def read_keys():
-            query = doctor._membership_jql(cfg, row)
-            return sources.fetch_jira_keys(jira, query) if query else []
-
-        keys = _read_service(cfg, "Checking " + name, read_keys)
-        print(f"{name} matches {len(set(keys))} open issues.")
-    if not cfg["jira"].get("story_points_field"):
-        print("Estimates are unverified. Choose More options in setup to connect Jira story points.")
-    if maintenance.consent("Open Today for these workstreams and save a new daily list?"):
-        if _report(cfg, "today", "--plain"):
-            print("Next time, run pm today to see your list and choose a task.")
-
-
-def _assessment(cfg):
-    from commands import maintenance
-    project = cfg["jira"].get("project")
-    scope = _safe(project) if project else "your configured projects"
-    print(f"Assess {scope}. Read Jira issues and save a local report in "
-          f"{_safe(cfg['output']['directory'])}. This replaces today's assessment there.")
-    if maintenance.consent("Run the assessment now?"):
-        if _report(cfg, "assess", *(["--project=" + project] if project else [])):
-            print("Check coverage before acting on a gap. You can stop here or set up Today.")
-
-
 def _more():
     from commands import maintenance
     options = [("Local AI for drafts or meaning-based search", "model"),
@@ -602,118 +556,83 @@ def _more():
                ("Collect or verify one approved source for search", "verify"),
                ("Choose default help and report style", "role"),
                ("Review optional automation", "timer"),
-               ("Connect Jira story points", "points"),
-               ("Assess the Jira project", "assess")]
+               ("Connect Jira story points", "points")]
     return maintenance.choose("Optional setup", options)
 
 
-def _refine(args, path, original, first=False):
-    from commands import maintenance
-
-    if args.yes or not setup._tty() or (args.project_url and not first):
+def _refine(args, path, original):
+    from commands import credentials, maintenance
+    if args.yes or not setup._tty() or args.project_url:
         sys.exit("Settings already exist. Run pm setup --guided interactively to add a scope.")
-    continuous = sys.stdout.isatty()
-    more = False
-    while True:
-        resources.editable(path)
-        from commands import credentials
-        cfg = credentials.load(path, expected=hashlib.sha256(original).hexdigest())
-        original = path.read_bytes()
-        if not (cfg.get("jira") or {}).get("base_url"):
-            sys.exit("Set up Jira before adding a scope. Nothing saved.")
-        if cfg["_revision"] != hashlib.sha256(original).hexdigest():
-            sys.exit("Settings changed. Reopen guided setup before continuing.")
-        streams = cfg["workstreams"]
-        print(_safe(f"Using {path} • Jira {cfg['jira'].get('project', '')} • "
-                    f"{len(cfg.get('products') or [])} products • {len(streams)} workstreams"))
-        if more:
-            try:
-                kind = _more()
-            except maintenance.Back:
-                more = False
-                continue
-        elif first:
-            kind = "assess"
-            first = False
-        else:
-            if streams:
-                print("Choose 5 to check membership and open Today.")
-            else:
-                print("Choose 2 for Today. A workstream groups issues. Add a product first only "
-                      "if you want to group workstreams.")
-            choices = [("Add a product", "product"), ("Add a workstream", "workstream"),
-                       ("Connect a Confluence page", "page"), ("Add a decision or risk register", "register"),
-                       ("Check membership and open Today", "daily") if streams else
-                       ("Assess the Jira project", "assess"),
-                       ("More options: AI, folders, search, reports, automation, and estimates", "more")]
-            try:
-                kind = maintenance.choose("Continue setup or press Enter to finish", choices, sign_in=True)
-                if kind == "more":
-                    more = True
-                    continue
-            except maintenance.Back:
-                print("Setup closed. Use pm today for tasks or pm setup --guided to continue.")
-                return
-        resources.check(path, cfg["_revision"])
-        try:
-            if kind in ("product", "workstream", "page", "register", "role", "points"):
-                text = original.decode("utf-8")
-                if kind in ("product", "workstream"):
-                    updated, preview = _portfolio(text, cfg, kind)
-                elif kind == "role":
-                    updated, preview = _role(text, cfg)
-                elif kind == "points":
-                    result = _points(text, cfg)
-                    if not result:
-                        raise maintenance.Back
-                    updated, preview = result
-                else:
-                    updated, preview = _documentation(text, cfg, kind)
-                if not _save(path, original, updated, args, preview):
-                    raise maintenance.Back
-                print("Saved. You can return with pm setup --guided.")
-                original = updated.encode("utf-8")
-                if continuous and kind == "workstream":
-                    resources.check(path, hashlib.sha256(original).hexdigest())
-                    _daily(config.load_config(path))
-                    return
-            elif kind == "daily":
-                _daily(cfg)
-                return
-            elif kind == "assess":
-                _assessment(cfg)
-            elif kind == "model":
-                text = original.decode("utf-8").replace("\r\n", "\n")
-                updated = setup._discover_models(text, True, guided=True)
-                if updated == text:
-                    raise maintenance.Back
-                config.parse_config(updated.encode(), path)
-                resources.save_settings(path, updated, text, expected=cfg["_revision"])
-                original = path.read_bytes()
-                print("Model settings saved.")
-            elif kind == "verify":
-                from core import knowledge_sources
-                source = maintenance.choose("Which source may be copied and indexed locally?",
-                                            [(s, s) for s in knowledge_sources.configured(cfg)])
-                resources.check(path, cfg["_revision"])
-                if maintenance.verify(cfg, source) is False:
-                    raise maintenance.Back
-            else:
-                maintenance.action(cfg, kind, [], {})
-                original = path.read_bytes()
-        except diagnostics.InputError as error:
-            if not continuous:
-                raise
-            resources.check(path, cfg["_revision"])
-            print(_safe(error), "Nothing saved. Choose the step again or press Enter to go back.")
-            continue
-        except maintenance.Back:
-            print("Step cancelled. Earlier saves remain in place.")
-            if continuous:
-                continue
-        more = False
-        if not continuous:
+    resources.editable(path)
+    cfg = credentials.load(path, expected=hashlib.sha256(original).hexdigest())
+    if cfg is None:
+        return
+    original = path.read_bytes()
+    if cfg["_revision"] != hashlib.sha256(original).hexdigest():
+        sys.exit("Settings changed. Reopen guided setup before continuing.")
+    if not (cfg.get("jira") or {}).get("base_url"):
+        sys.exit("Set up Jira before adding a scope. Nothing saved.")
+    print(_safe(f"Using {path} | Jira {cfg['jira'].get('project', '')} | "
+                f"{len(cfg.get('products') or [])} products | {len(cfg['workstreams'])} workstreams"))
+    kind = maintenance.choose("Change one setting or press Enter to finish", [
+        ("Add a product", "product"), ("Add a workstream", "workstream"),
+        ("Connect a Confluence page", "page"), ("Add a decision or risk register", "register"),
+        ("Check workstream membership", "membership"),
+        ("More options: AI, folders, search, reports, automation and estimates", "more")], sign_in=True)
+    if kind == "more":
+        kind = _more()
+    resources.check(path, cfg["_revision"])
+    text = original.decode("utf-8")
+    if kind == "membership":
+        return maintenance.invoke(cfg, "workstreams", "check")
+    if kind in ("product", "workstream"):
+        updated, preview = _portfolio(text, cfg, kind)
+    elif kind == "role":
+        updated, preview = _role(text, cfg)
+    elif kind == "points":
+        result = _points(text, cfg)
+        if not result:
             return
+        updated, preview = result
+    elif kind in ("page", "register"):
+        updated, preview = _documentation(text, cfg, kind)
+    elif kind == "model":
+        text = text.replace("\r\n", "\n")
+        updated = setup._discover_models(text, True, guided=True)
+        if updated == text:
+            return
+        config.parse_config(updated.encode(), path)
+        resources.save_settings(path, updated, text, expected=cfg["_revision"])
+        print("Model settings saved.")
+        return
+    elif kind == "verify":
+        from core import knowledge_sources
+        source = maintenance.choose("Which source may be copied and indexed locally?",
+                                    [(s, s) for s in knowledge_sources.configured(cfg)])
+        resources.check(path, cfg["_revision"])
+        return maintenance.verify(cfg, source)
+    else:
+        return maintenance.action(cfg, kind, [], {})
+    if _save(path, original, updated, args, preview):
+        print("Saved. Run pm to review the current scope.")
+
+
+def _perspective(path, original, args):
+    from core import config_template
+    if not original:
+        sys.exit("Connect a project with pm setup first.")
+    config.parse_config(original, path)
+    text = original.decode()
+    view = args.save_view
+    data = yaml.safe_load(text)
+    updated = (config_template.set_value(text, ("perspective",), view) if "perspective" in data
+               else text.rstrip() + "\nperspective: " + view + "\n")
+    if not updated or yaml.safe_load(updated) != dict(data, perspective=view):
+        sys.exit("Cannot safely change the perspective. Nothing saved.")
+    if _save(path, original, updated, args, [f"Working perspective: {view}. Report defaults unchanged."]):
+        from core.next_steps import suggest
+        suggest({"_config_path": str(path)}, "Perspective saved. Reopen this overview", "")
 
 
 def run(args, dest):
@@ -730,14 +649,15 @@ def run(args, dest):
             sys.exit("Choose a personal path. The bundled template cannot be edited.")
         # A Windows copy from pm init may use CRLF even when the wheel ships LF.
         # Compare only for recognition. Atomic save still checks the original bytes.
-        if original is not None and original.replace(b"\r\n", b"\n") != template.read_bytes().replace(b"\r\n", b"\n"):
+        if original is not None and not migrations.is_starter(original):
+            if getattr(args, "save_view", None):
+                return _perspective(path, original, args)
             return _refine(args, path, original)
-        saved = _start(args, path, original)
-        if saved:
-            if args.guided and setup._tty() and sys.stdout.isatty() and not args.yes:
-                _refine(args, path, saved, first=True)
-            else:
-                print("Run pm assess for your project or pm setup --guided to continue.")
+        if getattr(args, "save_view", None):
+            sys.exit("Connect a project before saving a perspective.")
+        if _start(args, path, original):
+            from core.next_steps import suggest
+            suggest({"_config_path": str(path)}, "Assess Jira separately and save a local report", "assess")
     except maintenance.Back:
         print("Cancelled this step. Earlier approved settings are unchanged.")
     except (EOFError, KeyboardInterrupt):

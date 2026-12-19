@@ -2,7 +2,7 @@
 
 ## In a meeting
 
-Open `pm today` in a private terminal. After the daily screen, answer **y** to open tasks. **Refresh information or read a current issue or page** lets you paste a link, enter a page number or list Jira keys separated by spaces. Enter a few words such as **release date** to find matching extracts. Leave that field empty for all selected records. Choose **m** for more options. Enter at a numbered menu goes back. If the daily service is unavailable, accept the recovery offer. You can also open the same tasks directly with `pm today --guided`.
+Run `pm knowledge sync --issue APP-17` for the fictional Juniper issue. Substitute an authorized issue key. For a guided live check, use `pm doctor --guided`, then **Refresh or read current information**. Pick the target and optionally enter words to find. Enter at a numbered choice cancels.
 
 **Live extracts only** means the source answered now. Check the retrieval time, original link and wording. A match is a lead. No match proves nothing about the rest of the project. The terminal shows up to 12 extracts of 1,500 characters each. Use the original for more detail. Structured output contains all selected extracts and may contain sensitive information. Keep it private.
 
@@ -11,13 +11,28 @@ These reads work during a longer collection. They never update Jira or Confluenc
 ### From a meeting back to a saved question
 
 1. Read the issue or page individually. If the result differs from local evidence, use the live extract for this discussion and check its link. The disputed family stays out of indexed answers, even if other records remain available.
-2. Accept the offer to verify that source if you are ready to update local evidence. If another check is running, let it finish. A check that began before your live read cannot settle a conflict. Choose **Verify one source** under Refresh after it finishes. You can decline and return later.
-3. If verification disagrees or a read stops, open **Fix a problem or verify coverage** in Today. Follow the [recheck steps](#recover-after-an-interruption). A search listing can lag. A missing response and a later full inventory can retire a warning without authorizing future access.
-4. Check the result for outstanding live checks, coverage changes and the deadline. Choose **Resume saved work or follow-ups** in Today. Reopening runs the question again. Review the new citations. A previously saved citation may no longer be available.
+2. Use **Verify a source** in `pm doctor --guided` if you are ready to update local evidence. If another check is running, let it finish. A check that began before your live read cannot settle a conflict. Choose **Verify a source** in Doctor after it finishes. You can decline and return later.
+3. If verification disagrees or a read stops, run `pm doctor --guided`. Follow the [recheck steps](#recover-after-an-interruption). A search listing can lag. A missing response and a later full inventory can retire a warning without authorizing future access.
+4. Check the result for outstanding live checks, coverage changes and the deadline. Run `pm knowledge resume`. Reopening runs the question again. Review the new citations. A previously saved citation may no longer be available.
 
 ## Recover after an interruption
 
-1. Open **Fix a problem or verify coverage** in Today or run `pm doctor --guided`. Check the affected source, count and reason. Keep working with other verified records. An incomplete source stays unavailable until verification finishes.
+The overview reads the saved state of each source separately. A problem with Jira can leave verified Confluence evidence available. Use the suggested command for that profile and return to the selected perspective after the check. For example, with Jira selected, use these routes.
+
+| Local observation | Next step |
+|---|---|
+| Never collected | If authorized, run `pm knowledge sync --source jira` |
+| Resumable scan | `pm knowledge sync --source jira --continue` |
+| Restart needed or unfinished verification expired | Review the source and checkpoint replacement in `pm doctor --guided` |
+| Service wait | Check `pm knowledge status --source jira` and wait until retry is allowed |
+| Denied, authorization changed or live checks outstanding | Use guided Doctor to review access, individual checks and the source separately |
+| Completed verification expired | Refresh the selected source if still authorized |
+| Empty or limited inventory | Check status, scope and omissions before interpreting results |
+
+Opening the overview never starts these operations. A repeated sync alone cannot authorize a restart.
+
+
+1. Run `pm doctor --guided`. Check the affected source, count and reason. Keep working with other verified records. An incomplete source stays unavailable until verification finishes.
 2. Restore your VPN, sign-in or approved access if needed. Respect any service wait. Choose **Recheck current information** and **Recheck affected items now**. This approves a group of reads. Leave the list to pm-tools. It can read issues together or check them separately when permissions or comments are in doubt. **Show private check details** uses short codes to avoid exposing restricted names. After a successful recheck it shows the corresponding confirmed identifiers. Only use it in a private terminal.
 3. Check the number remaining. You can stop and come back. Completed groups stay saved. **Continue working** keeps the checks in Doctor. Use **Manage individual checks and reminders** to defer eligible reminders. Access problems stay visible.
 4. Approve source verification separately to index a real change, check omissions or finish an expired scan. A recheck alone can confirm matching copies within an existing verification window. It never extends that window. If a record keeps disagreeing, confirm its current location, access and revision with the owner before trying again. A structural Confluence error needs binding repair. A moved file must still pass the approved folder checks.
@@ -78,7 +93,7 @@ Choose one target per request. Repeat only the issue option. Jira scopes follow 
 
 ## If coverage changes
 
-Open **Fix a problem or verify coverage**. An unavailable source cannot support a conclusion. A smaller verified inventory can still provide evidence, with a warning before conclusions. Use **Manage individual checks and reminders** to reopen a repair, choose tomorrow, the next Monday to Friday working day, or a future local date. Critical problems stay active. Deferral never changes which evidence is available.
+Open `pm doctor --guided`. An unavailable source cannot support a conclusion. A smaller verified inventory can still provide evidence, with a warning before conclusions. Use **Manage individual checks and reminders** to reopen a repair, choose tomorrow, the next Monday to Friday working day, or a future local date. Critical problems stay active. Deferral never changes which evidence is available.
 
 If you have confirmed an expected reduction independently, choose **Review coverage** and approve the new expected counts. This does not restore excluded content or fix permissions. Otherwise decline acceptance and check again. A changed folder may need a new inventory. Approving it replaces just that folder's checkpoint. Repeated instability requires a stable copy or a narrower approved scope.
 

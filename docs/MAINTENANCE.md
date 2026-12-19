@@ -2,27 +2,25 @@
 
 ## Start with the task
 
-Run `pm today` for your normal screen. Answer **y** at the optional task offer to [refresh information](REFRESH.md), reopen work or enter Doctor. Reopening a saved selection offers a return after maintenance when health checks are open. **Use `pm today --guided` in a private terminal** to pick a task without remembering its command. Enter goes back at a numbered menu. Type `m` for more choices. A confirmation defaults to no. These menus are optional. Existing unattended calls never need to answer them.
+Run `pm` for a read-only overview. Use `pm doctor --guided` to choose one repair. Press **m** for more options. Enter cancels an unfinished choice. Review the outcome and retry only the operation that still needs work.
 
-- After time away, choose **Catch up after time away**. This compares with catch-up memory for that scope. The daily view alone does not represent everything since your last visit.
-- For a meeting, choose **Prepare for a meeting**. Give the meeting a name and optionally check a private topic. For distribution, choose **Brief my director**. Review the factual leadership report yourself before sharing. Neither action publishes.
-- To check a decision or look for risks, use the question or risks choice. It searches authorized local evidence. A search for risks is a starting point, not a full register audit. An empty search cannot prove absence.
-- Use **Remember something** for a note. Choose **Capture a commitment** to confirm a follow-up. If your inbox uses a shared location, everyone with access to it may see the note. Review that choice before writing.
-- **Resume saved work or follow-ups** shows explicit selections by date and subject, confirmed follow-ups and outstanding checks. Saved items are bookmarks. Reopening rechecks current access and can produce a different result. Clearing a follow-up keeps the note. Forgetting a bookmark leaves evidence intact.
-
-The chooser uses the full configured scope. Use the direct commands for narrower filters or specialized settings. A new project without workstreams can still use the chooser, notes, Doctor and project assessment. Add a workstream before running workstream reports.
+- Run `pm changes` to compare against the last successful catch-up for this scope.
+- Use `pm brief --for "Juniper" --facts` for private preparation. Use `pm report --facts --audience leadership` for a director draft.
+- Try `pm knowledge ask "outstanding risks" --lexical` for leads in eligible evidence. Check the register separately before drawing conclusions.
+- Capture private text with `pm note` and review with `pm inbox`. Check sharing before writing.
+- Use `pm knowledge resume` to choose saved work in a private terminal. Reopening rechecks access. Clearing a follow-up keeps the note. Forgetting a bookmark keeps the evidence. After repair, reopen by name or select it again.
 
 ## Something is missing
 
-For a missing or expired credential, choose **s** in Today’s tasks, setup, or guided Doctor. [Restore sign-in](START.md#restore-sign-in) before retrying the task.
+For a missing or expired credential, choose **s** in setup or guided Doctor. [Restore sign-in](START.md#restore-sign-in) before retrying the task.
 
-Choose **Fix a problem or verify coverage** or run `pm doctor --guided`. This starts from local observations. Choose **Check live access** for fresh service checks. A successful login alone cannot verify the source tree or the contents of a register.
+Run `pm doctor --guided`. This starts from local observations. Choose **Check live access** for fresh service checks. A successful login alone cannot verify the source tree or the contents of a register.
 
 For an interrupted live read, [recheck affected items together](REFRESH.md#recover-after-an-interruption). The group is saved privately across sessions. A recheck cannot repair credentials or approve a new scope.
 
 1. Read the first problem and the list of usable sources. An unverified source is withheld even if local records were saved. A limited scan can provide leads with omissions.
 2. For an interruption, choose **Continue verification**. Approve the stated source. Each pass takes up to 20 inventory pages. Keep going from the last saved page as needed. An expired inventory or inconsistent identity requires a new inventory. Check the cause before restarting.
-3. For a moved or missing page, select **Manage Confluence links and registers**. Pick the affected team, product, workstream, register or explicit tree and **Replace using a link**. Copy the full address from the authorized site. For example, use `https://example.atlassian.net/wiki/spaces/DOC/pages/123/Plan` or `https://example.atlassian.net/wiki/spaces/DOC/folders/123`. Short links and redirects cannot establish identity. Check the proposed scope, approve only the correct location and accept the verification offer. A missing page may mean access was withdrawn. A stable ID survives a rename when the hierarchy still matches.
+3. For a moved or missing page, select **Manage Confluence links and registers**. Pick the affected team, product, workstream, register or explicit tree and **Replace using a link**. Copy the full address from the authorized site. For example, use `https://example.atlassian.net/wiki/spaces/DOC/pages/123/Plan` or `https://example.atlassian.net/wiki/spaces/DOC/folders/123`. Short links and redirects cannot establish identity. Check the proposed scope, approve only the correct location and run `pm doctor --guided` again to verify the source. A missing page may mean access was withdrawn. A stable ID survives a rename when the hierarchy still matches.
 4. If interrupted after saving, return to verification. A new or changed source stays unverified until collection succeeds. You do not need to save it again. If you stopped before saving, start the edit again. No proposed link or partial form is retained.
 5. Check the result, deadline and omissions. Confirm a known original in each important scope. Directory contents behind a skipped boundary are unknown. Choose **Manage individual checks and reminders** for tomorrow, the next weekday or a specific local date. Resuming clears just that reminder. Deterioration can bring it back sooner. Critical warnings and knowledge restrictions continue. Live disagreements, inventory declines, skipped content and failed scans have separate reminders. A recovered problem loses its old date. A new denial or damaged private memory needs attention immediately. Deferring a reminder never makes withheld material usable. There is no background notifier.
 

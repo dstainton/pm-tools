@@ -1,0 +1,44 @@
+"""Render fixed command fragments with a pinned profile in either supported shell."""
+import os
+import re
+
+from core import paths
+
+
+def command(cfg, operation):
+    if operation is None or paths.depends_on_folder(cfg):
+        return None
+    path = cfg.get("_config_path")
+    if not path:
+        return ("pm " + operation).rstrip()
+    path = os.path.abspath(path)
+    # Single quotes have the same meaning in PowerShell and POSIX for this subset.
+    # Never try to escape shell syntax, terminal controls or embedded quotes.
+    if not re.fullmatch(r"[A-Za-z0-9_./ :\\-]+", path):
+        return None
+    return f"pm --config '{path}' {operation}".rstrip()
+
+
+def suggest(cfg, purpose, operation):
+    example = command(cfg, operation)
+    if example:
+        print(f"{purpose}\n  {example}")
+    elif paths.depends_on_folder(cfg):
+        print(f"{purpose}. Return to the original folder with this profile. "
+              "Storage is relative. Check the saved item there before acting.")
+    else:
+        print(f"{purpose} with the same profile and scope. Use pm help for syntax.")
+
+
+def scoped(args, operation):
+    """Carry the selected daily scope and read policy into a related read."""
+    for key in ("product", "workstream"):
+        value = getattr(args, key, None)
+        if value is not None:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.,/-]*", value):
+                return None
+            operation += f" --{key} '{value}'"
+    for key in ("cached", "refresh"):
+        if getattr(args, key, False):
+            operation += " --" + key
+    return operation

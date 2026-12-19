@@ -283,12 +283,14 @@ class Recovery(Case):
         out = io.StringIO()
         with patch("core.sources.send", deny), patch("commands.setup._ask", side_effect=["1", "y"]), redirect_stdout(out):
             maintenance.recheck(self.cfg, "jira")
+            maintenance.verify(self.cfg, "jira")
         self.assertEqual(self.state()["live_causes"], {"denied": 1})
         self.assertTrue(self.f.hits("revision"))
         self.assertNotIn("APP-1", str(self.run_cli("resume", "daily")["citations"]))
         with patch("commands.setup._ask", side_effect=["1", "APP-1", "", "1"]), patch(
                 "commands.maintenance.invoke", side_effect=SystemExit(1)), patch("core.sources.send", self.service):
             intentions.refresh(self.cfg)
+            maintenance.recheck(self.cfg, "jira")
         self.assertFalse(self.state().get("held"))
 
     def test_rate_wait_before_membership_and_during_other_read(self):

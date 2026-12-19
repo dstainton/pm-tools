@@ -1,5 +1,7 @@
 # Developer
 
+Open `pm --perspective developer` for one visit. Use `pm setup --perspective developer` to save this view without changing reports.
+
 [Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
 
 Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
@@ -84,6 +86,8 @@ carried-in issues, and unfinished issues. Full delivery history is
 pm me
 pm me --sprint
 ```
+
+Check the [inclusive UTC dates](../EVERYDAY.md#check-assignments-and-blockers). A sprint number can also be a different sprint’s Jira ID. Use the full quoted name or `pm me --sprint id:905` after verifying which one you mean.
 
 `pm me` is the open tickets assigned to the signed-in user, as they stand
 today. `pm me --sprint` is your work over that Sprint. The design is in

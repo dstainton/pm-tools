@@ -891,6 +891,7 @@ def run(cfg, args):
     profile_id = report_profiles.resolve(cfg, args)
     profile = report_profiles.get(profile_id)
     who = profile_id
+    print(f"Preparing a local draft for {who}. Review before distribution.", flush=True)
     privacy = profile["privacy"]
     if privacy == "partner" and getattr(args, "publish", False):
         sys.exit("Read a partner report before it leaves. "
@@ -1145,6 +1146,9 @@ def run(cfg, args):
         sys.stdout.flush()
         if not (window.get("explicit") or limited or cfg.get("_register_incomplete")):
             state.save_state(state_path, new_state)
+            print("Report comparison saved for this audience.")
+        elif window.get("explicit"):
+            print("Explicit window. Report comparison unchanged.")
     if getattr(args, "publish", False):
         from commands import publish as pub
         print("Local report complete. Starting external publishing.")

@@ -4,9 +4,9 @@
 
 Invite consenting non-technical colleagues to use a clean account on a supported machine and an approved training project. Provide the [installation instructions](../INSTALL.md) and [setup guide](../README.md#set-it-up). Keep credentials, private notes and project content out of observation records.
 
-Use the [published installation instructions](../README.md#install) outside any checkout. Test the normal `pm update` in a disposable profile during the update exercise. A configuration check alone leaves software updating unverified.
+Use the [candidate installation instructions](../README.md#install) outside any checkout. Exercise the reviewed [wheel replacement](../INSTALL.md#update-an-existing-installation) in a disposable profile. A configuration check alone leaves software updating unverified.
 
-1. Observe installation and opening help from a new terminal. Record prerequisite and PATH problems.
+1. Observe installation, opening `pm` and finding help from a new terminal. Record prerequisite and PATH problems.
 2. Ask the participant to connect a project, cancel the preview and try again. Check redaction and recovery from an invalid link or denied access.
 3. Ask them to check access, run an assessment and identify the scope, omissions and report location.
 4. Ask them to add a workstream, review the day, capture a synthetic note and find it again. Check keyboard use and readable feedback with their preferred display or assistive technology.

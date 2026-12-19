@@ -166,7 +166,7 @@ class HelpGroupingTests(unittest.TestCase):
                         and line != helptext.ROLE_BLURB[role]]
             self.assertEqual(len(headings), len(set(headings)), (role, headings))
             for name in helptext.ROLE_COMMANDS[role]:
-                self.assertIn(f"  pm {name}\n", page)
+                self.assertIn(f"pm {name}", page)
 
     def test_review_is_listed_with_the_backlog_commands(self):
         import pm

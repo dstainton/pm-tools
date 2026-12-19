@@ -1,5 +1,7 @@
 # Business analyst
 
+Open `pm --perspective analyst` for one visit. Use `pm setup --perspective analyst` to save this view without changing reports.
+
 [Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
 
 Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
@@ -97,6 +99,8 @@ People's names stay off the page. Delivery metrics stay on `pm metrics`.
 pm me
 pm me --sprint
 ```
+
+Check the [inclusive UTC dates](../EVERYDAY.md#check-assignments-and-blockers). A sprint number can also be a different sprint’s Jira ID. Use the full quoted name or `pm me --sprint id:905` after verifying which one you mean.
 
 `pm me` is your own open work as a snapshot. `pm me --sprint` is that work
 over the open Sprint. A report about a colleague is the product manager's

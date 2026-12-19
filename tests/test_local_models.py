@@ -352,11 +352,22 @@ class CatalogTests(unittest.TestCase):
         again = migrations.to_version_7(updated)
         self.assertEqual(again.count("local_models:"), 1)
 
-    def test_api_key_is_redacted_in_an_update_preview(self):
-        shown = update.redact('  api_key: "${ENV:LOCAL_KEY}"\n  name: "qwen"\n')
-        self.assertNotIn("super-secret", shown)
-        self.assertIn("qwen", shown)
-        self.assertIn("<redacted>", shown)
+    def test_update_preview_hides_model_settings_and_key_references(self):
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "config.yaml")
+            original = SHIPPED.replace('api_key: ""', 'api_key: "${ENV:LOCAL_KEY}"').replace(
+                'name: ""', 'name: "qwen"')
+            path.write_text(original, encoding="utf-8")
+            before = path.read_bytes()
+            with patch.dict(os.environ, LOCAL_KEY="super-secret"), patch("sys.stdout", new_callable=StringIO) as out:
+                update.upgrade_config(str(path), dry_run=True)
+            shown = out.getvalue()
+            self.assertIn("Would update", shown)
+            for value in ("super-secret", "LOCAL_KEY", "qwen"):
+                self.assertNotIn(value, shown)
+            self.assertEqual(path.read_bytes(), before)
 
 
 class SetupTests(unittest.TestCase):
@@ -372,7 +383,7 @@ class SetupTests(unittest.TestCase):
                 patch("commands.setup.local_models.probe", side_effect=probe_results), \
                 patch("commands.setup.local_models.memory_gib", return_value=16), \
                 patch("commands.setup._ask", side_effect=ask), \
-                patch("commands.setup.webbrowser.open") as browser, \
+                patch("webbrowser.open") as browser, \
                 patch("sys.stdout", out), \
                 install as run_install:
             setup.run(_ns(path=path, **kwargs))
@@ -597,7 +608,7 @@ class SetupTests(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(SHIPPED)
             with patch("commands.setup.local_models.probe") as probe, \
-                    patch("commands.setup.webbrowser.open") as browser, \
+                    patch("webbrowser.open") as browser, \
                     patch("sys.stdout", StringIO()):
                 setup.run(_ns(path=path, section="jira", yes=True))
         probe.assert_not_called()
@@ -615,7 +626,7 @@ class SetupTests(unittest.TestCase):
 def subprocess_run(root):
     import subprocess
     return subprocess.run(
-        [sys.executable, os.path.join(root, "pm.py"), "setup", "--help"],
+        [sys.executable, os.path.join(root, "pm.py"), "setup", "--help", "--advanced"],
         capture_output=True, text=True, encoding="utf-8", timeout=30)
 
 

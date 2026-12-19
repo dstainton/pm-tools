@@ -41,5 +41,38 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      # pipx rejects writable ancestors of the hosted interpreter on
+      # replacement (/opt on Linux and Python.framework/Versions on macOS).
+      - name: Use a runner-owned Python for pipx on Linux and macOS
+        if: runner.os != 'Windows'
+        run: |
+          # Exercise pipx with uv available. The installer must select pip.
+          python -m pip install --target "$RUNNER_TEMP/bootstrap" uv
+          "$RUNNER_TEMP/bootstrap/bin/uv" venv --managed-python --python 3.13 --seed "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
       - run: python -m pip install pipx
-      - run: python scripts/check_install.py
+      - uses: actions/checkout@v4
+        with:
+          ref: b8513148545061b2476053f577b1898a5e867304
+          path: build/baseline
+      - run: python -m pip wheel --no-deps build/baseline -w build/wheels
+      - run: python -m pip wheel --no-deps . -w build/wheels
+      # Start each Windows shell independently so Windows PowerShell does
+      # not inherit PowerShell 7's module search path via Python.
+      - run: python scripts/check_install.py --wheel build/wheels/pm_tools-0.19.0rc1-py3-none-any.whl
+        shell: bash
+      - run: python scripts/check_install.py --wheel build/wheels/pm_tools-0.19.0rc1-py3-none-any.whl --baseline build/wheels/pm_tools-0.18.0-py3-none-any.whl
+        shell: bash
+      - name: Check the disposable Windows review script
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Copy-Item install.ps1,pm_install.py,try-pm.ps1 build/wheels/
+          $wheel = "build/wheels/pm_tools-0.19.0rc1-py3-none-any.whl"
+          $sha = (Get-FileHash $wheel -Algorithm SHA256).Hash
+          $before = [Environment]::GetEnvironmentVariable("Path", "User")
+          powershell.exe -NoProfile -File build/wheels/try-pm.ps1 -Sha256 $sha
+          if ($LASTEXITCODE -or $before -ne [Environment]::GetEnvironmentVariable("Path", "User")) {
+            throw "The disposable trial failed or changed user PATH."
+          }

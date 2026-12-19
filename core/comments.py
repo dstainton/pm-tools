@@ -2,8 +2,8 @@
 
 `pm report`, `pm brief`, `pm daily`, `pm release-notes`, and `pm triage`
 read comments inside the window that command already uses. The whole
-thread is not kept. An issue is asked for comments only when its updated
-time is inside the window, because a new comment moves that timestamp.
+thread is not kept. A new comment advances the updated timestamp, so a
+later edit can still be relevant when filtering by comment creation time.
 """
 
 import datetime as dt
@@ -128,7 +128,7 @@ def _updated_inside(issue, cutoff):
     return updated >= cutoff
 
 
-def load_for_issues(jira_cfg, issues, cutoff, opts, author=True):
+def load_for_issues(jira_cfg, issues, cutoff, opts, author=True, *, before=None):
     """`{key: [comment lines]}` for issues updated inside the window.
 
     At most `max_issues` issues are asked, newest update first. An issue
@@ -146,6 +146,12 @@ def load_for_issues(jira_cfg, issues, cutoff, opts, author=True):
         key=lambda issue: sources.parse_timestamp(issue.get("updated"))
         or dt.datetime.min.replace(tzinfo=dt.timezone.utc),
         reverse=True)
+    if before is not None:
+        # A later edit can hide an earlier comment. Check those threads too,
+        # after issues whose latest activity was within the requested window.
+        candidates.sort(key=lambda issue: (sources.parse_timestamp(issue.get("updated")) or before) >= before)
+        if len(candidates) > max_issues and jira_cfg.get("_report_limits") is not None:
+            jira_cfg["_report_limits"].add("Jira comments")
     found = {}
     asked = 0
     for issue in candidates:
@@ -157,7 +163,7 @@ def load_for_issues(jira_cfg, issues, cutoff, opts, author=True):
         asked += 1
         try:
             raw = sources.fetch_comments(
-                jira_cfg, key, cutoff=cutoff, limit=per_issue)
+                jira_cfg, key, cutoff=cutoff, limit=per_issue, **({"before": before} if before else {}))
         except Exception:                              # noqa: BLE001
             if jira_cfg.get("_report_limits") is not None:
                 jira_cfg["_report_limits"].add("Jira comments")
@@ -172,10 +178,10 @@ def load_for_issues(jira_cfg, issues, cutoff, opts, author=True):
     return found
 
 
-def attach(cfg, jira_cfg, issues, cutoff, author=True):
+def attach(cfg, jira_cfg, issues, cutoff, author=True, *, before=None):
     """Set `issue['comments']` to the formatted lines, or an empty list."""
     opts = settings(cfg)
-    found = load_for_issues(jira_cfg, issues, cutoff, opts, author=author)
+    found = load_for_issues(jira_cfg, issues, cutoff, opts, author=author, before=before)
     for issue in issues:
         key = _issue_key(issue)
         issue["comments"] = found.get(key) or []

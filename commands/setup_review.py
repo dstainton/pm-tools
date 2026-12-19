@@ -413,4 +413,6 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
             health.remember(cfg, review=not finished)
     except (OSError, SystemExit, ValueError):
         review.say("Check the saved configuration before verification.")
-    review.say("Next: pm doctor --guided")
+    from core.next_steps import command
+    follow = command({"_config_path": path}, "doctor --guided")
+    review.say(f"Next: {follow}" if follow else "Use guided Doctor with this same profile.")

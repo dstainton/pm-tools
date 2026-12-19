@@ -29,7 +29,7 @@ If disconnected, restore the approved connection or account and sync again. [Sch
 
 1. In guided Doctor choose **Explain skipped documents**. Select a small approved root. This checks directory metadata only. Record eligible files, directories checked, skips and unknown descendants. No need to inspect attributes in PowerShell.
 2. Repeat separately for ordinary NTFS, LAN, OneDrive and synchronized SharePoint with approved test files and a known online-only control. Check provider activity. Stop if a placeholder downloads, a link is followed or evidence crosses its root. A pinned reparse point alone cannot prove residency.
-3. Verify an ordinary local copy in Today. Search for a known phrase and check the original. Remove access to the test copy and confirm it is withheld. Record results by provider without sharing file names or content. Use an approved ordinary local copy when residency remains uncertain.
+3. Verify an ordinary local copy with `pm doctor --guided`. Search for a known phrase and check the original. Remove access to the test copy and confirm it is withheld. Record results by provider without sharing file names or content. Use an approved ordinary local copy when residency remains uncertain.
 
 Microsoft describes [file attributes](https://learn.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants), [reparse tags](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-point-tags) and [placeholder states](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetplaceholderstatefromattributetag). Pinning expresses intent. Data can still be incomplete or unverified. Recall on open may appear only during directory enumeration.
 

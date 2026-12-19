@@ -45,7 +45,7 @@ def preview(action):
         print("  " + json.dumps(action["body"], indent=2).replace("\n", "\n  "))
 
 
-def should_write(args):
+def should_write(args, *, prompt="Send this to Jira? [y/N] "):
     """True when the user confirmed; False on --dry-run; exits if unsafe."""
     if getattr(args, "dry_run", False):
         print("\n--dry-run: nothing was sent.")
@@ -55,16 +55,19 @@ def should_write(args):
     if not sys.stdin.isatty():
         sys.exit("Refusing to write: stdin is not a terminal. "
                  "Re-run with --yes to confirm, or --dry-run to preview.")
-    reply = input("\nSend this to Jira? [y/N] ").strip().lower()
+    try:
+        reply = input("\n" + prompt).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        reply = ""
     if reply in ("y", "yes"):
         return True
     print("Cancelled. Nothing was sent.")
     return False
 
 
-def execute(cfg, action):
-    """Send one action and return the response JSON (or {})."""
-    jira = cfg["jira"]
+def send_action(cfg, action):
+    """Send exactly once. Preserve status, headers and bytes for the caller."""
+    jira = cfg.get("jira") or {}
     if action.get("url"):
         url = action["url"]
     else:
@@ -74,17 +77,19 @@ def execute(cfg, action):
     if action.get("auth") == "none":
         auth = None
     else:
-        auth = (jira["email"], jira["api_token"])
-    timeout = 60
-    if method == "PUT":
-        resp = sources.send("PUT", url, json=action.get("body") or {},
-                            auth=auth, headers=headers, timeout=timeout)
-    elif method == "POST":
-        resp = sources.send("POST", url, json=action.get("body") or {},
-                             auth=auth, headers=headers, timeout=timeout)
-    else:
+        service = cfg[action.get("auth", "jira")]
+        auth = (service["email"], service["api_token"])
+    if method not in ("PUT", "POST"):
         sys.exit(f"Unsupported write method {method}.")
+    resp = sources.send(method, url, json=action.get("body") or {}, mutation=True,
+                        auth=auth, headers=headers, timeout=60)
     resp.raise_for_status()
+    return resp
+
+
+def execute(cfg, action):
+    """Jira mutations may succeed without returning content."""
+    resp = send_action(cfg, action)
     if not resp.content:
         return {}
     try:
@@ -93,7 +98,7 @@ def execute(cfg, action):
         return {}
 
 
-def log_write(cfg, action, result=None, error=None):
+def log_write(cfg, action, result=None, error=None, *, outcome=None):
     path = paths.write_log_path(cfg)
     record = {
         "at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -103,12 +108,15 @@ def log_write(cfg, action, result=None, error=None):
         "kind": action.get("kind"),
         "ok": error is None,
     }
+    if outcome:
+        record["outcome"] = outcome
+        record["destination"] = action["destination"]
     if error:
         record["error"] = explain(error) if isinstance(error, BaseException) else "Write unconfirmed"
     if result and isinstance(result, dict):
-        if result.get("key"):
+        if not outcome and result.get("key"):
             record["created"] = result.get("key")
-        if result.get("id") and action.get("kind", "").startswith("publish"):
+        if action.get("auth") == "confluence" and str(result.get("id", "")).isdigit():
             record["published"] = result.get("id")
     with resources.guard(path, "audit log"), open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(record) + "\n")

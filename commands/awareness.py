@@ -174,7 +174,8 @@ def daily(cfg, args, bundle, actions, knowledge_status):
         for row in rows if full else rows[:count]:
             lines.append("  " + knowledge_cli._safe(row))
         if not full and len(rows) > count:
-            lines.append(f"  {len(rows) - count} more. Use pm today --all.")
+            bundle["more_matters"] = True
+            lines.append(f"  {len(rows) - count} more.")
 
     records = scoped_registers(cfg, {}, {}, current_only=True)
     if not cfg.get("registers"):
@@ -218,7 +219,7 @@ def daily(cfg, args, bundle, actions, knowledge_status):
     try:
         active = notes(cfg, args, include_global=True)
         follow = [n for n in active if n.get("follow_up")]
-        lines.append(f"  Private inbox | {len(active)} active, {len(follow)} follow-ups. See pm inbox.")
+        lines.append(f"  Private inbox | {len(active)} active, {len(follow)} follow-ups.")
         groups = {"Global reminders": [], "Scoped reminders": []}
         for n in follow:
             timing = inbox.reminder(n, dt.date.today())

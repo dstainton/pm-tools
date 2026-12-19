@@ -24,9 +24,9 @@ import yaml
 # Lists and maps that hold the user's own data. The template has examples.
 USER_DATA = ("config_version", "products", "workstreams", "registers", "file_roots")
 # Checked by their own validators. Every key under them is optional.
-FREE_FORM = USER_DATA + ("prompts", "queries", "conventions",
+FREE_FORM = USER_DATA + ("perspective", "role", "prompts", "queries", "conventions",
                          "definition_of_done")
-SECRET_KEYS = ("api_token", "client_secret", "webhook", "api_key")
+SECRET_KEYS = ("api_token", "client_secret", "webhook", "teams_webhook", "api_key", "password", "token", "secret")
 
 # Shipped defaults that a later release changed. A file that still has one
 # of these was never edited there.
@@ -261,18 +261,17 @@ def has_placeholder(value):
 
 
 def is_secret(path):
-    return bool(path) and path[-1] in SECRET_KEYS
+    return any(str(key).lower().replace("-", "_") in SECRET_KEYS for key in path)
 
 
 def shown(value, path=()):
     """A value as the user would type it. Secrets are hidden."""
-    if is_secret(path) and isinstance(value, str) and value \
-            and not value.startswith("${ENV:") and not has_placeholder(value):
+    if is_secret(path) and value:
         return "(hidden)"
+    if isinstance(value, (list, dict)):
+        # An endpoint collection can contain further credentials at any depth.
+        return f"{len(value)} entries (values hidden)"
     text = value_text(value)
-    if isinstance(value, (list, dict)) and len(text) > 80:
-        return f"a list of {len(value)} entries" if isinstance(value, list) \
-            else f"a mapping of {len(value)} keys"
     return text
 
 
@@ -700,7 +699,7 @@ def summary(report, template_text, data=None):
                    "Copy them from the template:")
         for path in report.by_hand:
             value = lookup(template, path)[1]
-            out.append(f"- `{dotted(path)}` = {value_text(value)}")
+            out.append(f"- `{dotted(path)}` = {shown(value, path)}")
         out.append("")
     if report.renamed:
         out.append("Old names that still work:")

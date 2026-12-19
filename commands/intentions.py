@@ -1,9 +1,6 @@
-"""Small, private Today menu. Delegate each task to the regular parser and handler."""
-import sys
-import uuid
-
+"""Private selection of a stored task or refresh target."""
 from commands import inbox, maintenance, setup
-from core import diagnostics, health, private_context, progress
+from core import health, private_context
 
 
 def _input(label):
@@ -39,23 +36,11 @@ def resume(cfg):
     label, name, saved_kind = maintenance.choose("Saved privately. Reopening rechecks current evidence.",
                                                   [(row[0], row) for row in saved])
     if maintenance.choose(label, [("Reopen", True), ("Forget this selection", False)]):
-        def reopen():
-            if saved_kind == "meeting":
-                return maintenance.invoke(cfg, "brief", "--reopen", name)
-            return maintenance.invoke(cfg, "knowledge", "resume", name)
-        reopen()
-        if health.summary(cfg) and maintenance.consent("Review incomplete coverage and return to this selection?"):
-            maintenance.invoke(cfg, "doctor", "--guided")
-            return reopen()
-        return
+        if saved_kind == "meeting":
+            return maintenance.invoke(cfg, "brief", "--reopen", name)
+        return maintenance.invoke(cfg, "knowledge", "resume", name)
     if maintenance.consent("Forget this selection only? Sources and notes stay unchanged."):
         maintenance.invoke(cfg, "knowledge", "forget", name, "--yes")
-
-
-def _save_args(flag):
-    if maintenance.consent("Keep this selection privately for later?"):
-        return [flag, "saved-" + uuid.uuid4().hex[:12]]
-    return []
 
 
 def refresh(cfg):
@@ -132,128 +117,4 @@ def refresh(cfg):
         state = health.inspect(cfg).get(source, {})
         if state.get("held"):
             print("Saved investigations still exclude unverified records.")
-            maintenance.recheck(cfg, source)
-
-
-def home(cfg):
-    from core import paths, state, knowledge
-    from pathlib import Path
-    checkpoint = state.load_checkpoint(paths.changes_path(cfg))
-    if checkpoint and checkpoint.get("_through"):
-        print("Catch-up comparison saved through " + maintenance.cli._safe(checkpoint["_through"]))
-    count = len(private_context.catalogue(cfg))
-    follow = sum(bool(n.get("follow_up") and not n.get("dropped")) for n in inbox._load(cfg)["notes"])
-    if count or follow:
-        print(f"Saved questions or meetings {count}. Confirmed follow-ups {follow}.")
-    if (Path(paths.local_dir(cfg)) / "knowledge.sqlite").is_file():
-        with knowledge.connect(cfg) as db:
-            job = knowledge.last_refresh(db)
-        if job:
-            print("Last background check " + job["result"] + " • " + (job["finished"] or job["started"]))
-
-
-def perform(cfg, task):
-    if task == "refresh":
-        return refresh(cfg)
-    invoke = maintenance.invoke
-    if task in ("daily", "lint", "ready", "me", "assess"):
-        return invoke(cfg, task)
-    if task == "signin":
-        return maintenance.action(cfg, "signin", [], {})
-    if task == "setup":
-        return invoke(cfg, "setup", "--guided")
-    if task == "question":
-        question = _input("What do you want to find in authorized evidence?")
-        return invoke(cfg, "knowledge", "ask", " " + question, *_save_args("--save"))
-    if task == "resume":
-        return resume(cfg)
-    if task == "repair":
-        return invoke(cfg, "doctor", "--guided")
-    if task == "sources":
-        source = maintenance.choose("Add or change a source", [("Folder", "folder"),
-                                      ("Confluence", "wiki"), ("Product or workstream", "setup")])
-        return maintenance.action(cfg, source, [], {})
-    if task in ("note", "follow"):
-        text = _input("What should the note say?")
-        extra = ["--follow-up"] if task == "follow" else []
-        if task == "follow" and not maintenance.consent("Keep this follow-up in your inbox?"):
-            return
-        return invoke(cfg, "note", *extra, "--", text)
-    if task == "meeting":
-        audience = _input("Meeting name")
-        topic = setup._ask("Private topic to check (optional) ")
-        extra = ["--topic=" + topic] if topic else []
-        return invoke(cfg, "brief", "--facts", "--for=" + audience, *extra, *_save_args("--save-private"))
-    if task in ("decision", "risk"):
-        question = _input("What decision do you want to understand?") if task == "decision" else "outstanding risks"
-        # Python 3.9 cannot resume an optional positional after intervening flags.
-        value = " " + question if question.startswith("-") else question
-        return invoke(cfg, "knowledge", "ask", value, "--lexical", *_save_args("--save"))
-    if task == "away":
-        return invoke(cfg, "changes")
-    if task == "director":
-        return invoke(cfg, "report", "--facts", "--audience", "leadership")
-    products = cfg.get("products") or []
-    if not products:
-        return invoke(cfg, "assess")
-    selected = maintenance.choose("Product", [(p.get("name") or p["abbrev"], p["abbrev"]) for p in products])
-    return invoke(cfg, "report", "--facts", "--product=" + selected)
-
-
-TASKS = [
-    ("Resume saved work or follow-ups", "resume"), ("Catch up after time away", "away"),
-    ("Prepare for a meeting", "meeting"), ("Refresh information or read a current issue or page", "refresh"),
-    ("Remember something", "note"), ("Fix a problem or verify coverage", "repair"),
-    ("Capture a commitment", "follow"), ("Understand a decision", "decision"),
-    ("Review outstanding risks in local evidence", "risk"), ("Understand my product", "product"),
-    ("Include or change a knowledge source", "sources"), ("Brief my director", "director"),
-    ("Prepare for Daily Scrum", "daily"), ("Find refinement gaps", "lint"),
-    ("Check planning readiness", "ready"), ("See my assigned work", "me"),
-    ("Search authorized knowledge", "question"), ("Change setup or enable local AI", "setup"),
-]
-
-
-def available_tasks(cfg):
-    if cfg.get("workstreams"):
-        return TASKS
-    # Preserve shortcuts for capture and recovery before the first daily view.
-    return [TASKS[0], ("Assess the Jira project", "assess"), ("Continue setup for Today", "setup"),
-            *TASKS[3:9], TASKS[-2], TASKS[10]]
-
-
-def run(cfg, args):
-    if (not setup._tty() or not sys.stdout.isatty() or args.json or args.product or args.workstream
-            or args.cached or args.refresh or args.all or args.out):
-        sys.exit("Use pm today --guided in a private terminal without scope or output options.")
-    progress.finish()
-    while True:
-        task = None
-        try:
-            cfg = maintenance.reloaded(cfg)
-            warning = health.summary(cfg)
-            if warning:
-                print(maintenance.cli._safe(warning))
-            try:
-                home(cfg)
-            except (Exception, SystemExit):
-                print("Some private context could not be read. Check storage before saving changes.")
-            task = maintenance.choose("What would you like to do?", available_tasks(cfg), sign_in=True)
-            try:
-                perform(cfg, task)
-            except maintenance.Back:
-                continue
-        except (maintenance.Back, EOFError, KeyboardInterrupt):
-            return
-        except SystemExit as error:
-            if task in (None, "signin"):
-                raise
-            if isinstance(error.code, str):
-                print(maintenance.cli._safe(error.code))
-            elif error.code:
-                print("Task incomplete. Review the result above.")
-        except diagnostics.InputError as error:
-            print(maintenance.cli._safe(error))
-        except Exception as error:
-            print(diagnostics.explain(error))
-            if not maintenance.consent("Return to Today?"):
-                return
+            print("Review outstanding checks with pm doctor --guided.")
