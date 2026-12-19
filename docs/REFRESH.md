@@ -1,5 +1,7 @@
 # Get current information
 
+Open `pm task` and choose **Refresh sources or verify current information**. Select a live target to answer an immediate question. For approved local collection, choose the appropriate batch or full check and review its effect first. Use **Continue unfinished checks only** to return after an interruption. **Check source freshness** shows outstanding gaps. **Repair access** opens the recovery choices.
+
 ## In a meeting
 
 Run `pm knowledge sync --issue APP-17` for the fictional Juniper issue. Substitute an authorized issue key. For a guided live check, use `pm doctor --guided`, then **Refresh or read current information**. Pick the target and optionally enter words to find. Enter at a numbered choice cancels.

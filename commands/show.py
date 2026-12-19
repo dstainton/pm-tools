@@ -25,7 +25,7 @@ def run(cfg, args):
     if getattr(args, "product", None) or getattr(args, "workstream", None):
         from core.workstreams import selected_membership
         jql += " AND " + selected_membership(cfg)
-    issues = sources.fetch_jira_detailed(cfg["jira"], jql)
+    issues = sources.fetch_jira_detailed(cfg["jira"], jql, include_links=not getattr(args, "json", False))
     issue = next((item for item in issues if item.get("key") == key), None)
     if issue is None:
         sys.exit(f"No issue {key} returned. Check the key, selected scope and Jira access.")
@@ -44,7 +44,6 @@ def run(cfg, args):
         f"Due: {issue.get('due_date') or 'none'}",
         f"URL: {url}",
     ]
-    text = "\n".join(lines)
     if getattr(args, "json", False):
         import json
         payload = {k: issue.get(k) for k in (
@@ -52,4 +51,21 @@ def run(cfg, args):
             "due_date", "url", "story_points")}
         print(json.dumps(payload, indent=2, default=str))
         return
-    print(text)
+    from core import blocked, workstreams
+    from commands import ready
+    from commands.knowledge import _safe
+    for line in lines:
+        print(_safe(line) if line != shown else line)
+    print("Confirmed blocker marker." if blocked.is_blocked(issue, cfg) else
+          "Blocker check unavailable." if blocked.unavailable(issue, cfg) else "No configured blocker marker.")
+    for detail in ready.context(issue, cfg):
+        print(_safe(detail))
+    print("Parent:", _safe(issue.get("epic") or "unknown"))
+    names = set(issue.get("components", []))
+    print("Components:", _safe(", ".join(sorted(names))) or "none returned")
+    matches = [ws["abbrev"] for ws in cfg.get("_workstreams", [])
+               if names.intersection(workstreams.components_of(ws))
+               and key.startswith(workstreams.project_of(cfg, ws) + "-")]
+    print("Direct component matches:", _safe(", ".join(matches)) or "none. Check parent or query membership.")
+    if not matches and issue.get("epic") and (args.workstream or args.product):
+        print("Jira returned this issue under the selected membership rules. Check inherited scope via the parent.")

@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core import cache as fetch_cache                           # noqa: E402
 from core import helptext as helptext_core                     # noqa: E402
 from core import model as model_core                           # noqa: E402
-from core import progress                                      # noqa: E402
+from core import working, progress                                      # noqa: E402
 from core.config import load_config, filter_workstreams        # noqa: E402
 from core.paths import config_file                          # noqa: E402
 from core.products import filter_by_product                    # noqa: E402
@@ -89,6 +89,12 @@ def _optional_role(explicit=None):
             return None
         if not isinstance(data, dict):
             return None
+        try:
+            resolved = working.resolve(data)
+            if data.get("perspective") or resolved.active:
+                return resolved.effective
+        except (ValueError, AttributeError):
+            return None
         role = data.get("role")
         role = role.strip() if isinstance(role, str) else ""
         return role or None
@@ -136,7 +142,7 @@ def build_parser():
     except PackageNotFoundError:
         installed = "source checkout"
     parser.add_argument("--version", action="version", version="pm-tools " + installed)
-    parser.add_argument("--perspective", choices=VIEWS, help="Change the overview for this visit")
+    parser.add_argument("--perspective", type=working.normalize, choices=VIEWS, help="Change the overview for this visit")
 
     # Options shared by the config-driven subcommands (not init or update).
     common = argparse.ArgumentParser(add_help=False)
@@ -173,6 +179,30 @@ def build_parser():
     sub = parser.add_subparsers(
         dest="command", required=False,
         metavar="{today,do,note,daily,report,brief,doctor,...}")
+
+    p_role = sub.add_parser("role", parents=[help_opts], help="Try, save, schedule, or end a working role")
+    p_role.add_argument("name", nargs="*", help="Working role or back")
+    p_role.add_argument("--config", help="Personal settings file")
+    p_role.add_argument("--starts", help="First local date, YYYY-MM-DD")
+    p_role.add_argument("--ends", help="Last local date, inclusive")
+    p_role.add_argument("--yes", action="store_true", help="Approve this explicit settings change")
+    usage = p_role.add_mutually_exclusive_group()
+    usage.add_argument("--once", action="store_true", help="Show this overview without saving")
+    usage.add_argument("--usual", action="store_true", help="Save the usual working role")
+    task = sub.add_parser("task", parents=[help_opts, common], help="Choose and complete one task")
+    task.add_argument("intent", nargs="*", help="Intention, such as planning or meeting")
+    task.add_argument("--perspective", dest="view", type=working.normalize, choices=VIEWS)
+    task.add_argument("--format", choices=("markdown", "both"), help="Markdown or Markdown with JSON for an update")
+    task.add_argument("--audience", help="Report or meeting audience")
+    task.add_argument("--project", help="Project to assess or search")
+    task.add_argument("--period", choices=("snapshot", "comparison"), help="Use the default period directly")
+    task.add_argument("--since", help="Start on YYYY-MM-DD")
+    task.add_argument("--sprint", nargs="?", const="open", help="Sprint name or identifier")
+    task.add_argument("--days", type=int, help="Number of days")
+    task.add_argument("--issue", help="Issue to inspect")
+    task.add_argument("--for", dest="meeting", help="Meeting name")
+    task.add_argument("--save", help="Private name for the question or meeting")
+    task.add_argument("--facts", action="store_true", help="Use deterministic drafting only")
 
     # init is special: no config needed (it creates one), so no `common`.
     p_init = sub.add_parser("init", parents=[help_opts],
@@ -421,6 +451,8 @@ def build_parser():
                                    "items that fail the ready agreement")
     p_refine.add_argument("--apply", action="store_true",
                           help="Write the kept drafts from the worksheet")
+    p_refine.add_argument("--facts", action="store_true", help="Prepare gaps without generated proposals")
+    p_refine.add_argument("--worksheet", help="Select a saved worksheet for review with --apply")
     p_refine.set_defaults(func=refine.run, needs_config=True)
 
     p_review = sub.add_parser("review", parents=[help_opts, common, write_opts],
@@ -862,7 +894,7 @@ def main():
         sys.exit(explain(error))
 
 
-def _main(argv=None):
+def _main(argv=None, *, journey=False, expected=None):
     configure_stdio()
     parser = build_parser()
     words = list(sys.argv[1:] if argv is None else argv)
@@ -871,6 +903,7 @@ def _main(argv=None):
     # Help is local to this invocation, including nested Doctor calls. Stop
     # before required positionals, authentication or output initialization.
     if any(v in ("--help", "-h") for v in options):
+        view = None
         hints = []
         explicit = None
         it = iter(options)
@@ -879,12 +912,16 @@ def _main(argv=None):
                 arg = next(it, None)
                 if value == "--config":
                     explicit = arg
+                elif arg:
+                    view = working.normalize(arg)
+            elif value.startswith("--perspective="):
+                view = working.normalize(value.partition("=")[2])
             elif value.startswith("--config="):
                 explicit = value.partition("=")[2]
             elif not value.startswith("-"):
                 hints.append(value)
         topic = next((v for v in hints if v != "help"), None)
-        return _help(parser, topic, advanced, explicit)
+        return _help(parser, topic, advanced, explicit, view)
     args = parser.parse_args(words)
     command = args.command
     chosen = selected_config(args)
@@ -894,9 +931,23 @@ def _main(argv=None):
     if command is None and not advanced and credentials.private():
         return home.run(chosen, args.perspective)
     if command in (None, "help"):
-        return _help(parser, getattr(args, "topic", None), advanced, chosen)
+        return _help(parser, getattr(args, "topic", None), advanced, chosen, args.perspective)
     if advanced or args.advanced:
         sys.exit(f"pm {command} -h --advanced lists every flag.")
+    if expected:
+        from core import resources
+        resources.check(chosen, expected)
+    if command in ("task", "role"):
+        from commands import maintenance, role, tasks
+        try:
+            if command == "role":
+                if args.perspective:
+                    sys.exit("Use role NAME --once for one overview.")
+                return role.run(resolve_config_path(chosen), args)
+            return tasks.run(chosen, args)
+        except (maintenance.Back, KeyboardInterrupt, EOFError):
+            print("Stopped. Completed saves remain. Return through Saved work in this profile.")
+            return
     if args.perspective:
         sys.exit("Use pm --perspective for one overview or pm setup --perspective to save.")
     if command == "setup":
@@ -931,12 +982,25 @@ def _main(argv=None):
             args.cached, args.refresh, args.all, args.out)) and credentials.private())
     recover = (command == "doctor" and args.guided and not getattr(args, "yes", False)
                and not getattr(args, "json", False))
-    cfg = credentials.load(config_path) if recover else load_config(config_path)
+    local = command == "note" or command == "inbox" and args.action in ("list", "edit", "drop") and not args.suggest
+    if local or command == "knowledge" and args.action == "resume" and not args.value:
+        from pathlib import Path
+        from core import config
+        cfg = config.parse_config(Path(config_path).read_bytes(), config_path, local=True)
+    else:
+        cfg = credentials.load(config_path) if recover else load_config(config_path)
     if cfg is None:
         return
+    if expected and cfg.get("_revision") != expected:
+        sys.exit("Settings changed during selection. Review the task again.")
     cfg["_selection"] = ("--config" if chosen else "PM_CONFIG" if "PM_CONFIG" in os.environ
                          else "working folder" if config_path == os.path.abspath("config.yaml")
                          else "home" if config_path == os.path.expanduser(config_file()) else "installation")
+    if (not journey and command in ("ready", "refine", "daily", "me", "changes", "triage", "today", "show")
+            and credentials.private() and not getattr(args, "json", False) and not getattr(args, "yes", False)):
+        role = working.resolve(cfg)
+        if role.active:
+            print(role.reminder(cfg))
     # Knowledge verifies source permissions without the operational fetch/model caches.
     if command == "knowledge":
         with progress.running():
@@ -995,10 +1059,10 @@ def _main(argv=None):
               file=sys.stderr if getattr(args, "json", False) else sys.stdout)
 
     with progress.running():
-        args.func(cfg, args)
+        return args.func(cfg, args)
 
 
-def _help(parser, topic, advanced, explicit):
+def _help(parser, topic, advanced, explicit, perspective=None):
     subs = parser._pm_subs
     from core.next_steps import command
     pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
@@ -1013,12 +1077,15 @@ def _help(parser, topic, advanced, explicit):
         page = helptext_core.all_page(subs)
     elif topic == "roles":
         page = helptext_core.roles_page(prefix)
+    elif topic in ("planning", "refinement", "meeting", "meetings", "tasks"):
+        from commands import tasks
+        page = tasks.help_page(topic, prefix)
     elif topic:
         if topic not in subs:
             sys.exit(f"Unknown command {topic}. Run: pm help all")
         page = helptext_core.command_page(subs[topic], topic, advanced)
     else:
-        page = helptext_core.discovery_page(_optional_role(explicit), subs, prefix)
+        page = helptext_core.discovery_page(perspective or _optional_role(explicit), subs, prefix)
     print(page, end="")
 
 

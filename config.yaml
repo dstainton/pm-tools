@@ -402,6 +402,8 @@ state:
 #  5j. Triage — the "waiting on me" queue (`pm triage`)
 # ----------------------------------------------------------------------------
 triage:
+  # The saved queue and its number counter default to state.local_path.
+  # Keep these files together. The daily list is independent.
   unassigned_in_sprint: true
   blocked: true                   # status, label, or a blocked-by link
   mentions_me_within_days: 3
@@ -629,7 +631,10 @@ workstreams:
 #    registers.descendants registers.children
 
 # Who this install writes for when a command is run without --audience.
-# Optional overview setting. Use pm setup --perspective analyst to save.
+# Optional working role. Use pm role to try, save, or schedule cover.
+# One assignment per profile. Dates are inclusive in the local calendar.
+#   acting_role: scrum-master 2027-01-04 2027-01-15
+# An open end is written as open. Use pm role back to cancel.
 #   perspective: mixed
 # Values: mixed, pm, analyst, scrum-master, developer, service-designer.
 # This never changes report audience, scope or permissions.

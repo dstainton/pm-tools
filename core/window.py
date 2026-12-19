@@ -50,6 +50,11 @@ def is_explicit(args):
 def resolve_sprint(sprints, token):
     """Match a number or a name. Ambiguous answers list the candidates."""
     token = "" if token is None else str(token).strip()
+    if token.startswith("id:") and token[3:].isdecimal():
+        matches = [s for s in sources.dedupe_sprints(sprints) if str(s.get("id")) == token[3:]]
+        if len(matches) != 1:
+            raise WindowError("Cannot verify this Sprint ID. Choose a current Sprint or date.")
+        return matches[0]
     if not token or token.lower() == "open":
         active = [s for s in sprints if (s.get("state") or "active") == "active"]
         if not active:

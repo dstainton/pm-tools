@@ -269,7 +269,7 @@ def run(path, revision, location=None):
     return False
 
 
-def load(path, expected=None):
+def load(path, expected=None, resume_read=False):
     repaired = False
     while True:
         try:
@@ -287,7 +287,9 @@ def load(path, expected=None):
         else:
             if expected and cfg["_revision"] != expected:
                 sys.exit("Settings changed. Reopen guided Doctor.")
-            if repaired:
+            if repaired and resume_read:
+                print("Access restored. Continuing the selected read.")
+            elif repaired:
                 print("Access restored. Return to the original task after checking any previous writes.")
                 return None
             return cfg

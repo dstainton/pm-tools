@@ -1,156 +1,23 @@
-# Product manager
+# Product Manager
 
-Open `pm --perspective pm` for one visit. Use `pm setup --perspective pm` to save this view without changing reports.
+Open `pm` for evidence freshness and current concerns. In `pm task`, choose by number or name. Use **Find another task** for anything outside the first list. Each result returns you to the shell.
 
-[Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
+## Prepare for Sprint Planning
 
-Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
+Choose **Prepare for Sprint Planning**, then **Routing**. Read the candidates by Epic. A shared story counts once across the selection. An item can meet the team’s rules and still have an unresolved dependency. For example, APP-17 lacks an estimate and waits on an interface decision. Discuss that decision before making a commitment.
 
-You run pm-tools for the team. The morning screen, the backlog checks, and
-the files other people read all start here. With no `role` set, this is the
-report you get.
+Use the eight-week item rate as history. A rate in items per week cannot tell you how many points fit. Check missing estimates, retrieval limits, and unverified membership. Use all configured workstreams when authorized to check wider overlap and unclaimed work. Stop with the saved plan. The direct equivalent is `pm ready --workstream RT --plan`.
 
-If you use estimates, [check the Jira story point field](../START.md#check-story-points) before relying on readiness or totals.
+## Understand a gap
 
-## A typical morning
+Choose **Inspect an issue** and select an assignment or enter APP-17. Check its parent, status, and blocker marker. If the problem concerns ownership across the project, choose **Assess a project**. The detailed assessment identifies gaps and coverage. Either result stands alone. Shortcuts are `pm show APP-17 --workstream RT` and `pm assess`.
 
-```text
-pm today
-```
+## Start the day or catch up
 
-Only act on a number from the latest successful screen. If the number is 17, use `pm do 17` and review the preview. Numbers can skip. Current risks, dependencies, and personal reminders are separate. [Find and complete a dated follow-up](../EVERYDAY.md#current-matters) without filing a ticket.
+**Review my day** shows existing commitments alongside action numbers. A new list replaces earlier daily numbers. Choose **Review a saved daily action** to preview one. **Catch up on changes** compares the selected scope to its own earlier review. A continuing blocker can appear without a new transition. Use `pm today` or `pm changes --workstream RT`.
 
-Filtered catch-ups keep independent histories. [Save private meeting preparation](../EVERYDAY.md#private-meeting-preparation) for later and review `pm report --facts` before sharing.
+## Explain a risk to leadership
 
-What changed since you last looked:
+Choose **Prepare an update**, Routing, the period, Leadership, and Markdown. Review delivery risks, dates, decision requests, and omissions. An unavailable register leaves approval unresolved. Return to the draft through **Saved work**. Check the actual recipients and destinations before approving distribution. A direct current Sprint draft is `pm report --sprint --workstream RT --facts --audience leadership`.
 
-```text
-pm changes
-pm changes --since 2026-11-01
-```
-
-Check the [current limits](../EVERYDAY.md) before relying on a catch-up.
-`pm changes` lists open decisions visible in the period, issues added to or removed from the
-sprint, new Epics and backlog demand, and new or status-changed risks,
-decision notes, and ADRs. It does not ask the model to write a summary.
-The first run covers `comments.report_days`. A date or a Sprint is a read
-and does not move the memory of the last catch-up. That memory stays on
-this machine.
-
-Catch a thought without leaving what you were doing:
-
-```text
-pm note "customer wants an SSO audit export"
-pm inbox
-```
-
-`pm inbox` is where that note waits until you turn it into a ticket or drop
-it.
-
-## Daily Scrum
-
-```text
-pm daily
-```
-
-What moved since yesterday, comments from that window, and who has what now.
-
-## Before planning
-
-```text
-pm assess
-pm lint --workstream RT
-pm ready --workstream RT
-pm refine --workstream RT
-```
-
-`pm assess` reads every open issue in the project, including issues no
-workstream claims, and writes a Markdown assessment. `pm lint` lists
-missing estimates, parents, and dates. `pm ready` is a pass or fail against
-the team's rules. `pm refine` writes a worksheet of draft titles,
-acceptance criteria, and estimates. Edit the file, then:
-
-For drafting with `pm refine`, use [approved local chat](../../INSTALL.md#local-model). The assessment, lint, and basic readiness checks work without it.
-
-```text
-pm refine --apply --workstream RT
-```
-
-That shows the change and asks before it writes.
-
-## The weekly file, with names
-
-```text
-pm report
-pm report --sprint
-```
-
-`pm report` covers the time since the last product-management report, then
-remembers this run. `pm report --sprint` is the open Sprint and does not
-move that memory. This file names assignees, comment authors, and who
-edited a page. It is the one report that does. It ends with a short
-delivery pulse: issues and story points completed per week, median cycle
-time, open work, and the landing projection. Full tables are `pm metrics`.
-
-One product or one team:
-
-```text
-pm report --product JUN
-pm report --workstream RT --sprint
-```
-
-## Files for other rooms
-
-```text
-pm report --sprint --audience leadership
-pm brief --for "Leadership" --audience leadership
-pm report --audience partner
-pm release-notes --audience partner --since 2026-08-01
-```
-
-`--audience` is for this run only. Your next plain `pm report` is still the
-product-management file.
-
-Before a meeting that is not one of those three shapes:
-
-```text
-pm brief --for "Monthly portfolio review"
-```
-
-After it:
-
-```text
-pm brief --for "Monthly portfolio review" --debrief notes.md
-```
-
-Send a file you have read:
-
-[Check the destination and delivery result](../EVERYDAY.md#check-delivery). Legacy Teams connectors are retired. If delivery is uncertain, check the destination before attempting anything else.
-
-```text
-pm publish ~/.pm-tools/out/weekly_report_leadership_2026-09-28.md
-```
-
-## One ticket
-
-```text
-pm show APP-17
-```
-
-## Your own work
-
-```text
-pm me
-pm me --who "A. Lee"
-pm me --sprint
-```
-
-`pm me` is the open work assigned to the signed-in account, as it stands
-today. It does not compare with a previous date, and it does not move the
-weekly report memory. `pm me --who "A. Lee"` is the same page for someone
-else. That flag is only available when the report shape is `pm`.
-`pm me --sprint` is the work finished and still open in the open Sprint.
-
-Other roles: [leadership](leadership.md), [partner](partner.md),
-[analyst](analyst.md), [developer](developer.md),
-[service designer](service-designer.md).
+[Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

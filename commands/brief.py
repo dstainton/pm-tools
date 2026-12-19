@@ -6,6 +6,7 @@ attention. Debrief asks the local model to turn scribbles into a decision
 list and an action list; `--apply` creates the action tickets after a preview.
 """
 
+from core import artifacts
 from core import resources
 from core.diagnostics import explain
 import contextlib
@@ -657,7 +658,8 @@ def run_prep(cfg, args):
     path = output.place(
         cfg, f"brief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with resources.publishing(checkpoint, expected, path):
+    with artifacts.destination(cfg, args, path, "brief", level, window.get("label"), meeting=audience, checkpoint=checkpoint) as path, \
+            resources.publishing(checkpoint, expected, path):
         with output.required_file(path, checkpoint) as fh:
             fh.write(text)
         terminal.show(text, args)
@@ -669,7 +671,7 @@ def run_prep(cfg, args):
                                  product=args.product, workstream=args.workstream, topic=args.topic,
                                  note=args.note, since=str(window["start"]) if window.get("start") else None,
                                  streams=sorted(w["abbrev"] for w in cfg["_workstreams"]))
-            print("Private selection saved. Recheck with pm brief --reopen NAME.", file=sys.stderr, flush=True)
+            print("Private selection saved. Reopen it from Saved work in this profile.", file=sys.stderr, flush=True)
         sys.stdout.flush()
         if window and window.get("explicit"):
             print(f"Window: {window['label']} (this run does not move the "
@@ -782,8 +784,7 @@ def run_debrief(cfg, args):
         cfg, f"debrief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
     body = render_debrief(audience, notes, extracted)
-    with resources.replacement(out) as fh:
-        fh.write(body)
+    out = artifacts.save(cfg, args, out, body)
     terminal.show(body, args)
     print(f"\nDone. Debrief written to: {out}")
     if not getattr(args, "apply", False):

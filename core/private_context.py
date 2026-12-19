@@ -1,6 +1,6 @@
 """Local, user-named questions and selections. Never store retrieved passages."""
 from core.diagnostics import InputError
-from core import resources
+from core import artifacts, resources
 import json
 import re
 from pathlib import Path
@@ -24,6 +24,8 @@ def save(cfg, name, kind, **data):
     with resources.guard(path, "private selection"):
         if path.exists():
             raise InputError("Name already saved. Choose a different name or use pm knowledge forget NAME --yes.")
+        if cfg.get("_config_path"):
+            data["_owner"] = artifacts.profile(cfg)
         state.save_state(str(path), dict(kind=kind, saved=knowledge.now(), **data))
 
 
@@ -31,7 +33,8 @@ def load(cfg, name, kind):
     path = _path(cfg, name)
     try:
         data = json.loads(path.read_text(encoding="utf8"))
-        if isinstance(data, dict) and data.get("kind") == kind:
+        if (isinstance(data, dict) and data.get("kind") == kind
+                and ("_owner" not in data or data["_owner"] == artifacts.profile(cfg))):
             return data
     except (ValueError, OSError):
         pass
@@ -41,6 +44,9 @@ def load(cfg, name, kind):
 def forget(cfg, name):
     path = _path(cfg, name)
     with resources.guard(path, "private selection"):
+        record = state.load_checkpoint(path)
+        if "_owner" in record and record["_owner"] != artifacts.profile(cfg):
+            raise InputError("Selection unavailable in this profile.")
         path.unlink()
 
 

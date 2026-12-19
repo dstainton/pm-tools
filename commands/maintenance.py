@@ -11,24 +11,50 @@ class Back(Exception):
     pass
 
 
-def choose(title, options, sign_in=False):
+def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=None):
     """Show at most six options at once, including a way back."""
+    from core.working import normalize
+    if not options:
+        print("No matching choices. Check the selected profile and scope.")
+        raise Back
+    all_options = options
     offset = 0
     while True:
         print("\n" + title)
-        rows = options[offset:offset+6]
+        rows = options[offset:offset+page_size]
         for i, (label, _) in enumerate(rows, 1):
             print(f"  {i}. {cli._safe(label)}")
         if sign_in:
             print("  s. Check or restore sign-in")
-        more = len(options) > 6
-        answer = setup._ask("Number" + (", m for more" if more else "") + " or Enter to go back ").lower()
+        more = len(options) > page_size
+        hint = ", m for more, /word to filter" if len(all_options) > page_size else ""
+        label = next((label for label, value in all_options if value == default), default)
+        end = "Enter to go back" if default is None else f"Enter for {cli._safe(label)}"
+        answer = setup._ask(f"Number or name{hint}, {end}, q cancels: ").casefold()
+        if not answer and default is not None:
+            return default
         if not answer or answer == "q":
             raise Back
         if sign_in and answer == "s":
             return "signin"
+        if shortcuts and answer in shortcuts:
+            return answer
+        if answer.startswith("/"):
+            options = [row for row in all_options if answer[1:] in str(row[0]).casefold()]
+            if not options:
+                print("No match. Showing all choices.")
+                options = all_options
+            offset = 0
+            continue
+        if not answer.isdecimal() and answer != "m":
+            hits = [v for label, v in all_options if normalize(answer) == normalize(label)
+                    or (isinstance(v, str) and normalize(answer) == normalize(v))]
+            if not hits:
+                hits = [v for label, v in all_options if answer in str(label).casefold()]
+            if len(hits) == 1:
+                return hits[0]
         if more and answer == "m":
-            offset = offset+6 if offset+6 < len(options) else 0
+            offset = offset+page_size if offset+page_size < len(options) else 0
         elif answer.isdecimal() and len(answer) <= 2 and 1 <= int(answer) <= len(rows):
             return rows[int(answer)-1][1]
         else:
@@ -42,7 +68,8 @@ def consent(prompt):
 def invoke(cfg, *args):
     import pm
     progress.finish()
-    return pm._main(["--config", str(cfg["_config_path"]), *args])
+    return pm._main(["--config", str(cfg["_config_path"]), *args], journey=True,
+                    expected=cfg.get("_revision"))
 
 
 def verify(cfg, source):

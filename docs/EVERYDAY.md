@@ -1,5 +1,9 @@
 # Everyday commands
 
+**Choose by intention.** Open `pm` for current concerns. In `pm task` choose **Review my day**, **Catch up on changes**, or **Triage issues**. Daily priorities and saved commitments can predate the comparison period. Triage has its own numbers. Select the proposal, check the exact payload, and decline or approve. A changed, ambiguous, or replaced action requires a fresh review.
+
+For a team meeting choose **Prepare for Sprint Planning**, **Prepare for refinement**, or **Prepare for Daily Scrum**. Each produces its own result. [Find the outcome you need](JOURNEYS.md) or use the direct commands below.
+
 In a private terminal review the numbered actions from `pm today`. [Read a live issue or page during a meeting](REFRESH.md) even while the index is busy.
 
 Start with `pm`. Use `pm changes` to catch up and `pm knowledge resume` to [reopen saved work](MAINTENANCE.md). Use `pm doctor --guided` for incomplete collection, settings review or deferred verification.

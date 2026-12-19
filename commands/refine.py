@@ -1,21 +1,16 @@
-"""`pm refine` — the refinement queue, with drafts instead of blank fields.
+"""Review failed readiness criteria and approve explicit changes from a bound worksheet."""
 
-Lint finds the gaps. This command drafts a title, acceptance criteria and
-an estimate for each one, writes an editable worksheet, and `--apply`
-sends back only what you left in the file.
-
-`pm review` is kept as a deprecated alias for one release.
-"""
-
-from core.diagnostics import explain
 import datetime as dt
-import os
 import re
 import statistics
 import sys
+import uuid
+from pathlib import Path
 
 from commands import lint, ready, review
-from core import decisions, model, prompts, render, sources, workstreams, writes
+from core import (artifacts, blocked, citations, decisions, model, progress, prompts,
+                  proposals, resources, sources, state, workstreams, writes)
+from core.diagnostics import explain
 
 
 def _median_estimate(closed_points):
@@ -37,15 +32,17 @@ def _closed_points(cfg, ws):
 def _gaps(cfg, ws, store, show_all=False):
     jql = workstreams.scope_jql(cfg, ws, "ready")
     if not jql:
+        cfg["jira"].get("_report_limits", set()).add(ws["abbrev"] + " scope")
         return [], []
-    issues = sources.fetch_jira_detailed(cfg["jira"], jql)
+    issues = sources.fetch_jira_detailed(cfg["jira"], jql, include_links=True)
     inherited = workstreams.uses_component_scope(cfg, ws)
     lint_cfg = cfg.get("lint", {})
     blocking = set((cfg.get("ready") or {}).get(
         "blocking_criteria", list(ready.CRITERION_RULES.keys())))
     out, hidden = [], []
     for issue in issues:
-        verdict = ready.evaluate_issue(issue, lint_cfg, blocking, None, inherited)
+        verdict = ready.evaluate_issue(issue, lint_cfg, blocking, None, inherited,
+                                       max_points=(cfg.get("ready") or {}).get("max_points", 8))
         if verdict["ready"]:
             continue
         findings = lint.check_issue(issue, lint_cfg, inherited)
@@ -53,10 +50,6 @@ def _gaps(cfg, ws, store, show_all=False):
             visible = [f for f in findings if not decisions.is_hidden(store, f)]
             hidden.extend(f for f in findings if decisions.is_hidden(store, f))
             findings = visible
-        if not findings and verdict["ready"]:
-            continue
-        if not findings:
-            continue
         out.append((issue, findings, verdict))
     return out, hidden
 
@@ -85,8 +78,9 @@ def _drafts(cfg, issues):
             cfg["model"], prompts.get(cfg, "refine.titles"),
             "\n".join(f"{i['key']}: {i['summary']}" for i in group)
             + "\n\n" + prompts.get(cfg, "refine.tail"))
-        for obj in data or []:
-            if obj.get("key") and obj.get("title"):
+        for obj in data if isinstance(data, list) else []:
+            if (isinstance(obj, dict) and obj.get("key") in [row["key"] for row in group]
+                    and isinstance(obj.get("title"), str)):
                 titles[obj["key"]] = obj["title"].strip()
     for group in ac_groups:
         model.tick(cfg["model"], "criteria")
@@ -94,8 +88,9 @@ def _drafts(cfg, issues):
             cfg["model"], prompts.get(cfg, "refine.criteria"),
             "\n".join(f"{i['key']}: {i['summary']}" for i in group)
             + "\n\n" + prompts.get(cfg, "refine.tail"))
-        for obj in data or []:
-            if obj.get("key") and obj.get("criteria"):
+        for obj in data if isinstance(data, list) else []:
+            if (isinstance(obj, dict) and obj.get("key") in [row["key"] for row in group]
+                    and isinstance(obj.get("criteria"), str)):
                 criteria[obj["key"]] = obj["criteria"].strip()
     return titles, criteria
 
@@ -108,46 +103,46 @@ def _worksheet_path(cfg, ws, args):
 
 
 def _latest_worksheet(cfg, ws, args):
-    """Newest saved worksheet for this workstream, so --apply works on a later day."""
-    today = _worksheet_path(cfg, ws, args)
-    folder = os.path.dirname(today) or "."
-    pattern = re.compile(r"refine_" + re.escape(ws["abbrev"]) + r"_\d{4}-\d{2}-\d{2}\.md$")
-    try:
-        names = sorted(n for n in os.listdir(folder) if pattern.match(n))
-    except OSError:
-        names = []
-    return os.path.join(folder, names[-1]) if names else None
+    if getattr(args, "worksheet", None):
+        return args.worksheet
+    folder = Path(_worksheet_path(cfg, ws, args)).parent
+    pattern = re.compile(r"refine_" + re.escape(ws["abbrev"]) + r"_\d{4}-\d{2}-\d{2}(?:-v\d+)?\.md$")
+    found = [p for p in folder.iterdir() if pattern.fullmatch(p.name)]
+    if len(found) > 1:
+        sys.exit("Several worksheets found. Select the intended revision in Saved work or use --worksheet.")
+    return str(found[0]) if found else None
+
+
+def _line(text):
+    return " ".join(str(text).splitlines())
 
 
 def build_worksheet(cfg, ws, rows, titles, criteria, estimate):
-    lines = [
-        f"# Refine {ws['abbrev']} {dt.date.today().isoformat()}",
-        "",
-        "Edit or delete any field you disagree with, then:",
-        f"  pm refine --apply -w {ws['abbrev']}",
-        "",
-        "A deleted field is not written. Leave a field as-is to send the draft.",
-        "",
-    ]
-    for issue, findings, _verdict in rows:
+    lines = [f"# Refine {ws['abbrev']} {dt.date.today().isoformat()}",
+             "Review proposed values. Edit or delete a field before approval.",
+             "Blank fields and comments are never sent. Keep the draft reference and issue headings.",
+             "Return through Saved work in this profile to preview changes.", ""]
+    for issue, findings, verdict in rows:
         rules = {f["rule"] for f in findings}
-        lines.append(f"## {issue['key']}")
-        lines.append(f"# was: {issue['summary']}")
+        key = issue["key"]
+        lines.extend([f"## {key}", f"# was: {_line(issue['summary'])}"])
+        for reason in verdict["failed"] + verdict["advisory"]:
+            lines.append(f"# {reason['criterion']}: {_line(reason['reason'])}")
+        for hint in ready.context(issue, cfg):
+            lines.append("# " + _line(hint))
+        if blocked.is_blocked(issue, cfg):
+            lines.append("# Confirmed blocker marker")
         if "vague-title" in rules:
-            lines.append(f"title: {titles.get(issue['key'], issue['summary'])}")
+            lines.append("# Suggested title" if titles.get(key) else "# Enter an improved title")
+            lines.append("title: " + _line(titles.get(key, "")))
         if "missing-acceptance-criteria" in rules:
-            drafted = criteria.get(issue["key"], "")
+            lines.append("# Proposed criteria" if criteria.get(key) else "# Add observable acceptance criteria")
             lines.append("criteria: |")
-            if drafted:
-                for part in drafted.splitlines():
-                    lines.append(f"  {part}")
-            else:
-                lines.append("  Given ...")
-                lines.append("  When ...")
-                lines.append("  Then ...")
+            lines.extend("  " + line for line in criteria.get(key, "").splitlines())
         if "no-estimate" in rules:
-            hint = f"{estimate}" if estimate is not None else ""
-            lines.append(f"estimate: {hint}".rstrip())
+            if estimate is not None:
+                lines.append(f"# Past median {estimate} points. Confirm the team's own estimate.")
+            lines.append("estimate:")
         lines.append("")
     return "\n".join(lines)
 
@@ -168,7 +163,10 @@ def parse_worksheet(text):
             if current and in_criteria:
                 fields[current]["criteria"] = "\n".join(criteria_lines).strip()
             current = match.group(1)
+            if current in fields:
+                sys.exit("Duplicate issue heading. Check the worksheet.")
             fields[current] = {}
+            seen = set()
             in_criteria = False
             criteria_lines = []
             continue
@@ -184,6 +182,9 @@ def parse_worksheet(text):
         if not field:
             continue
         name, value = field.group(1), field.group(2)
+        if name in seen:
+            sys.exit("Repeated field. Keep one proposal per field.")
+        seen.add(name)
         if name == "criteria":
             in_criteria = True
             criteria_lines = [value.lstrip("| ").rstrip()] if value.strip() \
@@ -195,7 +196,7 @@ def parse_worksheet(text):
                     fields[current]["estimate"] = float(value) if "." in value \
                         else int(value)
                 except ValueError:
-                    pass
+                    sys.exit("Invalid estimate. Use a number or leave it blank.")
         else:
             if value.strip():
                 fields[current]["title"] = value.strip()
@@ -204,7 +205,7 @@ def parse_worksheet(text):
     return {k: v for k, v in fields.items() if v}
 
 
-def _apply_one(cfg, args, key, changes, issue):
+def _apply_one(cfg, key, changes, issue):
     fields = {}
     jira = cfg["jira"]
     if changes.get("title") and changes["title"] != issue.get("summary"):
@@ -213,15 +214,26 @@ def _apply_one(cfg, args, key, changes, issue):
         ac_field = jira.get("acceptance_criteria_field") or ""
         body = writes.adf_doc(changes["criteria"])
         if ac_field:
+            if issue.get("acceptance_criteria") or issue.get("_original_criteria"):
+                sys.exit(f"{key} already has criteria. Reconcile them directly in Jira.")
             fields[ac_field] = body
         else:
-            existing = issue.get("description") or ""
-            merged = (existing.rstrip() + "\n\nAcceptance criteria:\n"
-                      + changes["criteria"]).strip()
-            fields["description"] = writes.adf_doc(merged)
+            original = issue.get("_original_description")
+            if original and isinstance(original, dict):
+                if original.get("type") != "doc" or not isinstance(original.get("content"), list):
+                    sys.exit("Cannot preserve the existing description. Edit it in Jira.")
+                fields["description"] = dict(original, content=original["content"] +
+                                             writes.adf_doc("Acceptance criteria:\n" + changes["criteria"])["content"])
+            elif original is None or isinstance(original, str):
+                fields["description"] = writes.adf_doc(((original or "") + "\n\nAcceptance criteria:\n"
+                                                         + changes["criteria"]).strip())
+            else:
+                sys.exit("Cannot verify the existing description.")
     if changes.get("estimate") is not None:
         sp = jira.get("story_points_field")
-        if sp:
+        if not sp or not 0 < changes["estimate"] < float("inf"):
+            sys.exit("Check the estimate and configured Jira field.")
+        if changes["estimate"] != issue["story_points"]:
             fields[sp] = changes["estimate"]
     if not fields:
         return None
@@ -230,88 +242,156 @@ def _apply_one(cfg, args, key, changes, issue):
         description="write the kept drafts")
 
 
+def _fields(issue, findings):
+    rules = {f["rule"] for f in findings}
+    return [field for rule, field in (("vague-title", "title"), ("no-estimate", "estimate"),
+                                      ("missing-acceptance-criteria", "criteria")) if rule in rules]
+
+
+def _read(cfg, ws, path):
+    raw = Path(path).read_text(encoding="utf-8")
+    ids = re.findall(r"^# Draft ([a-f0-9]{32})$", raw, re.M)
+    if len(ids) != 1:
+        sys.exit("Missing or ambiguous draft reference. Prepare a fresh worksheet and compare your edits.")
+    ledger = artifacts.folder(cfg) / ("proposal-" + ids[0] + ".json")
+    record = state.load_checkpoint(ledger)
+    if record.get("binding") != proposals.identity(dict(cfg, _workstreams=[ws])):
+        sys.exit("Draft profile, scope, or configuration changed. Prepare a new draft and reconcile edits.")
+    keys = [k[3:].strip() for k in raw.splitlines() if k.startswith("## ")]
+    if (any(line.startswith("##") and not SECTION_RE.fullmatch(line) for line in raw.splitlines())
+            or any(key not in record["rows"] for key in keys)):
+        sys.exit("Unknown worksheet target. Verify the issue and restore its heading.")
+    return ledger, record, parse_worksheet(raw)
+
+
+def _actions(cfg, ws, record, planned):
+    live = proposals.fresh(dict(cfg, _workstreams=[ws]))
+    jql = workstreams.scope_jql(live, live["_workstreams"][0], "ready")
+    if not jql:
+        sys.exit("No verified workstream membership. Nothing sent.")
+    current = {i["key"]: i for i in sources.fetch_jira_detailed(live["jira"], jql, include_links=True)}
+    proposals.check(live)
+    actions = []
+    for key, changes in planned.items():
+        original = record["rows"].get(key)
+        issue = current.get(key)
+        if not original or not issue or not citations.is_issue_key(key):
+            sys.exit("Invalid target or missing scope membership. Check access and refresh the worksheet.")
+        if key in record["attempted"]:
+            sys.exit(f"{key} already attempted. Check Jira and the audit before preparing another draft.")
+        if (artifacts.digest(issue) != original["source"] or not issue.get("updated") or not issue.get("_record_id")
+                or issue.get("_missing")):
+            sys.exit(f"{key} changed or fields unavailable. Keep your file and compare a fresh draft.")
+        if set(changes) - set(original["fields"]):
+            sys.exit(f"{key} contains fields outside the proposal. Review the original gaps.")
+        if any(re.search(r"(?im)^\s*(?:(?:given|when|then)\s*[: ]?\s*)?(?:\.{3}|…)(?:\s|$)", str(v))
+               for v in changes.values()):
+            sys.exit("Replace instructional placeholders with real content or delete the field.")
+        action = _apply_one(cfg, key, changes, issue)
+        if action:
+            actions.append(action)
+    return actions
+
+
+def apply_sheet(cfg, args, ws, path):
+    revision = resources.revision(path)
+    ledger, record, planned = _read(cfg, ws, path)
+    if not planned:
+        print("No proposed values. Nothing sent.")
+        return
+    actions = _actions(cfg, ws, record, planned)
+    if not actions:
+        print("No material changes. Nothing sent.")
+        return
+    for action in actions:
+        writes.preview(action)
+    if not writes.should_write(args):
+        return
+    with resources.guard(ledger, "worksheet"):
+        if state.load_checkpoint(ledger) != record:
+            sys.exit("Another session used this worksheet. Check the audit.")
+        for action in actions:
+            key = action["key"]
+            if _actions(cfg, ws, record, {key: planned[key]}) != [action]:
+                sys.exit("Proposal changed. Review again.")
+            resources.check(path, revision)
+            record["attempted"].append(key)
+            state.save_state(ledger, record)
+            try:
+                result = writes.execute(cfg, action)
+            except Exception as err:
+                writes.log_write(cfg, action, error=err)
+                sys.exit(f"{key} unconfirmed. {explain(err)} Check Jira before retrying. Earlier sends retained.")
+            writes.log_write(cfg, action, result=result)
+            print(f"{key} Sent.")
+
+
 def run(cfg, args):
     if getattr(args, "command", "") == "review":
-        print("Note: `pm review` is a deprecated alias of `pm refine` "
-              "and will be removed in a later release.\n")
+        print("Note: `pm review` is a deprecated alias of `pm refine`.")
         if not getattr(args, "apply", False):
             return review.run(cfg, args)
-
-    store = decisions.load(cfg)
-    apply = getattr(args, "apply", False)
-    selected = cfg.get("_workstreams") or []
-    if apply:
+    selected = cfg["_workstreams"]
+    if getattr(args, "worksheet", None) and (not args.apply or len(selected) != 1):
+        sys.exit("Choose one workstream and --apply with --worksheet.")
+    cfg = dict(cfg, jira=dict(cfg["jira"], _proposal_fields=True))
+    if args.apply:
         found = [(ws, _latest_worksheet(cfg, ws, args)) for ws in selected]
-        missing = [ws["abbrev"] for ws, path in found if not path]
-        if len(missing) == len(found):
-            sys.exit("No refine worksheet for " + ", ".join(missing) + ". Run "
-                     "`pm refine -w " + missing[0] + "` first, edit the file, "
-                     "then --apply.")
-        for abbrev in missing:
-            print(f"{abbrev}: no worksheet; skipped.")
+        if not any(path for _, path in found):
+            sys.exit("No refine worksheet for " + ", ".join(w["abbrev"] for w in selected) + ". Prepare one first.")
         for ws, path in found:
             if not path:
+                print(f"{ws['abbrev']}: no worksheet; skipped.")
                 continue
-            print(f"{ws['abbrev']}: applying {path}")
-            with open(path, encoding="utf-8") as fh:
-                planned = parse_worksheet(fh.read())
-            jql = workstreams.scope_jql(cfg, ws, "ready")
-            issues = {i["key"]: i for i in
-                      (sources.fetch_jira_detailed(cfg["jira"], jql) if jql else [])}
-            actions = []
-            for key, changes in planned.items():
-                issue = issues.get(key) or {"key": key, "summary": key,
-                                            "description": ""}
-                action = _apply_one(cfg, args, key, changes, issue)
-                if action:
-                    actions.append(action)
-            if not actions:
-                print(f"{ws['abbrev']}: nothing left to write.")
-                continue
-            print(f"{ws['abbrev']}: {len(actions)} update(s)\n")
-            for action in actions:
-                writes.preview(action)
-                print("")
-            if not writes.should_write(args):
-                return
-            for action in actions:
-                try:
-                    writes.execute(cfg, action)
-                    writes.log_write(cfg, action, result={})
-                except Exception as err:           # noqa: BLE001
-                    writes.log_write(cfg, action, error=err)
-                    sys.exit(f"Jira write failed on {action['key']}: {explain(err)}")
-            print("Sent.")
+            print(f"{ws['abbrev']}: reviewing {path}")
+            apply_sheet(cfg, args, ws, path)
         return
 
+    cfg = model.optional_drafting(cfg, args)
+    store = decisions.load(cfg)
     for ws in selected:
-        rows, hidden = _gaps(cfg, ws, store)
+        progress.start("Checking readiness and dependencies for " + ws["abbrev"])
+        limits = set()
+        jira = dict(cfg["jira"], _report_limits=limits)
+        jira.pop("_fetch_cache", None)
+        local = dict(cfg, jira=jira)
+        rows, hidden = _gaps(local, ws, store)
+        if any(not citations.is_issue_key(issue.get("key") or "") for issue, _, _ in rows):
+            sys.exit("Invalid Jira key in the response. Check the source before drafting.")
         if hidden:
-            print(f"  {len(hidden)} finding(s) hidden by earlier decisions.")
+            print(f"{len(hidden)} hidden lint findings. Blocking criteria still apply.")
         if not rows:
-            print(f"{ws['abbrev']}: nothing failing the ready agreement.")
+            print(ready.coverage(limits) or f"{ws['abbrev']}: nothing failing the ready agreement.")
             continue
-        issues = []
-        for issue, findings, verdict in rows:
-            issue = dict(issue)
-            issue["_findings"] = findings
-            issue["_verdict"] = verdict
-            issues.append(issue)
-        rows = [(i, i["_findings"], i["_verdict"]) for i in issues]
+        issues = [dict(issue, _findings=findings) for issue, findings, _ in rows]
+        titles, criteria = {}, {}
+        if not model.facts_only(cfg):
+            titles, criteria = _drafts(cfg, issues)
+        estimate = _median_estimate(_closed_points(local, ws))
+        if limits:
+            estimate = None
+        token = uuid.uuid4().hex
+        root = artifacts.folder(cfg)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        originals = {issue["key"]: dict(source=artifacts.digest(issue), fields=_fields(issue, findings))
+                     for issue, findings, _ in rows}
+        state.save_state(root / ("proposal-" + token + ".json"),
+                         dict(binding=proposals.identity(dict(cfg, _workstreams=[ws])), rows=originals, attempted=[]))
+        notice = ready.coverage(limits) + model.drafting_notice(cfg)
+        text = f"# Draft {token}\n{notice}\n" + build_worksheet(cfg, ws, rows, titles, criteria, estimate)
+        path = artifacts.save(dict(cfg, _workstreams=[ws]), args, _worksheet_path(cfg, ws, args),
+                              text, "worksheet")
         print(f"{len(rows)} ticket(s) fail the ready agreement in {ws['abbrev']}.")
-        titles, criteria = _drafts(cfg, issues)
-        estimate = _median_estimate(_closed_points(cfg, ws))
-        text = build_worksheet(cfg, ws, rows, titles, criteria, estimate)
-        path = _worksheet_path(cfg, ws, args)
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        for issue, findings, _v in rows:
-            rules = ", ".join(sorted({f["rule"] for f in findings}))
-            extra = ""
-            if issue["key"] in titles:
-                extra = f'  → "{titles[issue["key"]]}"'
-            links = render.terminal_links() and not render.plain_requested(args)
-            key = render.issue_cell(issue["key"], issue.get("url"), 8, links)
-            print(f"  {key} {rules}{extra}")
+        if notice:
+            print(notice)
+        for issue, findings, verdict in rows:
+            reasons = ", ".join(f["criterion"] + " (" + f["reason"] + ")" for f in verdict["failed"])
+            print(f"  {issue['key']} {_line(issue['summary'])}: {reasons}")
+            for line in ready.context(issue, cfg):
+                print(line)
+            if blocked.is_blocked(issue, cfg):
+                print("Confirmed blocker marker.")
+            if issue["key"] in titles or issue["key"] in criteria:
+                print("Optional suggestion in the worksheet.")
         print(f"Drafts in {path}")
-        print(f"Edit the file, then:  pm refine --apply -w {ws['abbrev']}")
+        print("Edit the worksheet. Choose Saved work in this profile to review it before sending.")

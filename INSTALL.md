@@ -1,5 +1,7 @@
 # Install or update pm-tools
 
+After installing the unpublished candidate, open `pm` in a fresh terminal outside the checkout. `pm task` lets you choose a first connection or resume work. `pm role` is optional after connection. The two launchers use the same installation. No setup or saved role is required for offline help.
+
 A recipient only needs the reviewed file. For example, the Juniper team can read a routing decision update without installing anything. See [what you can do](README.md#what-you-can-do).
 
 ## What you need

@@ -1,5 +1,7 @@
 # Level 2 | Assignment coverage
 
+This record concerns PR #132. See the [subsequent product completeness review](LEVEL2.md#product-completeness-review) for J01 through J08.
+
 ## Implementation acceptance
 
 On 2026-12-18, product owner Drew Stainton accepted the [Level 2 implementation at 5ee523d](https://github.com/dstainton/pm-tools/commit/5ee523d956431766f41a717973d6342ebfd8ba93) in [PR #132](https://github.com/dstainton/pm-tools/pull/132). Independent review confirmed the final R5 corrections for failed assignment searches and repeated continuation tokens. All findings R1 through R10 are resolved.

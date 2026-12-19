@@ -147,12 +147,14 @@ class InboxWriteError(Exception):
     """A filing attempt reached Jira or its outcome cannot be confirmed."""
 
 
-def apply_action(cfg, args, action):
+def apply_action(cfg, args, action, *, before_send=None):
     """Preview, confirm, send, log. Returns the response or None."""
     action = _fill_current_user(cfg, action)
     preview(action)
     if not should_write(args):
         return None
+    if before_send:
+        before_send(action)
     try:
         result = execute(cfg, action)
     except requests.RequestException as err:

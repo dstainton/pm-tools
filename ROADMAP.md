@@ -2,6 +2,8 @@
 
 ## Authority and status
 
+**Current owner assignment, 2026-12-18.** [Complete the Level 2 user experience](docs/LEVEL2.md#product-completeness-review) reopens product completeness at the merge of PR #132. Task discovery, working roles, coordinated preparation, and safe return to work address J01 through J08. This work awaits independent review. The earlier acceptance and open validation gates remain on record.
+
 **Level 2 accepted, 2026-12-18.** Product owner Drew Stainton accepted [Start with pm](docs/LEVEL2.md) after independent review confirmed resolution of R1 through R10 in [PR #132](https://github.com/dstainton/pm-tools/pull/132). Level 2 simplifies installation and lets people start from an evidence-based overview, complete one task and return to the shell.
 
 The [accepted implementation](docs/LEVEL2-RECHECK.md#implementation-acceptance) remains unpublished at `0.19.0rc1`. [M1.3 independent adoption](docs/ADOPTION.md) and workplace validation remain open. [ADR 0004](docs/decisions/0004-terminal-entry.md) remains proposed. Earlier milestones below retain their original scope.

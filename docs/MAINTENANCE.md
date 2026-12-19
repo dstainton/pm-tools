@@ -1,5 +1,7 @@
 # Returning to work and keeping evidence current
 
+In `pm task`, **Return to saved work** covers notes, commitments, private investigations, meetings, and indexed draft locations. **Repair access** opens guided Doctor. **Restore a sign-in** verifies one service. When a missing variable blocks a selected read, approve its replacement to continue that read. For a failed write, inspect the original system and audit first. A credential repair never resends it.
+
 ## Start with the task
 
 Run `pm` for a read-only overview. Use `pm doctor --guided` to choose one repair. Press **m** for more options. Enter cancels an unfinished choice. Review the outcome and retry only the operation that still needs work.

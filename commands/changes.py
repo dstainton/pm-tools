@@ -8,6 +8,7 @@ The first run uses `comments.report_days` and does not treat the open
 sprint, or the whole backlog, as new.
 """
 
+from core import artifacts
 from core import resources
 from core.diagnostics import explain
 import datetime as dt
@@ -692,7 +693,8 @@ def run(cfg, args):
     out_path = output.place(
         cfg, f"changes_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with resources.publishing(path, expected, out_path):
+    with artifacts.destination(cfg, args, out_path, checkpoint=path) as out_path, \
+            resources.publishing(path, expected, out_path):
         with output.required_file(out_path, path) as fh:
             fh.write(text)
         terminal.show(text, args)
