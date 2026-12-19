@@ -4,7 +4,7 @@ Open `pm` to check the observation window and any missing sources. In `pm task` 
 
 ## Before Daily Scrum
 
-Choose **Prepare for Daily Scrum** and Routing. Review the current Sprint and goal when available, recent movement, current work, and explicit blocker markers. For example, APP-17 moved to review while a certificate check remains blocked. Ask who can resolve it. No visible transition may mean missing observations. Confirm uncertain status with the team. Stop with the screen and dated file. The shortcut is `pm daily --print --workstream RT`.
+Choose **Prepare for Daily Scrum** and Routing. Check the planned end against Jira’s open state before treating a goal as current. Review the available goal, recent movement, current work, and explicit blocker markers. For example, APP-17 moved to review while a certificate check remains blocked. Ask who can resolve it. No visible transition may mean missing observations. Confirm uncertain status with the team. Stop with the screen and dated file. The shortcut is `pm daily --print --workstream RT`.
 
 ## Before Sprint Planning
 

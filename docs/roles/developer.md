@@ -4,7 +4,7 @@ Open `pm` and check coverage. In `pm task` choose **Review my assignments** for 
 
 ## Understand an assignment
 
-Choose Routing, then **My assignments** in the inspection task. Select a displayed title. You can finish without copying an issue key. Read the status, parent, direct component matches, and blocker marker. APP-17 might have no Routing component but belong through its parent. Check membership rules before moving it. Stop at the detail view. The shortcut with a known key is `pm show APP-17 --workstream RT`.
+Choose Routing, then **My assignments** in the inspection task. Select a displayed title. You can finish without copying an issue key. If you choose manual entry, correct a typo, an unknown project, or a key outside the selected scope at the same prompt. Press **q** to leave. Read the status, parent, direct component matches, and blocker marker. APP-17 might have no Routing component but belong through its parent. Check membership rules before moving it. Stop at the detail view. The shortcut with a known key is `pm show APP-17 --workstream RT`.
 
 ## Account for recent work
 

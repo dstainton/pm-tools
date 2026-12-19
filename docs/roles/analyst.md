@@ -10,7 +10,7 @@ Stop with the dated worksheet. `pm refine --workstream RT --facts` gives the sam
 
 ## Reconcile a proposed edit
 
-Keep the reference and issue headings. Type only intended changes in the editable fields. A blank field has no effect. Choose **Review a draft**, then match the scope, date, and file. Review the proposed values and approve only the actual payload. A competing title edit stops the proposal. Keep the worksheet, check the current issue, and reconcile against a fresh draft. After an uncertain send, consult Jira and the local audit before doing anything further. The selection shortcut is `pm task drafts`.
+Keep the reference and issue headings. Type only intended changes in the editable fields. A blank field has no effect. Choose **Review a draft**, then match the scope, date, and file. Review the proposed values and approve only the actual payload. After temporary cover ends, reopen the edited worksheet in the original profile. You can also return early with `pm role back`. A competing title edit stops the proposal. Keep the worksheet, check the current issue, and reconcile against a fresh draft. After an uncertain send, consult Jira and the local audit before doing anything further. The selection shortcut is `pm task drafts`.
 
 ## Resolve a disputed requirement
 

@@ -10,7 +10,7 @@ Stop with the citations. **Return to saved work** lets you select and recheck th
 
 ## Prepare a design review
 
-Choose **Prepare a private meeting brief**. Select the work, period, and Service designer audience. Give the meeting a name, optionally include the routing question and a commitment, and save the selection. Check the changed service documentation and any unverified decisions. Private notes appear only in the private preparation. Choose the saved meeting to recheck it later or the draft to read the earlier file. The shortcut is `pm task meeting`.
+Choose **Prepare a private meeting brief**. Select the work, period, and Service designer audience. Give the meeting a name, optionally include the routing question and a commitment, and save the selection. Check the changed service documentation and any unverified decisions. Private notes appear only in the private preparation. Choose the saved meeting to recheck it later or the draft to read the earlier file. A saved Sprint stays tied to the same ID and calendar period. Confirm changed boundaries with the team before preparing a replacement. The shortcut is `pm task meeting`.
 
 ## Share a reviewed update
 

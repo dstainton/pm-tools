@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Daily actions recheck Jira before preview and after approval, and block repeat attempts. In a private terminal, use `pm task action` to review a new list. Older lists need refreshing.
+- [Level 2 review corrections](docs/LEVEL2.md#independent-review-corrections) cover issue entry, verified Epic ancestry, shared readiness rules, returning to edited worksheets, Sprint dates, draft registration, and scoped guidance.
+
 - [Choose a task](docs/JOURNEYS.md) from `pm task` and use `pm role` to try a role, save a usual role, schedule cover, or return early. The overview stays read-only.
 - Planning groups distinct candidates and identifies gaps, dependencies, and limited coverage. Daily Scrum shows movement and discussion points. Refinement uses the same ready agreement and verifies the original issue before approved changes.
 - Triage numbers refer to saved proposals. Private selection includes ordinary notes and drafts. Local capture works during credential outages. Separate output revisions preserve earlier work. Review [storage and recovery](docs/REFERENCE.md#where-your-files-are) before applying or distributing anything.

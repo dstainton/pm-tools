@@ -310,7 +310,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm role` | Try a working role, set a default, cover a colleague, or return early. |
 | `pm today` | Your morning screen. [Current matters](EVERYDAY.md#current-matters) are read only. `--all` includes private follow-up text, details, mentions and new bugs. |
 | `pm changes` | Compare the current selection with its own last catch-up. `--since` and `--sprint` do not move that memory. |
-| `pm do 17` | Use the number from the latest successful `pm today`. New lists reserve new numbers, so gaps are normal. |
+| `pm do 17` or `pm today --do 17` | Recheck a number from today’s latest successful list in this profile. Add `--dry-run` for preview only. New lists reserve new numbers, so gaps are normal. |
 | `pm show KEY` | One ticket on screen. |
 | `pm note "..."` | Saves a quick note for later. |
 | `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
@@ -411,7 +411,7 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 | Record of Jira writes and delivery attempts | `~/.pm-tools/write-log.jsonl` |
 | Triage actions and counter | `~/.pm-tools/triage.json` and `triage.json.numbers` unless `triage.state_file` overrides the path |
 | Saved draft references and proposal history | `drafts/` under `state.local_path`, separated by profile |
-| Daily actions and counter | `~/.pm-tools/today.json` and `today.json.numbers`. Back up both. |
+| Daily actions, counter, and attempted writes | `~/.pm-tools/today.json` and `today.json.numbers`. Back up both. |
 | Catch-up history | `~/.pm-tools/changes.json` and separate files with suffixes for filtered views |
 | Private questions and meetings | `~/.pm-tools/private/saved-NAME.json`. Forget separately after purging evidence. |
 | Report comparisons | `report_state.json` and profile variants under the output directory |

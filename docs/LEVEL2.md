@@ -17,6 +17,23 @@ The 2026-12-18 follow-up starts at the [PR #132 merge](https://github.com/dstain
 
 Run [the journey regressions](../tests/test_journeys.py) and [safety regressions](../tests/test_task_safety.py) with the [contribution checks](CONTRIBUTING.md). Keep service responses synthetic and external writes mocked. Keep [human adoption](ADOPTION.md), assistive technology, and workplace checks open.
 
+### Independent review corrections
+
+The [reviewed implementation](https://github.com/dstainton/pm-tools/commit/4d3dda2595063e46c174817b73dd4dc665e51ae6) remains the comparison point for [PR #133](https://github.com/dstainton/pm-tools/pull/133). These [regressions](../tests/test_journey_corrections.py) supplement J01 through J08. Independent acceptance and [workplace adoption](ADOPTION.md) remain open.
+
+| Finding | What to check |
+|---|---|
+| J01a | Correct a malformed key and an unconfigured project while retaining SDX, or cancel. |
+| J02a | Change the due date or replace the list during selection. Verify zero sends. Approve unchanged APS-30 once, then check the audit and blocked replay. |
+| J03a | Locate APS-12 under APS-1 and APS-31 under APS-3. Remove parent access and check the unverified group. |
+| J04a | Limit Sprint size to one point. Compare the same ITK issue in Today, Planning, and Refinement with a hidden recommendation and missing field access. |
+| J05a | Edit a worksheet, decline, return from cover, and reopen. Changed credentials, evidence, or settings during approval must still stop submission. |
+| J06a | Select an overdue open Sprint explicitly. Reopen after another starts, then change the original dates. Check the unchanged comparison. |
+| J07a | Block draft storage, interrupt a paired output, and fail registration. Check previous bytes, recovery paths, and the next successful comparison. |
+| J08a | Inspect findings and shortcuts with multiple workstreams and another profile. Factual preparation must stay factual. |
+
+Linux simulation on 2026-12-19 used the installed launchers outside the checkout, disposable profiles, and loopback Jira and Confluence. Across 51 terminal sessions, the checks covered six perspectives, seven report and meeting audiences, 60 and 80 columns, correction, interruption, reopening, privacy, and draft storage recovery. Ten further sessions checked the daily write boundary. The synthetic server received exactly one approved PUT for APS-30. Stale, foreign-profile, and repeated requests sent none. The installed test suite also exercised setup and sign-in recovery with mocks. These checks cannot establish human comprehension or live permissions.
+
 ### Installed walkthrough observations
 
 Linux simulation with disposable profiles, the two installed launchers, synthetic Jira and Confluence, and no chat calls. The comparison used the accepted build and the follow-up on the same loopback backlog at 80 columns. Counts include menu text and progress lines visible to a pseudo-terminal with input echo disabled. Times are single wall-clock samples, including process startup. They cannot predict workplace speed.

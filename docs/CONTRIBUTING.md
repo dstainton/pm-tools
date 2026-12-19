@@ -1,6 +1,6 @@
 # Working on pm-tools
 
-For journey changes, run `python -m unittest tests.test_journeys tests.test_task_safety` before the full suite. Verify the same outcomes from an installed wheel outside the checkout. Begin with `pm`, use disposable profiles and synthetic services, and inspect actual files, targets, and approvals. Record missing human or platform evidence separately.
+For journey changes, run `python -m unittest tests.test_journeys tests.test_task_safety tests.test_journey_corrections` before the full suite. Verify the same outcomes from an installed wheel outside the checkout. Begin with `pm`, use disposable profiles and synthetic services, and inspect actual files, targets, and approvals. Record missing human or platform evidence separately.
 
 [Guide index](README.md) · [Change history](../CHANGELOG.md)
 

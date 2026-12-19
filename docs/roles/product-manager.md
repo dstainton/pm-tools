@@ -4,7 +4,7 @@ Open `pm` for evidence freshness and current concerns. In `pm task`, choose by n
 
 ## Prepare for Sprint Planning
 
-Choose **Prepare for Sprint Planning**, then **Routing**. Read the candidates by Epic. A shared story counts once across the selection. An item can meet the team’s rules and still have an unresolved dependency. For example, APP-17 lacks an estimate and waits on an interface decision. Discuss that decision before making a commitment.
+Choose **Prepare for Sprint Planning**, then **Routing**. Read the candidates by Epic. A subtask can have a Story as its immediate parent. Review any unverified ancestry before relying on the grouping. A shared story counts once across the selection. An item can meet the team’s rules and still have an unresolved dependency. For example, APP-17 lacks an estimate and waits on an interface decision. Discuss that decision before making a commitment.
 
 Use the eight-week item rate as history. A rate in items per week cannot tell you how many points fit. Check missing estimates, retrieval limits, and unverified membership. Use all configured workstreams when authorized to check wider overlap and unclaimed work. Stop with the saved plan. The direct equivalent is `pm ready --workstream RT --plan`.
 
@@ -18,6 +18,6 @@ Choose **Inspect an issue** and select an assignment or enter APP-17. Check its 
 
 ## Explain a risk to leadership
 
-Choose **Prepare an update**, Routing, the period, Leadership, and Markdown. Review delivery risks, dates, decision requests, and omissions. An unavailable register leaves approval unresolved. Return to the draft through **Saved work**. Check the actual recipients and destinations before approving distribution. A direct current Sprint draft is `pm report --sprint --workstream RT --facts --audience leadership`.
+Choose **Prepare an update**, Routing, the period, Leadership, and Markdown. Review delivery risks, dates, decision requests, and omissions. An unavailable register leaves approval unresolved. Return to the draft through **Saved work**. Check the actual recipients and destinations before approving distribution. Check the dates first. A direct draft for the Sprint still open in Jira is `pm report --sprint --workstream RT --facts --audience leadership`.
 
 [Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

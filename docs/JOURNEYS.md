@@ -42,6 +42,12 @@ Use current or future dates when trying these examples. Only one assignment is s
 | Find outstanding risks | Search eligible indexed evidence, including in project-only use. Verify leads against the register. | `pm task risks` |
 | Review product delivery and risks | Choose the product. Read the factual product management draft and verify outstanding risks with owners. | `pm task overview --product JUN` |
 
+## Review a daily action safely
+
+Choose **Review a saved daily action** in the original profile and folder. Check the scope and the proposed values. A preview reads Jira even if the daily screen used a cache. A second check follows approval. Declining leaves the action available while the list and evidence remain current. A stale date, changed issue, unavailable account, ambiguous membership, or incomplete search stops the action. Review your day again after resolving the cause.
+
+If the send was interrupted, check the issue and the local write log. A recorded attempt can mean the process stopped before sending. Generating another list cannot authorize a repeat against that same revision. Reconcile with the issue owner before making any missing change in Jira.
+
 ## Prepare the team
 
 | Choose | Result and stopping point | Shortcut |
@@ -51,7 +57,9 @@ Use current or future dates when trying these examples. Only one assignment is s
 | Prepare for Daily Scrum | Review recent movement, current work, confirmed impediments, Sprint context, and uncertainties on screen. Use the discussion points, then keep the file. | `pm daily --print --workstream RT` |
 | Review a saved daily action | Select from the current profile’s list. Check the issue, payload, and identity before approval. | `pm task action` |
 
-To propose an improvement, edit the displayed worksheet in a text editor. Keep its reference and issue headings. Fill in supported fields or remove a suggestion. In **Review a draft**, choose the worksheet, then review the actual Jira changes. Decline to keep editing. If a colleague changed the record, compare a fresh draft and transfer only the intended edits. Check Jira and the audit after any interruption. Never replay an uncertain send.
+**No Epic** means the visible chain ended without an Epic. **Epic unverified** means the chain could not be established. Check the parent in Jira before grouping that work. Today evaluates the retrieved lint selection. Planning and Refinement evaluate the ready selection. All three use the same blocking criteria and size limit.
+
+To propose an improvement, edit the displayed worksheet in a text editor. Keep its reference and issue headings. Fill in supported fields or remove a suggestion. In **Review a draft**, choose the worksheet, then review the actual Jira changes. Decline to keep editing. Returning from temporary cover or changing your usual working role preserves the file and your edits. Reopen it in the same profile. If a colleague changed the record, compare a fresh draft and transfer only the intended edits. Check Jira and the audit after any interruption. Never replay an uncertain send.
 
 ## Keep private context
 
@@ -62,9 +70,17 @@ To propose an improvement, edit the displayed worksheet in a text editor. Keep i
 | Investigate a decision | Choose scope, ask the question, and optionally give it a short private name. Check citations, currency, authority, and conflicts. | `pm task investigate` |
 | Prepare a private meeting brief | Select scope, period, and audience. Give the meeting a name. Optionally include a question and a note, then bookmark it. Read private material on screen separately from the saved audience file. | `pm task meeting` |
 
+## Choose a period
+
+Choose **Review open Sprints and dates**. Jira can leave a Sprint open past its planned end. Choose it explicitly to work with that period, choose **Another period** to return to the period menu, or press **q** to stop. When Sprint dates cannot be verified, use a calendar date or return after checking access.
+
+Reopening a private Sprint meeting checks its original ID and dates, even after another Sprint opens. A change to those dates requires a new selection. A saved comparison uses the current meeting history. A date selection starts at the saved date. Current issue status and outstanding matters can change between visits.
+
 ## Prepare an update
 
 Choose **Prepare an update**. Select the scope, period, audience, and Markdown alone or Markdown with JSON. A successful default run updates comparison memory for the audience and included workstreams. Explicit periods preserve it. Use Product management, Team, Business analyst, Developer, Service designer, Leadership, or Partner. For a leadership shortcut try `pm task report --workstream RT --audience leadership --period comparison --format markdown`.
+
+If a draft fails, check free space and access to both the output directory and the local `drafts` folder. Preserve any file occupying that folder’s name. Inspect any retained Markdown and JSON privately at the reported location. A partial file can exist outside Saved work. Resolve the storage problem and repeat the same selection. A failed registration leaves the earlier comparison in place.
 
 Stop at the local draft. Later choose **Return to saved work**, **Drafts**, and the desired date, scope, audience, and filename. Review the exact content, completeness, and source permissions. Distribution is separate. Check every configured destination and approve only if each is appropriate. A failure leaves the draft available. Check the audit and each destination before acting. Complete only missing steps at the destination after a partial delivery.
 
