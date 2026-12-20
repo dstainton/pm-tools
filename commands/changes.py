@@ -8,6 +8,7 @@ The first run uses `comments.report_days` and does not treat the open
 sprint, or the whole backlog, as new.
 """
 
+from core import artifacts
 from core import resources
 from core.diagnostics import explain
 import datetime as dt
@@ -16,7 +17,7 @@ import json
 import sys
 
 from core import comments, metrics, output, page_summaries, pages, paths, progress
-from core import registers, report_render, render as markdown, sources, state, terminal, window, workstreams
+from core import registers, report_render, render as markdown, sources, state, terminal, window as periods, workstreams
 
 
 _RECORD_TYPES = ("decision", "risk", "adr")
@@ -188,8 +189,11 @@ def _no_estimate(issue, known):
     return points <= 0
 
 
-def _created_clause(start):
-    return f'created >= "{_date(start).isoformat()}"'
+def _created_clause(start, end=None):
+    clause = f'created >= "{_date(start).isoformat()}"'
+    if end:
+        clause += f' AND created < "{end + dt.timedelta(days=1)}"'
+    return clause
 
 
 def _updated_clause(start):
@@ -198,10 +202,14 @@ def _updated_clause(start):
 
 def _scope(cfg, ws, name, start, **overrides):
     clause = overrides.pop("when", "updated")
-    extra = _created_clause(start) if clause == "created" else _updated_clause(start)
+    end = overrides.pop("end", None)
+    extra = _created_clause(start, end) if clause == "created" else _updated_clause(start)
     options = dict(overrides)
     options["extra_jql"] = extra
-    return workstreams.scope_jql(cfg, ws, name, overrides=options)
+    query = workstreams.scope_jql(cfg, ws, name, overrides=options)
+    if query and end and not workstreams.uses_component_scope(cfg, ws):
+        query = f"({query}) AND {extra}"
+    return query
 
 
 def _stamp(issue, ws):
@@ -259,7 +267,9 @@ def gather(cfg, window, previous):
     """The catch-up. Network happens only after a progress line."""
     start = _date(window.get("start"))
     end = _date(window.get("end")) or dt.date.today()
-    previous = previous or {}
+    explicit = bool(window.get("explicit"))
+    through = end if explicit else None
+    previous = {} if explicit else previous or {}
     streams = list(cfg.get("_workstreams") or [])
     limits = set()
     cfg = dict(cfg, jira=dict(cfg.get("jira") or {}, _report_limits=limits))
@@ -286,7 +296,8 @@ def gather(cfg, window, previous):
 
     total = len(streams)
     for index, ws in enumerate(streams, 1):
-        name = progress.numbered(index, total, f"Reading the open sprint: {ws.get('name') or ws.get('abbrev')}")
+        target = "selected Sprint" if window.get("sprint_id") else "open sprint"
+        name = progress.numbered(index, total, f"Reading the {target}: {ws.get('name') or ws.get('abbrev')}")
         progress.start(name)
         project = workstreams.project_of(cfg, ws)
         if project and project not in projects:
@@ -296,16 +307,13 @@ def gather(cfg, window, previous):
         history = sources.fetch_jira_history(jira, history_jql) if history_jql else []
         progress.note(f"{len(history)} updated")
         if sprint:
-            if window.get("sprint_id"):
-                # Membership, not the update window: who is in this sprint now.
-                open_jql = workstreams.scope_jql(
-                    cfg, ws, "lint",
-                    overrides={"status": "any", "sprint": int(window["sprint_id"])})
-            else:
+            # Current membership alone cannot date a past Sprint addition.
+            open_keys = []
+            if not explicit:
                 open_jql = workstreams.scope_jql(
                     cfg, ws, "lint", overrides={"status": "any", "sprint": "open"})
-            open_keys = sources.fetch_jira_keys(jira, open_jql) if open_jql else []
-            sprint_keys[ws.get("abbrev") or project or ""] = list(open_keys)
+                open_keys = sources.fetch_jira_keys(jira, open_jql) if open_jql else []
+                sprint_keys[ws.get("abbrev") or project or ""] = list(open_keys)
             goal = (sprint.get("goal") or "").strip()
             sid = str(sprint.get("id") or sprint.get("name") or "")
             if sid and sid in prev_goals and (prev_goals.get(sid) or "") != goal:
@@ -322,16 +330,23 @@ def gather(cfg, window, previous):
                     (grouped["pulled"], pulled),
                     (grouped["left"], left)):
                 target.extend(_stamp(issue, ws) for issue in bucket)
+        elif window.get("sprint_id"):
+            limits.add("Sprint membership")
+            progress.note("Sprint unavailable")
         else:
             progress.note("no open sprint")
 
         progress.start(progress.numbered(
             index, total, f"Reading the backlog: {ws.get('name') or ws.get('abbrev')}"))
-        created_jql = _scope(cfg, ws, "lint", start, status="any", when="created")
+        created_jql = _scope(cfg, ws, "lint", start, status="any", when="created", end=through)
         fresh = sources.fetch_jira_detailed(jira, created_jql) if created_jql else []
+        if explicit:
+            if any(not _date(i.get("created")) for i in fresh):
+                limits.add("undated Jira demand")
+            fresh = [i for i in fresh if periods.contains(window, i.get("created"))]
         progress.note(f"{len(fresh)} new")
-        backlog_jql = _scope(cfg, ws, "lint", start, status="open", sprint="none", when="created")
-        future_jql = _scope(cfg, ws, "lint", start, status="open", sprint="future", when="created")
+        backlog_jql = _scope(cfg, ws, "lint", start, status="open", sprint="none", when="created", end=through)
+        future_jql = _scope(cfg, ws, "lint", start, status="open", sprint="future", when="created", end=through)
         backlog_keys = set(sources.fetch_jira_keys(jira, backlog_jql) if backlog_jql else [])
         future_keys = set(sources.fetch_jira_keys(jira, future_jql) if future_jql else [])
         for issue in fresh:
@@ -357,13 +372,13 @@ def gather(cfg, window, previous):
                 demand.append(row)
 
     progress.start("Checking issues with no workstream")
-    unclaimed = _unclaimed(cfg, projects, start, claimed)
+    unclaimed = _unclaimed(cfg, projects, start, claimed, through)
     progress.note(f"{unclaimed} unclaimed")
 
     progress.start("Reading registers")
     errors = []
     try:
-        found, skip_ids = registers.gather(cfg, {"start": start}, previous, tolerate_errors=True)
+        found, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
     except Exception as exc:
         errors.append(f"Reading registers failed: {explain(exc)}")
         found, skip_ids = [], set()
@@ -393,7 +408,7 @@ def gather(cfg, window, previous):
         progress.start(progress.numbered(
             index, total, f"Reading Confluence: {ws.get('name') or ws.get('abbrev')}"))
         try:
-            got = pages.gather(cfg, ws, window={"start": start}, skip_ids=skip_ids, limited=limits)
+            got = pages.gather(cfg, ws, window=window, skip_ids=skip_ids, limited=limits)
         except Exception as exc:
             errors.append(
                 f"Reading Confluence for {ws.get('abbrev') or ws.get('name')} failed: {explain(exc)}")
@@ -425,6 +440,7 @@ def gather(cfg, window, previous):
     if not window.get("explicit") and previous.get("_through"):
         label = f"since {previous.get('_through')}"
     return {
+        "explicit": explicit,
         "label": label,
         "generated": dt.date.today().isoformat(),
         "created": created,
@@ -453,7 +469,7 @@ def gather(cfg, window, previous):
     }
 
 
-def _unclaimed(cfg, projects, start, claimed):
+def _unclaimed(cfg, projects, start, claimed, through=None):
     """New open issues in the project that no workstream's created query returned.
 
     Issues claimed by a workstream that this run did not select are subtracted
@@ -469,11 +485,11 @@ def _unclaimed(cfg, projects, start, claimed):
             continue
         if ws.get("abbrev") in selected:
             continue
-        jql = _scope(cfg, ws, "lint", start, status="any", when="created")
+        jql = _scope(cfg, ws, "lint", start, status="any", when="created", end=through)
         if jql:
             extra.update(sources.fetch_jira_keys(cfg.get("jira") or {}, jql))
     count = 0
-    clause = _created_clause(start)
+    clause = _created_clause(start, through)
     for project in projects:
         jql = f'project = {project} AND {clause} AND statusCategory != Done'
         keys = sources.fetch_jira_keys(cfg.get("jira") or {}, jql)
@@ -543,6 +559,10 @@ def render(payload):
         f"_{label} · Generated {payload.get('generated') or dt.date.today().isoformat()}_",
         "",
     ]
+    if payload.get("explicit"):
+        lines.extend(["Activity uses dated Sprint changes, issue creation and latest document edits. "
+                      "Backlog placement, estimates and outstanding matters reflect current records. "
+                      "Earlier revisions and historical status are unverified.", ""])
     for error in payload.get("errors") or []:
         lines.append(f"Not saved. {error}")
         lines.append("")
@@ -552,7 +572,9 @@ def render(payload):
     nums = counts(payload)
     closing = _count_line(nums)
     if not any(nums.values()):
-        if not payload.get("errors"):
+        if payload.get("explicit"):
+            lines.append("No matching activity observed. " + closing)
+        elif not payload.get("errors"):
             lines.append(f"Nothing changed. {closing}")
         else:
             lines.append(closing)
@@ -678,11 +700,13 @@ def run(cfg, args):
         if project and project not in projects:
             projects.append(project)
     try:
-        resolved = window.resolve(
+        resolved = periods.resolve(
             cfg, args, default_start=last, default_days=days, projects=projects)
-    except window.WindowError as exc:
+    except periods.WindowError as exc:
         sys.exit(str(exc))
     try:
+        if resolved.get("sprint_id"):
+            resolved["label"] = periods.describe(resolved)
         payload = gather(cfg, resolved, previous)
     except Exception as exc:
         progress.finish()
@@ -692,7 +716,8 @@ def run(cfg, args):
     out_path = output.place(
         cfg, f"changes_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with resources.publishing(path, expected, out_path):
+    with artifacts.destination(cfg, args, out_path, checkpoint=path) as out_path, \
+            resources.publishing(path, expected, out_path):
         with output.required_file(out_path, path) as fh:
             fh.write(text)
         terminal.show(text, args)

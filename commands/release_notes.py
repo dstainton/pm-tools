@@ -11,6 +11,7 @@ When the model is down, the command prints the bullets and says so.
 import datetime as dt
 import sys
 
+from core import artifacts
 from core import comments, filters, model, output, prompts, queries, render as render_core, sources, terminal, workstreams
 from core import products as product_core
 
@@ -404,7 +405,6 @@ def run(cfg, args):
     path = output.place(
         cfg, f"release_notes_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path = artifacts.save(cfg, args, path, text)
     terminal.show(text, args)
     print(f"\nDone. Release notes written to: {path}")

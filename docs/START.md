@@ -2,6 +2,10 @@
 
 [Install and connect Jira](../README.md#set-it-up) · [Guide index](README.md)
 
+Open `pm`. Choose **Connect a project** from `pm task`. Paste the approved project URL, verify the destination, supply your email and an approved credential reference, and review the settings before saving. Stop after connection. Assessment, grouping, additional sources, scheduling, and AI are separate choices.
+
+To personalize this profile, choose **Try, change, or schedule a working role** in `pm task` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
+
 ## Continue from the last saved step
 
 Open `pm` in a private terminal outside the checkout. Check the saved scope and warnings. To change one setting use `pm setup`. Enter at a confirmation declines the change. Ctrl+C stops the current step. Check what was saved before repeating a write.
@@ -56,43 +60,16 @@ If an explicit file is missing, restore its path. [Check the settings location](
 
 ## Start each day
 
-```text
-pm today
-```
-
-Check scope, freshness, and incomplete sources. Use `pm today --plain` for simpler text. Wait for a successful result. Only numbered actions can be selected. If the action you want is **17**, type `pm do 17`. Check the ticket and preview before confirming. Cancel if anything looks wrong. A new list gets new numbers. Never use a number from an older list.
+Choose **Review my day** in `pm task`. Select scope, read the priorities, and check omissions. Choose **Review a saved daily action** later to inspect an exact change. Each new daily list reserves new numbers. The direct read is `pm today --plain`.
 
 ## Remember something
 
-```text
-pm note
-pm inbox --find routing
-```
-
-At the prompt enter a synthetic thought such as **Check Juniper routing**. Use the **note number** returned by the inbox. If it is 7, set a review date and deadline using your own dates.
-
-```text
-pm inbox edit 7 --review 2027-03-08 --due 2027-03-12
-pm inbox list 7
-```
-
-The reminder returns on the review date or sooner for a close deadline. When finished, use `pm inbox edit 7 --clear-follow-up` to keep the note without the reminder.
+Choose **Capture a thought** in a private terminal. Check the storage message before typing. **Return to saved work** lets you read it, make it a follow-up, and clear the reminder later. [Inbox recovery](EVERYDAY.md#inbox-recovery) covers interrupted filing.
 
 ## Check a decision
 
-Only after approval for local copies, run `pm knowledge sync`, then `pm knowledge status`. Repeat sync for an unfinished page budget. Replace Juniper with a familiar project or issue.
-
-```text
-pm knowledge ask "What was approved for Juniper?" --lexical
-```
-
-Check the citations and gaps against the originals. An incomplete source or a proposal can leave the answer unresolved. See [approved folders](FILES.md) and [maintenance](AUTOMATION.md#knowledge-refresh).
+Choose **Investigate a decision**. Enter the subject and optionally a private name. Check the authority and date of each citation. With no searchable copy, first review [what you may collect](INVESTIGATE.md).
 
 ## Prepare and report
 
-```text
-pm brief --for "Planning" --facts
-pm report --facts
-```
-
-These commands work without chat. Review the saved files, coverage, and intended recipients. Keep private notes and terminal output separate. For your next session, open `pm` or `pm help`. See [everyday commands](EVERYDAY.md), [role guides](roles/README.md), and [optional inference](../INSTALL.md#local-model).
+Choose **Prepare a private meeting brief** for your own questions. Choose **Prepare an update** for an audience draft. Review saved files and recipients separately. [Everyday work](EVERYDAY.md) · [Role guides](roles/README.md) · [Optional inference](../INSTALL.md#local-model)

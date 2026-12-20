@@ -9,11 +9,12 @@ import datetime as dt
 import json
 import sys
 
+from core import artifacts
 from core import fiscal
 from core import metrics as core
 from core import output
 from core import products as product_core
-from core import progress, render as render_core, sources, statuses, terminal, workstreams
+from core import progress, render as render_core, sources, statuses, terminal, window, workstreams
 
 
 def _history(cfg, project, jql):
@@ -307,8 +308,7 @@ def render_pulse(groups, weeks, year_end="03-31", today=None):
         "",
         "_Done per week, story points per week, median cycle time, and open count. "
         "A landing date is the mean weekly rate, plus or minus one standard "
-        "deviation, and the same window in sprints. It is not a commitment. "
-        "Full detail: `pm metrics`._",
+        "deviation, and the same window in sprints. It is not a commitment._",
         "",
         _fiscal_line(year_end, today),
         "",
@@ -346,13 +346,19 @@ def _sprint_fiscal_line(groups, year_end):
     return f"_{ref}._"
 
 
+def _currency_lines(groups):
+    notes = dict.fromkeys(row["currency"] for _, rows in groups for row in rows if row.get("currency"))
+    return [line for note in notes for line in (note, "")]
+
+
 def render_sprint_context(sprint_name, groups, year_end="03-31"):
     """Sprint delivery for a developer report. No portfolio forecast."""
     year_end = fiscal.canonical(year_end)
-    lines = ["## This sprint", ""]
+    lines = ["## Open Sprint records", ""]
     if sprint_name:
         lines.append(f"_{sprint_name}_")
         lines.append("")
+    lines.extend(_currency_lines(groups))
     fiscal_line = _sprint_fiscal_line(groups, year_end)
     if fiscal_line:
         lines.append(fiscal_line)
@@ -375,10 +381,8 @@ def render_sprint_context(sprint_name, groups, year_end="03-31"):
                 f"{row['carried']} | {unfinished} |")
     lines.append("")
     if not any_sprint:
-        lines.append("_No open sprint._")
+        lines.append("_No single open Sprint verified._")
         lines.append("")
-    lines.append("Sprint review: `pm metrics --sprint`. Full history: `pm metrics`.")
-    lines.append("")
     return "\n".join(lines)
 
 
@@ -407,8 +411,9 @@ def gather_sprint(cfg):
             if project not in seen:
                 sprints = (sources.fetch_active_sprints(cfg["jira"], project)
                            if project else [])
-                seen[project] = sprints[0] if sprints else None
-            sprint = seen.get(project)
+                seen[project] = sprints
+            candidates = seen[project]
+            sprint = candidates[0] if len(candidates) == 1 else None
             if sprint and not sprint_name:
                 sprint_name = sprint.get("name") or ""
             if not sprint:
@@ -416,6 +421,8 @@ def gather_sprint(cfg):
                     "workstream": ws.get("abbrev"),
                     "name": "",
                     "forecast": None,
+                    "currency": (f"{project} has multiple open Sprints. Confirm the team’s selection."
+                                 if candidates else f"No active Sprint verified for {project}."),
                 })
                 continue
             jql = workstreams.scope_jql(
@@ -424,6 +431,9 @@ def gather_sprint(cfg):
             issues = _history(cfg, project, jql)
             snap = core.sprint_snapshot(issues, sprint)
             _mark_estimates(snap, issues)
+            snap["currency"] = f"{project} | {sprint.get('name')} | {window.currency(sprint)}"
+            if window.calendar_state(sprint) != "current":
+                snap["currency"] += ". Confirm the current goal with the team."
             snap["goal"] = (sprint.get("goal") or "").strip()
             snap["workstream"] = ws.get("abbrev")
             rows.append(snap)
@@ -467,6 +477,7 @@ def render_sprint(sprint_name, groups, cfg=None, year_end=None):
         "A forecast is not a commitment._",
         "",
     ]
+    lines.extend(_currency_lines(groups))
     fiscal_line = _sprint_fiscal_line(groups, year_end)
     if fiscal_line:
         lines.append(fiscal_line)
@@ -533,7 +544,7 @@ def render_sprint(sprint_name, groups, cfg=None, year_end=None):
                     lines.append(f"- {item.get('text')}")
                 lines.append("")
     if not any_sprint:
-        lines.append("_No open sprint._")
+        lines.append("_No single open Sprint verified._")
         lines.append("")
     return "\n".join(lines)
 
@@ -552,16 +563,14 @@ def run_sprint(cfg, args):
         path = output.place(
             cfg, f"sprint_metrics_{dt.date.today().isoformat()}.json",
             getattr(args, "out", None))
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, indent=2, default=str)
+        path = artifacts.save(cfg, args, path, json.dumps(payload, indent=2, default=str))
         print(f"\nDone. Sprint metrics written to: {path}")
         return
     text = render_sprint(sprint_name, groups, cfg=cfg, year_end=year_end_of(cfg))
     path = output.place(
         cfg, f"sprint_metrics_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path = artifacts.save(cfg, args, path, text)
     terminal.show(text, args)
     print(f"\nDone. Sprint metrics written to: {path}")
 
@@ -585,8 +594,7 @@ def run(cfg, args):
             getattr(args, "out", None))
         payload = as_json(groups, opts["weeks"])
         payload["audience"] = who
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, indent=2, default=str)
+        path = artifacts.save(cfg, args, path, json.dumps(payload, indent=2, default=str))
         print(f"\nDone. Metrics written to: {path}")
         return
     today = dt.date.today()
@@ -598,7 +606,6 @@ def run(cfg, args):
     path = output.place(
         cfg, f"metrics_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path = artifacts.save(cfg, args, path, text)
     terminal.show(text, args)
     print(f"\nDone. Metrics written to: {path}")

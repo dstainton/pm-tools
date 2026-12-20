@@ -154,9 +154,11 @@ class FirstSession(CliTestCase):
             self.guide("unknown", "1", "Juniper", "7", "jun", "y")
             self.guide("1", "Second", "jun", "sec", "y")
             self.guide("2", "Routing", "rt", "99", "2", "1", "99", "1", "y")
+            self.assertEqual(calls, [self.login[2]] * 3)
             pm._main(["--config", str(self.path), "today"])
         cfg = config.load_config(self.path)
-        self.assertEqual(calls, [self.login[2]] * 3)
+        # Today independently binds its saved actions to the authenticated account.
+        self.assertEqual(calls, [self.login[2]] * 4)
         self.assertEqual([p["abbrev"] for p in cfg["products"]], ["JUN", "SEC"])
         self.assertEqual(cfg["workstreams"][0]["product"], "JUN")
         self.assertTrue(self.path.with_name("today.json").exists())

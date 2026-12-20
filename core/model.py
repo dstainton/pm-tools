@@ -136,7 +136,7 @@ def build_payload(model_cfg, system_prompt, user_content, temperature=None):
 
 BUDGET_MESSAGE = (
     "_The model budget for this run is used up. "
-    "Raise model.total_timeout, or run `pm warm` first._"
+    "Review the available facts and check the time budget for this profile._"
 )
 
 
@@ -203,7 +203,7 @@ def announce(model_cfg, count, what):
               f"Estimate: ~{minutes} minute{'s' if minutes != 1 else ''}.")
     else:
         print(f"{what} — {count} {noun}. "
-              f"Run `pm doctor` once to time the model on this machine.")
+              f"Use the diagnostic check for this profile to measure model speed.")
 
 
 def tick(model_cfg, detail):
@@ -516,6 +516,8 @@ def _item_line(item, names=True):
     status = item.get("status") or ""
     assignee = item.get("assignee") or ""
     extra = []
+    if "sprint_member" in item:
+        extra.append("Sprint member" if item["sprint_member"] else "Current context only")
     if status:
         extra.append(f"Status: {status}")
     if names and assignee:
@@ -625,7 +627,7 @@ def build_grouped_material(epics, loose_pages, comment_budget=6000,
                 f"{(' | ' + signal) if signal else ''}"
             )
         else:
-            lines.append("Not under an Epic")
+            lines.append("No confirmed Epic")
         children, more = _pick_children(epic, max_per_epic)
         for item in children:
             if not room():

@@ -141,7 +141,8 @@ def load_for_issues(jira_cfg, issues, cutoff, opts, author=True, *, before=None)
     if per_issue <= 0 or max_issues <= 0:
         return {}
     excerpt = int(opts.get("excerpt_chars") or 0)
-    candidates = [issue for issue in issues if _updated_inside(issue, cutoff)]
+    candidates = [issue for issue in issues if _updated_inside(issue, cutoff)
+                  or (before and not sources.parse_timestamp(issue.get("updated")))]
     candidates.sort(
         key=lambda issue: sources.parse_timestamp(issue.get("updated"))
         or dt.datetime.min.replace(tzinfo=dt.timezone.utc),

@@ -89,6 +89,21 @@ class RegisterTests(unittest.TestCase):
         self.assertTrue(risk["entries"][0]["high"])
         self.assertEqual(risk["entries"][0]["change"], "new")
 
+    def test_explicit_window_keeps_current_catalogue_separate(self):
+        end = dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=3)
+        period = dict(start=end - dt.timedelta(days=37), end=end, explicit=True)
+        previous = {"_registers": {"decision:5000": {
+            "5002": {"status": "Pending"}, "5009": {"title": "Gone"}}}}
+        found, _ = registers.gather(self.cfg, period, previous)
+        decision, risk = (next(r for r in found if r["type"] == kind) for kind in ("decision", "risk"))
+        self.assertEqual([e["page_id"] for e in decision["entries"]], ["5002"])
+        self.assertFalse(decision["entries"][0]["status_was"])
+        self.assertFalse(decision["root"]["edited_in_window"])
+        self.assertFalse(decision["removed"])
+        self.assertFalse(risk["entries"])
+        self.assertEqual(risk["catalog"][0]["status"], "Open")
+        self.assertFalse(risk["incomplete"])
+
     def test_properties_reads_a_status_macro(self):
         html = _storage("ACCEPTED")
         self.assertEqual(registers.properties(html, ["Status", "Owner"])["Status"], "Accepted")

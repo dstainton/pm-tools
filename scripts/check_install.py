@@ -174,7 +174,12 @@ custom: 17
             resumed = json.loads(run(app, "knowledge", "resume", "routing", "--json"))
             assert resumed["scope"] == {"workstream": "RT", "project": "APP", "source": "jira"}, resumed
             assert resumed["citations"] and resumed["resumed"]["question"] == "routing"
-            assert "APP-1" in run(app, "do", "27", "--dry-run")
+            # The baseline can preview its old unbound row. Newer readers must
+            # retain the bytes and numbers but refuse to treat it as approved evidence.
+            if baseline and stage in ("Before replacement", "Rejected backend", "Rollback"):
+                assert "APP-1" in run(app, "do", "27", "--dry-run")
+            else:
+                run(app, "do", "27", "--dry-run", fail=True)
             run(app, "do", "26", "--dry-run", fail=True)
             assert "08:00" in run(app, "schedule")
             print(stage, "retained work usable", flush=True)

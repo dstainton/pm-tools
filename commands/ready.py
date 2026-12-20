@@ -23,7 +23,7 @@ import datetime as dt
 
 import sys
 
-from core import checklist, model, output, render, sources, terminal, workstreams
+from core import artifacts, blocked, queries, checklist, model, output, render, sources, terminal, workstreams
 from core import products as product_core
 from commands import lint, review
 
@@ -45,12 +45,14 @@ def _positive_points(issue):
     value = issue.get("story_points")
     if value in (None, "", 0, 0.0):
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool):
+        return None
+    if not isinstance(value, (int, float)):
         try:
             value = float(value)
         except (TypeError, ValueError):
             return None
-    if value <= 0:
+    if not 0 < value < float("inf"):
         return None
     return value
 
@@ -83,7 +85,8 @@ def evaluate_issue(issue, lint_cfg, blocking, deep_findings,
 
     failed, advisory = [], []
     if "too-big-for-a-sprint" in blocking:
-        reason = size_failure(issue, max_points)
+        reason = ("Cannot verify Sprint size. Check access to story points."
+                  if issue.get("estimate_unverified") else size_failure(issue, max_points))
         if reason:
             failed.append({"criterion": "too-big-for-a-sprint", "reason": reason})
 
@@ -117,6 +120,12 @@ def evaluate_issue(issue, lint_cfg, blocking, deep_findings,
     }
 
 
+def agreement(cfg, issue, inherited, suggestions=None):
+    settings = cfg.get("ready") or {}
+    return evaluate_issue(issue, cfg.get("lint", {}), set(settings.get("blocking_criteria", CRITERION_RULES)),
+                          suggestions, inherited, max_points=settings.get("max_points", 8))
+
+
 def label_gaps(done_issues, items):
     """Done items missing a Definition of Done label. Reminders are skipped."""
     labeled = [item for item in items if item.get("label")]
@@ -143,6 +152,15 @@ def _checklist_for(cfg, ws):
     return checklist.definition_items(cfg, product)
 
 
+def unique_verdicts(results):
+    by_key = {}
+    for _, verdicts in results:
+        for v in verdicts:
+            if v["key"] not in by_key or not v["ready"]:
+                by_key[v["key"]] = v
+    return list(by_key.values())
+
+
 def build_markdown(cfg, results, deep, reminders=None, gaps=None):
     today = dt.date.today().isoformat()
     mode = "deep (rules + model)" if deep else "fast (rules only)"
@@ -165,7 +183,6 @@ def build_markdown(cfg, results, deep, reminders=None, gaps=None):
     else:
         lines.append("| Workstream | Ready | Not ready | % ready |")
         lines.append("|-----------|------:|----------:|--------:|")
-    g_ready = g_total = 0
     for ws, verdicts in results:
         ready = sum(1 for v in verdicts if v["ready"])
         total = len(verdicts)
@@ -175,8 +192,9 @@ def build_markdown(cfg, results, deep, reminders=None, gaps=None):
                          f"{ws['abbrev']} | {ready} | {total - ready} | {pct} |")
         else:
             lines.append(f"| {ws['abbrev']} | {ready} | {total - ready} | {pct} |")
-        g_ready += ready
-        g_total += total
+    unique = unique_verdicts(results)
+    g_ready = sum(v["ready"] for v in unique)
+    g_total = len(unique)
     g_pct = f"{(100 * g_ready / g_total):.0f}%" if g_total else "—"
     if show_product:
         lines.append(f"| | **Total** | **{g_ready}** | **{g_total - g_ready}** | "
@@ -278,10 +296,7 @@ def _gather_deep(cfg, ws, issues):
 
 
 def _points(issue):
-    points = issue.get("story_points")
-    if isinstance(points, bool) or not isinstance(points, (int, float)):
-        return 0
-    return points if points > 0 else 0
+    return _positive_points(issue) or 0
 
 
 def _recent_throughput(cfg):
@@ -319,33 +334,53 @@ def render_plan(cfg, plan_rows, throughput=None):
     ]
     ready_points = 0
     ready_count = 0
-    refine = []
     by_epic = {}
     blocked_lines = []
     sample = ""
+    members, estimates, dependencies = {}, {}, []
+    for ws, _, issues in plan_rows:
+        for issue in issues:
+            key = issue["key"]
+            members.setdefault(key, set()).add(ws["abbrev"])
+            estimates.setdefault(key, set()).add(_positive_points(issue))
+            dependencies.extend(context(issue, cfg))
+    lines.append("Planning scope: " + ", ".join(w["abbrev"] for w, _, _ in plan_rows))
+    lines.append("Counts use distinct Jira keys. Workstream totals can overlap.")
+    lines.append("Cached observations may be older than Jira. Verify current fields before committing.")
+    for key, names in members.items():
+        if len(names) > 1:
+            lines.append(f"- Shared membership {key}: " + ", ".join(sorted(names)))
+    missing = [k for k, values in estimates.items() if None in values or len(values) > 1]
+    if missing:
+        lines.append("Missing or conflicting estimates: " + ", ".join(missing))
+    selected = {v["key"]: v for v in unique_verdicts([(w, vs) for w, vs, _ in plan_rows])}
     for ws, verdicts, issues in plan_rows:
         by_key = {issue.get("key"): issue for issue in issues}
         for verdict in verdicts:
+            if selected.get(verdict["key"]) is not verdict:
+                continue
+            del selected[verdict["key"]]
             issue = by_key.get(verdict["key"]) or {}
             sample = sample or verdict.get("url") or issue.get("url") or ""
             epic = issue.get("epic") or "No Epic"
-            bucket = by_epic.setdefault(epic, {"ready": [], "not": [], "ws": ws})
+            bucket = by_epic.setdefault(epic, {"ready": [], "not": []})
             points = _points(issue)
             if verdict["ready"]:
                 ready_count += 1
                 ready_points += points
                 bucket["ready"].append((verdict, points))
             else:
-                reasons = "; ".join(
+                reasons = ". ".join(
                     item.get("reason") or item.get("criterion") or ""
                     for item in verdict.get("failed") or [])
+                if points:
+                    reasons = f"{points:g} pt. " + reasons
                 bucket["not"].append((verdict, reasons))
-                refine.append((verdict, reasons, ws))
             if blocked_core.is_blocked(issue, cfg):
                 blocked_lines.append(
                     f"- {_verdict_ref(verdict, issue)} {verdict.get('title') or ''} "
                     f"({ws.get('abbrev')}) is blocked")
-    if any(item.get("estimate_unverified") for _, _, issues in plan_rows for item in issues):
+    if missing or any(item.get("estimate_unverified") for _, _, issues in plan_rows for item in issues):
         lines.append(f"Ready to plan: {ready_count} item(s). Point totals unverified. Check the Jira field.")
     else:
         lines.append(f"Ready to plan: {ready_count} item(s), {ready_points:g} point(s).")
@@ -356,11 +391,12 @@ def render_plan(cfg, plan_rows, throughput=None):
         lines.append("_No items in the ready scope._")
         lines.append("")
     for epic, bucket in by_epic.items():
-        ws = bucket["ws"]
         shown = epic
-        if epic != "No Epic":
+        if epic not in ("No Epic", "Epic unverified"):
             shown = render.markdown_link(epic, render.browse_url(cfg, epic, sample))
-        lines.append(f"**{shown}** ({ws.get('abbrev')})")
+        labels = sorted({name for status in ("ready", "not") for row, _ in bucket[status]
+                         for name in members.get(row["key"], [])})
+        lines.append(f"**{shown}** ({', '.join(labels)})")
         lines.append("")
         if bucket["ready"]:
             lines.append("Ready:")
@@ -374,13 +410,14 @@ def render_plan(cfg, plan_rows, throughput=None):
                 why = f" ({reasons})" if reasons else ""
                 lines.append(f"- {_verdict_ref(verdict)} {verdict.get('title') or ''}{why}")
             lines.append("")
+    blocked_lines.extend(dict.fromkeys(dependencies))
     if blocked_lines:
         lines.append("### Open dependencies")
         lines.append("")
-        lines.extend(blocked_lines[:12])
+        lines.extend(blocked_lines)
         lines.append("")
     if throughput:
-        lines.append("### Recent throughput")
+        lines.append("### Recent throughput over eight weeks")
         lines.append("")
         lines.append("| Workstream | Done per week |")
         lines.append("|------------|-------------:|")
@@ -388,26 +425,83 @@ def render_plan(cfg, plan_rows, throughput=None):
             lines.append(f"| {row['workstream']} | {row['weekly_rate']:.1f} |")
         lines.append("")
         lines.append(
-            "Compare the ready points with this rate yourself. "
+            "Historical items per week cannot establish future capacity or a points budget. "
             "pm-tools does not choose a Sprint load."
         )
         lines.append("")
     else:
         lines.append(
-            "Recent throughput was not available. `pm metrics` has the full history."
+            "Recent throughput was not available. Check history before discussing capacity."
         )
         lines.append("")
     return "\n".join(lines)
 
 
+def context(issue, cfg):
+    key = issue["key"]
+    lines = []
+    if issue.get("criteria_unverified"):
+        lines.append(f"- {key} acceptance criteria field unverified")
+    if issue.get("estimate_unverified"):
+        lines.append(f"- {key} estimate field unverified")
+    if blocked.unavailable(issue, cfg):
+        lines.append(f"- {key} blocker check unavailable")
+    if "links" not in issue:
+        lines.append(f"- {key} dependencies unverified")
+    for link in issue.get("links", []):
+        other = link.get("key") or "unknown target"
+        status = link.get("status_category") or "status unverified"
+        lines.append(f"- {key} {link.get('relation') or 'linked to'} {other} ({status})")
+    return lines
+
+
+def membership(cfg):
+    """Only check project-wide omissions when all its workstreams are in scope."""
+    from commands import assess
+    lines = []
+    for project in assess._projects(cfg):
+        if any(ws not in cfg["_workstreams"] for ws in cfg["workstreams"]
+               if workstreams.project_of(cfg, ws) == project):
+            lines.append(f"{project} unclaimed work and overlap outside the selection are unverified.")
+            continue
+        try:
+            strict = dict(cfg, jira=dict(cfg["jira"], _require_complete_keys=True),
+                          workstreams=[{k: v for k, v in w.items() if not k.startswith("_resolved_")}
+                                       for w in cfg["workstreams"]])
+            claims = assess._claims(strict, project)
+            if claims is None:
+                raise ValueError("No verified workstreams")
+            query = queries.render(cfg, "coverage.open_in_project", project=project)
+            result = sources.search_issues(strict["jira"], query, fields=["key"], with_metadata=True)
+            keys = {r["key"] for r in result["issues"]}
+            unclaimed = sorted(keys - claims.keys())
+            shared = sorted(k for k in keys if len(claims.get(k, [])) > 1)
+            lines.append(f"{project} open inventory checked: {len(keys)}. "
+                         f"Unclaimed: {len(unclaimed)}. Overlap: {len(shared)}.")
+            for label, rows in (("Unclaimed", unclaimed), ("Overlap", shared)):
+                if rows:
+                    lines.append(f"{label} (first 10): " + ", ".join(rows[:10]))
+            if not result["complete"]:
+                lines.append("Incomplete project inventory. Counts cover retrieved keys only.")
+        except Exception:
+            lines.append(f"{project} membership and unclaimed work unverified. Check access and scope.")
+    return lines
+
+
+def coverage(limits):
+    if not limits:
+        return ""
+    return ("Incomplete coverage for " + ", ".join(sorted(limits))
+            + ". Retrieval failed, ended early, or reached a limit. "
+              "Counts cover retrieved work only. Check access and narrow the scope.\n")
+
+
 def run(cfg, args):
-    lint_cfg = cfg.get("lint", {})
-    ready_cfg = cfg.get("ready", {})
-    blocking = set(ready_cfg.get("blocking_criteria",
-                                 list(CRITERION_RULES.keys())))
-    max_points = ready_cfg.get("max_points", 8)
+    from core import progress
     deep = getattr(args, "deep", False)
 
+    limits = set()
+    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits))
     results = []
     plan_rows = []
     reminders = []
@@ -423,12 +517,13 @@ def run(cfg, args):
         jql = workstreams.scope_jql(cfg, ws, "ready")
         if not jql:
             print(f"Skipping {ws['abbrev']}: nothing in its ready scope.")
+            limits.add(ws["abbrev"] + " scope")
             results.append((ws, []))
             continue
 
-        from core import progress
         progress.start(f"Checking readiness: {ws['name']} ({ws['abbrev']})")
-        issues = sources.fetch_jira_detailed(cfg["jira"], jql)
+        jira = dict(cfg["jira"], _readiness=True, _search_label=ws["abbrev"] + " candidates")
+        issues = sources.fetch_jira_detailed(jira, jql, include_links=True)
         component_inherited = workstreams.uses_component_scope(cfg, ws)
 
         deep_map = _gather_deep(cfg, ws, issues) if deep else {}
@@ -436,13 +531,11 @@ def run(cfg, args):
         verdicts = []
         for issue in issues:
             df = deep_map.get(issue["key"]) if deep else None
-            verdicts.append(evaluate_issue(
-                issue, lint_cfg, blocking, df, component_inherited,
-                max_points=max_points))
+            verdicts.append(agreement(cfg, issue, component_inherited, df))
 
         if any(item.get("estimate_unverified") for item in issues):
             print("  Story points unverified. A required estimate must be confirmed to pass. "
-                  "Check field access or use pm setup --guided, More options.")
+                  "Check field access or choose More options in this profile’s guided setup.")
         ready_n = sum(1 for v in verdicts if v["ready"])
         print(f"  {len(issues)} items — {ready_n} ready, "
               f"{len(issues) - ready_n} not ready.")
@@ -458,23 +551,39 @@ def run(cfg, args):
             gaps.extend(label_gaps(done, items))
 
     report = build_markdown(cfg, results, deep, reminders=reminders, gaps=gaps)
-    out_path = output.place(
-        cfg, f"ready_report_{dt.date.today().isoformat()}.md",
-        getattr(args, "out", None))
-    with open(out_path, "w", encoding="utf-8") as fh:
-        fh.write(report)
-    if getattr(args, "plan", False):
-        plan = render_plan(cfg, plan_rows, _recent_throughput(cfg))
-        with open(out_path, "a", encoding="utf-8") as fh:
-            fh.write("\n" + plan)
-        terminal.show(plan, args)
+    planning = getattr(args, "plan", False)
+    purpose = "sprint_plan" if planning else "ready_report"
+    path = output.place(cfg, f"{purpose}_{dt.date.today().isoformat()}.md", getattr(args, "out", None))
+    plan = ""
+    if planning:
+        from core import epics
+        progress.start("Checking Epic ancestry for planning")
+        candidates = [issue for _, _, issues in plan_rows for issue in issues]
+        ancestry = epics.planning_ancestry(cfg, candidates)
+        if "Epic unverified" in ancestry.values():
+            limits.add("Epic ancestry")
+        plan_rows = [(ws, verdicts, [dict(issue, epic=ancestry[issue["key"]]) for issue in issues])
+                     for ws, verdicts, issues in plan_rows]
+        progress.start("Checking delivery history and membership")
+        history_limits = set()
+        history = _recent_throughput(dict(cfg, jira=dict(cfg["jira"], _report_limits=history_limits)))
+        if history_limits:
+            limits.add("delivery history")
+            history = []
+        plan = render_plan(cfg, plan_rows, history) + "\n" + "\n".join(membership(cfg)) + "\n"
+    notice = coverage(limits)
+    out_path = artifacts.save(cfg, args, path, notice + plan + report)
+    if planning:
+        terminal.show(notice + plan, args)
+    elif notice:
+        print(notice)
     print(f"\nDone. Readiness report written to: {out_path}")
 
     fail_under = getattr(args, "fail_under", None)
     if fail_under is not None:
-        total = sum(len(verdicts) for _ws, verdicts in results)
-        ready_n = sum(1 for _ws, verdicts in results
-                      for verdict in verdicts if verdict["ready"])
+        distinct = unique_verdicts(results)
+        total = len(distinct)
+        ready_n = sum(v["ready"] for v in distinct)
         percent = 100.0 if total == 0 else (100.0 * ready_n / total)
-        if percent < fail_under:
+        if limits or percent < fail_under:
             sys.exit(1)

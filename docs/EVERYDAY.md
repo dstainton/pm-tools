@@ -1,5 +1,9 @@
 # Everyday commands
 
+**Choose by intention.** Open `pm` for current concerns. In `pm task` choose **Review my day**, **Catch up on changes**, or **Triage issues**. Daily priorities and saved commitments can predate the comparison period. Triage has its own numbers. Select the proposal, check the exact payload, and decline or approve. A changed, ambiguous, or replaced action requires a fresh review.
+
+For a team meeting choose **Prepare for Sprint Planning**, **Prepare for refinement**, or **Prepare for Daily Scrum**. Each produces its own result. [Find the outcome you need](JOURNEYS.md) or use the direct commands below.
+
 In a private terminal review the numbered actions from `pm today`. [Read a live issue or page during a meeting](REFRESH.md) even while the index is busy.
 
 Start with `pm`. Use `pm changes` to catch up and `pm knowledge resume` to [reopen saved work](MAINTENANCE.md). Use `pm doctor --guided` for incomplete collection, settings review or deferred verification.
@@ -69,7 +73,7 @@ pm brief --reopen routing
 
 The same meeting can keep separate comparisons for different product and workstream selections. Return to the same selection to continue it. Older product-only history stays in place. A partial selection starts separately.
 
-Saving keeps the meeting settings, topic, date and note numbers locally. Reopening reads the sources again and shows current factual preparation privately. It leaves files and comparisons alone. A removed note or unavailable revision may no longer be visible. Remove the selection with `pm knowledge forget routing --yes`.
+Saving keeps the meeting settings, topic, period choice, and note numbers locally. A Sprint selection keeps its Jira ID and dates. Date-only selections in older records cannot establish a Sprint. If you need a specific Sprint, make a new selection. Reopening reads the sources again and shows current factual preparation privately. It leaves files and comparisons alone. A removed note or unavailable revision may no longer be visible. Remove the selection with `pm knowledge forget routing --yes`.
 
 Repeat `--note N` to select more active notes. A topic and notes are independent. A note never supplies search terms. Private preparation goes to standard error, separate from the saved Markdown, meeting memory and publishing. Keep terminal history and captured streams private. Review the file and audience before any distribution. Partner preparation omits the extra Jira list.
 

@@ -17,7 +17,7 @@ class WindowFetchTests(unittest.TestCase):
             seen["cql"] = cql
             return []
 
-        window = {"explicit": True, "start": dt.date(2026, 6, 1), "sprint_id": None}
+        window = {"explicit": True, "start": dt.date(2026, 6, 1), "end": dt.date(2026, 6, 14), "sprint_id": None}
         with patch("core.sources.fetch_jira", return_value=([], 1)), \
              patch("core.sources.fetch_confluence_results", side_effect=fake_fetch), \
              patch("core.sources.fetch_sharepoint", return_value=([], 1)), \
@@ -69,8 +69,27 @@ class WindowFetchTests(unittest.TestCase):
                 {"pages": {}, "comments": {}, "confluence": {}, "sharepoint": {},
                  "jira": {}},
                 {"abbrev": "SDX", "name": "SDX"}, {},
-                {"explicit": True, "start": dt.date(2026, 6, 1), "sprint_id": 10})
+                {"explicit": True, "start": dt.date(2026, 6, 1), "end": dt.date(2026, 6, 14), "sprint_id": 10})
         self.assertEqual(seen["overrides"], {"sprint": 10})
+
+    def test_overlap_and_unverified_ancestry(self):
+        issue = dict(source="Jira", title="Test", key="APS-10", uid="APS-10", parent="APS-99",
+                     issuetype="Story", story_points=3, watch="Open")
+        epic = dict(source="Jira", title="Test", key="APS-1", uid="APS-1", issuetype="Epic", watch="Open")
+        cfg = {"jira": {}, "comments": {"enabled": False}, "pages": {"enabled": False}}
+        ws = {"abbrev": "SDX", "name": "SDX", "jira_jql": "project = APS"}
+        period = dict(explicit=True, sprint_id=10, start=dt.date(2026, 8, 27), end=dt.date(2026, 9, 10))
+        with patch("core.sources.fetch_jira", side_effect=[([issue], 2), ([dict(issue), epic], 4)]), \
+                patch("core.sources.fetch_issues_by_key", return_value=[]), \
+                patch("core.epics.child_counts", return_value={}):
+            row = report.prepare(cfg, ws, {}, period)
+        self.assertEqual(len(row["items"]), 2)
+        self.assertEqual(issue["query_sources"], ["report", "roadmap"])
+        self.assertTrue(issue["sprint_member"])
+        self.assertFalse(epic["sprint_member"])
+        self.assertEqual(row["epics"][-1]["summary"], "No confirmed Epic")
+        totals = report.report_render._story_point_totals([row, row])
+        self.assertEqual((totals["issues"], totals["open"]), (1, 3))
 
     def test_resolve_returns_the_sprint_id(self):
         cfg = {"jira": {}}

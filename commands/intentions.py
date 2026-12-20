@@ -1,6 +1,6 @@
 """Private selection of a stored task or refresh target."""
 from commands import inbox, maintenance, setup
-from core import health, private_context
+from core import artifacts, health, private_context
 
 
 def _input(label):
@@ -12,7 +12,8 @@ def _input(label):
 
 def resume(cfg):
     saved = private_context.catalogue(cfg)
-    notes = [n for n in inbox._load(cfg)["notes"] if n.get("follow_up") and not n.get("dropped")]
+    active = [n for n in inbox._load(cfg)["notes"] if not n.get("dropped")]
+    notes = [n for n in active if n.get("follow_up")]
     items = []
     if health.summary(cfg):
         items.append(("Check maintenance and pending verification", "health"))
@@ -20,22 +21,25 @@ def resume(cfg):
         items.append((f"Confirmed follow-ups ({len(notes)})", "notes"))
     if saved:
         items.append((f"Saved investigations and meetings ({len(saved)})", "saved"))
+    if active:
+        items.append(("All notes and reminders", "inbox"))
+    if artifacts.catalogue(cfg, {"worksheet", "report", "brief"}):
+        items.append(("Drafts, briefs, and worksheets", "drafts"))
     if not items:
         print("No saved selections or pending work found.")
         return
     kind = maintenance.choose("Return to work", items)
+    if kind in ("inbox", "drafts", "notes"):
+        from commands import tasks
+        return tasks.drafts(cfg) if kind == "drafts" else tasks.notes(cfg, commitments=kind == "notes")
     if kind == "health":
         return maintenance.invoke(cfg, "doctor", "--guided")
-    if kind == "notes":
-        rows = [(n.get("title") or n["text"][:90], n) for n in reversed(notes)]
-        note = maintenance.choose("Review a follow-up", rows)
-        print(maintenance.cli._safe(note["text"]))
-        if maintenance.consent("Clear the follow-up and keep this note?"):
-            maintenance.invoke(cfg, "inbox", "edit", str(note["n"]), "--clear-follow-up")
-        return
     label, name, saved_kind = maintenance.choose("Saved privately. Reopening rechecks current evidence.",
                                                   [(row[0], row) for row in saved])
     if maintenance.choose(label, [("Reopen", True), ("Forget this selection", False)]):
+        from commands import credentials
+        if cfg.get("_config_path"):
+            cfg = credentials.load(cfg["_config_path"], expected=cfg["_revision"], resume_read=True)
         if saved_kind == "meeting":
             return maintenance.invoke(cfg, "brief", "--reopen", name)
         return maintenance.invoke(cfg, "knowledge", "resume", name)
@@ -117,4 +121,4 @@ def refresh(cfg):
         state = health.inspect(cfg).get(source, {})
         if state.get("held"):
             print("Saved investigations still exclude unverified records.")
-            print("Review outstanding checks with pm doctor --guided.")
+            print("Review outstanding checks in this profile’s guided Doctor.")

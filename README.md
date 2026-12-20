@@ -13,10 +13,15 @@ pm-tools helps you check the sources behind an update like this one. It runs in 
 
 ## What you can do
 
-- Open `pm` to see a short overview and where the evidence ends. Open `pm help` offline.
-- Connect Jira to assess a project, check readiness or prepare a factual update. No AI is required.
-- With permission to store organizational information, search approved evidence and keep a private record of a question. Check shared inbox locations before capturing a thought.
-- Optionally connect approved local AI for drafting or meaning-based search. Review proposed edits and distribution before approval.
+Remember **`pm`**. It shows the current working role, scope, eligible evidence, and gaps, then returns to the shell. It starts no collection and leaves your action numbers alone.
+
+**Preparing for Sprint Planning?** Open **`pm task`**. Choose **Prepare for Sprint Planning**, then **Routing**. If the choice is off screen, choose **Find another task** and type `/planning`. Read the candidates together by Epic. For example, APP-17 needs an estimate, APP-21 belongs to two teams, and a restricted search leaves the total uncertain. The saved plan keeps the reasons. You can stop there.
+
+- **`pm role`** lets you try a role once, save a usual role, or cover a colleague. Scope and audience stay separate.
+- **`pm ready --workstream RT --plan`** goes directly to the same planning operation. Scripts can keep their existing commands.
+- **`pm help`** works offline. [Choose another task](docs/JOURNEYS.md) for meetings, reports, investigations, notes, or repairs.
+
+The guided routes use fixed rules. Optional, separately authorized local AI can help with writing and search. Choosing a task requires no model.
 
 ## Install
 
@@ -38,10 +43,10 @@ Use the [same wheel instructions](INSTALL.md#macos-or-linux) with your distribut
 
 Open a fresh terminal in your home folder and type `pm`. A new installation says **No project connected**. You can stop here.
 
-1. In a private terminal, run `pm setup`. Paste your authorized Jira Cloud project link, such as `https://example.atlassian.net/projects/APP`. Check the destination before entering your email.
+1. In a private terminal, open `pm task` and choose **Connect a project**. Paste your authorized Jira Cloud project link, such as `https://example.atlassian.net/projects/APP`. Check the destination before entering your email.
 2. Prefer an approved [token variable](docs/REFERENCE.md#keeping-your-token-out-of-the-file). Never type a token into a command. Private paste stores a plain-text token in settings if you approve. Check access, encryption and retention first.
 3. Review the verified project and approve saving. Cancel to discard unfinished answers. Setup returns to the shell.
-4. When ready to save a local assessment, run `pm assess`. Check coverage, omissions and the detailed report path. Project-only use is supported.
+4. When ready, choose **Assess a project** in `pm task`. Check coverage, omissions and the detailed report path. Project-only use is supported.
 
 ### Get your daily view
 
@@ -53,41 +58,32 @@ Open `pm` again tomorrow. It reads eligible local evidence without replacing you
 
 ### Try a task for your role
 
-The overview suggests up to three actions. Use `pm help roles` to change perspective, check coverage or return to the saved view. Your report audience stays separate.
+Choose by number or name in `pm task`. The order follows your working role. Press Enter to leave a menu without a default.
 
-| Task | Command |
-|---|---|
-| [Product manager](docs/roles/product-manager.md) catching up | `pm changes` |
-| [Business analyst](docs/roles/analyst.md) checking acceptance gaps | `pm lint` |
-| [Scrum Master](docs/roles/scrum-master.md) preparing Daily Scrum | `pm daily` |
-| [Developer](docs/roles/developer.md) checking assignments | `pm me` |
-| [Service designer](docs/roles/service-designer.md) checking changes | `pm report --facts --audience service-designer` |
-| Return to private work | `pm knowledge resume` |
-| Check sign-in or coverage | `pm doctor --guided` |
+| Responsibility | Choose | Result |
+|---|---|---|
+| [Product Manager](docs/roles/product-manager.md) | Review my day | Commitments and numbered priorities |
+| [Business Analyst](docs/roles/analyst.md) | Prepare for refinement | Failed criteria and an editable worksheet |
+| [Scrum Master](docs/roles/scrum-master.md) | Prepare for Daily Scrum | Movement, impediments, and discussion points |
+| [Developer](docs/roles/developer.md) | Inspect an issue | Choose an assignment and see its parent and blockers |
+| [Service Designer](docs/roles/service-designer.md) | Investigate a decision | Evidence, contradictions, and outstanding questions |
+| General | Return to saved work | Reopen a note, meeting, investigation, or draft |
 
 Prepare distinct [leadership](docs/roles/leadership.md) and [partner](docs/roles/partner.md) drafts. Check coverage and permission before sharing either file.
 
 ## Find answers and use AI
 
-In a meeting, read one live issue with `pm knowledge sync --issue APP-17`. Substitute your own key.
-Start wider collection only with approval. A live read alone won’t build a searchable copy.
+In a meeting, choose **Refresh sources**, then a live issue or page. A live check leaves the search index unchanged.
 
-**May you keep and index Jira information locally?** If so, collect Jira first and check coverage.
-Replace the Juniper question with one about your project.
-
-```text
-pm knowledge sync --source jira
-pm knowledge status
-pm knowledge ask "Who approved Juniper routing?" --lexical
-```
+With permission to keep organizational evidence locally, choose **Refresh sources** and review the proposed collection before approving. Check coverage. Choose **Investigate a decision** and ask “Who approved Juniper routing?” Enter a private bookmark name if you want to revisit the question.
 
 Open the citations and check dates and authority. If coverage is incomplete or sources disagree,
 leave approval open. [Add Confluence and approved folders](docs/INVESTIGATE.md) to look for the decision.
 Search can include local, network, and synchronized files. Direct SharePoint access supports reports.
 
-Word and link search works without AI. For [local AI](INSTALL.md#local-model), choose **More options**
-in guided setup, then **Local AI**. Choose chat to draft and summarize, or **E** to enable search by meaning.
-Omit `--lexical` to try meaning-based search. Fixed rules compare evidence. Review drafts before sharing.
+Word and link search works without AI. For [local AI](INSTALL.md#local-model), choose **Configure optional local AI**
+in `pm task`. Choose chat to draft and summarize, or **E** to enable search by meaning.
+See [search options](docs/INVESTIGATE.md) for meaning-based search. Fixed rules compare evidence. Review drafts before sharing.
 
 ## Help and next steps
 

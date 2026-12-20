@@ -8,7 +8,8 @@ Reads the workstream list from `cfg['_workstreams']`, which pm.py has already
 narrowed if --workstream was given.
 """
 
-from core import resources
+from core import artifacts
+from core import resources, window as periods
 from core.diagnostics import explain
 import datetime as dt
 import re
@@ -234,7 +235,9 @@ def _leadership_facts(cfg, row, epic_keys):
         return "Other Jira work" if key in by_key else "Work outside this view"
 
     lines = []
-    if row["first_run"]:
+    if row.get("period_note"):
+        lines.append("- Current commitments. No checkpoint comparison.")
+    elif row["first_run"]:
         lines.append("- First Jira snapshot. No prior comparison.")
     else:
         when = f" ({row['compared_from']})" if row.get("compared_from") else ""
@@ -297,7 +300,6 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     def phase(name):
         progress.start(f"{label} — {name}")
 
-    items = []
     idx = 1
     overrides = None
     if window and window.get("sprint_id"):
@@ -306,29 +308,36 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     sprint_jql = workstreams.scope_jql(cfg, ws, "report", overrides=overrides)
     roadmap_jql = workstreams.scope_jql(cfg, ws, "roadmap")
     jira = dict(cfg["jira"], _report_links=cfg.get("_report_privacy") == "leadership")
-    for jql in (sprint_jql, roadmap_jql):
+    from core import filters
+    component_scope = workstreams.uses_component_scope(cfg, ws)
+    if overrides and sprint_jql and not component_scope:
+        sprint_jql = f"({sprint_jql}) AND sprint = {int(overrides['sprint'])}"
+    scope = filters.scope_options(cfg, ws, "report", overrides) if component_scope else (overrides or {})
+    sprint = scope.get("sprint")
+    confirmed = str(sprint).strip().lower() == "open" or str(sprint).isdigit()
+    by_key = {}
+    for origin, jql in (("report", sprint_jql), ("roadmap", roadmap_jql)):
         got, idx = sources.fetch_jira(jira, jql, prefix, idx)
-        items += got
+        for issue in got:
+            row = by_key.setdefault(issue["key"], issue)
+            row.setdefault("query_sources", []).append(origin)
+            row["sprint_member"] = confirmed and "report" in row["query_sources"]
+    items = list(by_key.values())
     if cfg.get("_report_privacy"):
         items = _visible_issues(cfg, items)
     idx = 1
-    from core import pages as page_core
-    page_opts = page_core.settings(cfg)
+    explicit = (window or {}).get("explicit")
+    before = None
     prev_snapshot = previous.get(prefix, {}) if isinstance(previous, dict) else {}
     if not isinstance(prev_snapshot, dict):
         prev_snapshot = {}
-    if window and window.get("explicit") and window.get("start"):
-        cutoff = dt.datetime.combine(
-            window["start"], dt.time.min, tzinfo=dt.timezone.utc)
-        page_since = window["start"]
+    page_window = dict(window or {})
+    if explicit:
+        cutoff, before = periods.comment_bounds(window)
     else:
         cutoff = comments.report_cutoff(prev_snapshot, comments.settings(cfg))
-        page_since = None
-    page_window = dict(window or {})
-    if page_since:
-        page_window["start"] = page_since
-    elif cutoff is not None:
-        page_window.setdefault("start", cutoff.date() if hasattr(cutoff, "date") else cutoff)
+        if cutoff is not None:
+            page_window.setdefault("start", cutoff.date() if hasattr(cutoff, "date") else cutoff)
     phase("reading Confluence")
     got = _read(cfg, "Confluence", [], page_core.gather, cfg, ws, window=page_window, skip_ids=skip_ids,
                            limited=cfg.get("_report_limits"))
@@ -341,8 +350,10 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     if sharepoint.get("enabled") and ws.get("sharepoint_query"):
         phase("reading SharePoint")
     got, idx = _read(cfg, "SharePoint", ([], idx), sources.fetch_sharepoint,
-                     dict(sharepoint, _report_limits=cfg.get("_report_limits")),
+                     dict(sharepoint, _report_limits=cfg.get("_report_limits"), _explicit_period=explicit),
                                         ws.get("sharepoint_query"), prefix, idx)
+    if explicit:
+        got = [page for page in got if page_core.in_period(page, window["start"], window, cfg.get("_report_limits"))]
     items += _report_pages(cfg, got)
     first_run = prefix not in previous
     for item in items:
@@ -354,10 +365,16 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
         phase("reading comments")
     comments.attach(
         cfg, cfg.get("jira") or {}, jira_items,
-        comments.report_cutoff(prev_snapshot, comments.settings(cfg)),
-        author=author)
-    new, changed, dropped = state.compute_changes(prev_snapshot, items)
-    change_block = state.build_change_block(new, changed, [], first_run)
+        cutoff, author=author, before=before)
+    note = ""
+    if explicit:
+        new, changed, dropped = [], [], []
+        note = (f"Activity from {window['start']} through {window['end']} includes dated comments "
+                "and latest document edits only. Jira status, roadmap, child totals and outstanding "
+                "matters are current. Earlier revisions and historical status are unverified.")
+    else:
+        new, changed, dropped = state.compute_changes(prev_snapshot, items)
+    change_block = note or state.build_change_block(new, changed, [], first_run)
     if dropped:
         change_block += "\nPreviously listed material absent. Status unconfirmed."
     epic_rows = epics.build(cfg, ws, items, window, (new, changed, dropped))
@@ -367,6 +384,7 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     progress.finish()
     return {
         "items": items,
+        "period_note": note,
         "change_block": change_block,
         "snapshot": state.snapshot_items(items),
         "first_run": first_run,
@@ -701,6 +719,8 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
             if other:
                 text += ("\n\nOther open decisions (not marked for leadership):\n"
                          + "\n".join(other[:8]))
+        if prepared and prepared[0][1].get("period_note"):
+            text = prepared[0][1]["period_note"] + "\n" + text
         if model.facts_only(cfg):
             summaries.append("")
             continue
@@ -753,7 +773,7 @@ def _partner_facts(cfg, product, streams, by_ws):
                 if (item.get("status_category") or "").lower() == "done":
                     titles.append(item.get("summary") or "")
             if titles:
-                lines.append("  Done this period: " + ", ".join(titles))
+                lines.append("  Currently done: " + ", ".join(titles))
         for item in row.get("items") or []:
             if item.get("source") == "Jira":
                 continue
@@ -848,7 +868,7 @@ def _append_delivery(cfg, report, profile):
             return report
     except Exception as exc:                              # noqa: BLE001
         print(f"Delivery note skipped: {explain(exc)}")
-        return report + "\nDelivery metrics unavailable. Check pm metrics.\n"
+        return report + "\nDelivery metrics unavailable. Review metrics for the same scope and period.\n"
     return report.rstrip() + "\n\n" + extra
 
 
@@ -873,11 +893,37 @@ def _register_records_from(prepared):
 
 
 def _facts(row):
+    if row.get("period_note"):
+        return "Current Jira context and dated activity. No checkpoint comparison."
     if row["first_run"]:
         return "First snapshot. No prior comparison."
     return (f"Observed changes | {len(row['new'])} newly listed, "
             f"{len(row['changed'])} changed, {len(row['dropped'])} absent. "
             "Check absent records at source.")
+
+
+def _source_advice(cfg, args, who, window):
+    """Only teach a replay when it stays local and leaves comparison history intact."""
+    from core import next_steps, report_profiles
+    if (report_profiles.privacy(who) != "pm" or report_profiles.sources_mode(who, args) == "full"
+            or getattr(args, "publish", False)):
+        return
+    shortcut = None
+    if (window.get("explicit") and model.facts_only(cfg) and cfg.get("_config_path")
+            and not getattr(args, "out", None)):
+        period = (f"--sprint id:{int(window['sprint_id'])}" if window.get("sprint_id")
+                  else f"--since {window['start']}")
+        operation = f"report --facts --audience {who} {period} --sources full"
+        if getattr(args, "json", False):
+            operation += " --json"
+        if getattr(args, "plain", False):
+            operation += " --plain"
+        shortcut = next_steps.command(cfg, next_steps.scoped(args, operation))
+    if shortcut:
+        print("For a new factual draft with full source tables, check the period and use\n  " + shortcut)
+    else:
+        print("For full source tables, keep this profile, folder, scope, audience and drafting mode. "
+              "Choose an explicit period to leave comparison history unchanged.")
 
 
 def run(cfg, args):
@@ -895,7 +941,7 @@ def run(cfg, args):
     privacy = profile["privacy"]
     if privacy == "partner" and getattr(args, "publish", False):
         sys.exit("Read a partner report before it leaves. "
-                 "Publish it with: pm publish <file>")
+                 "Review the saved draft in this profile before approving distribution.")
     refs = getattr(args, "leadership_ref", None) or []
     confirmed = getattr(args, "confirm_leadership_sharing", False)
     selection = getattr(args, "leadership_selection", None)
@@ -923,18 +969,19 @@ def run(cfg, args):
     previous = state.load_checkpoint(state_path)
     new_state = dict(previous)   # keep untouched workstreams' memory intact
 
-    from core import window as window_core
     projects = []
     for ws in selected:
         project = workstreams.project_of(cfg, ws)
         if project and project not in projects:
             projects.append(project)
     try:
-        window = window_core.resolve(
+        window = periods.resolve(
             cfg, args, default_start=None, projects=projects)
-    except window_core.WindowError as exc:
+    except periods.WindowError as exc:
         sys.exit(str(exc))
 
+    if window.get("sprint_id"):
+        window["label"] = periods.describe(window)
     if cfg.get("registers"):
         progress.start("Reading registers")
     found_registers, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
@@ -952,7 +999,7 @@ def run(cfg, args):
         if isinstance(prior, dict):
             row["compared_from"] = str(prior.get("_ran_at") or "")[:10]
         stamp_register_entries(row)
-        if not row["first_run"]:
+        if not window["explicit"] and not row["first_run"]:
             print(f"  changes: {len(row['new'])} new, "
                   f"{len(row['changed'])} changed, "
                   f"{len(row['dropped'])} dropped")
@@ -1072,7 +1119,11 @@ def run(cfg, args):
         report += "\nCoverage incomplete. Confirm outstanding requests before sharing.\n"
     if cfg.get("_register_incomplete") and privacy != "partner":
         report += "\n\nRegister coverage incomplete. Check access and search limits.\n"
-    report = _append_delivery(cfg, report, profile)
+    if window["explicit"]:
+        period_note = prepared[0][1]["period_note"] if prepared else "Historical status unverified."
+        report = report.replace("\n", "\n\n" + period_note + "\n", 1)
+    else:
+        report = _append_delivery(cfg, report, profile)
     limited = cfg["_report_limits"] or cfg.get("_dropped_content_types")
     if limited:
         report += "\nSource coverage incomplete. Check Jira, Confluence and configured document sources.\n"
@@ -1097,7 +1148,9 @@ def run(cfg, args):
     out_path = output.place(
         cfg, audience.output_name(cfg, who, dt.date.today().isoformat()),
         getattr(args, "out", None))
-    with resources.publishing(state_path, expected, out_path):
+    advance = not (window.get("explicit") or limited or cfg.get("_register_incomplete"))
+    with artifacts.draft(cfg, args, out_path, "report", who, window.get("label"),
+                         state_path, expected, new_state if advance else None) as out_path:
         with output.required_file(out_path, state_path) as fh:
             fh.write(report)
 
@@ -1108,6 +1161,8 @@ def run(cfg, args):
             else:
                 payload = {"audience": who, "window": window, "products": [],
                            "team_pages": team}
+                if window["explicit"]:
+                    payload["period_note"] = period_note
                 for product, streams in groups:
                     block = {"abbrev": product.get("abbrev") or "", "workstreams": [],
                              "pages": _product_pages(prepared, streams)}
@@ -1125,9 +1180,7 @@ def run(cfg, args):
             if privacy == "pm" and (notice or limited or cfg.get("_register_incomplete")):
                 payload["warnings"] = ([notice] if notice else []) + (
                     ["Source coverage incomplete."] if limited or cfg.get("_register_incomplete") else [])
-            json_path = out_path.replace(".md", ".json")
-            if json_path == out_path:
-                json_path = out_path + ".json"
+            json_path = artifacts.companion(out_path)
             with output.required_file(json_path, state_path) as fh:
                 json.dump(payload, fh, default=str, indent=2)
         if cfg.get("_register_incomplete"):
@@ -1137,18 +1190,18 @@ def run(cfg, args):
         calls = int((cfg.get("model") or {}).get("_calls") or 0)
         hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
         print(f"{calls} model call(s), {hits} already cached.")
-        print(f"\nDone. Report written to: {out_path}")
         shown, rest = terminal.preview(report)
         print()
         terminal.show(shown, args)
         if rest:
             print(f"\n({rest} more lines in the file.)")
         sys.stdout.flush()
-        if not (window.get("explicit") or limited or cfg.get("_register_incomplete")):
-            state.save_state(state_path, new_state)
-            print("Report comparison saved for this audience.")
-        elif window.get("explicit"):
-            print("Explicit window. Report comparison unchanged.")
+    print(f"\nDone. Report written to: {out_path}")
+    if advance:
+        print("Report comparison saved for this audience.")
+    elif window.get("explicit"):
+        print("Explicit window. Report comparison unchanged.")
+    _source_advice(cfg, args, who, window)
     if getattr(args, "publish", False):
         from commands import publish as pub
         print("Local report complete. Starting external publishing.")

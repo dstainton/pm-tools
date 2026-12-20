@@ -212,6 +212,7 @@ def snapshot(cfg, view):
 
 
 def run(explicit, perspective=None):
+    from core import working
     pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
     candidates = [Path(pin).expanduser()] if pin is not None else [
         Path("config.yaml"), Path(paths.config_file()).expanduser()]
@@ -219,12 +220,20 @@ def run(explicit, perspective=None):
     if path is None:
         if pin is not None:
             sys.exit("Selected settings missing. Check --config or PM_CONFIG. No fallback used.")
+        print("Find and complete a task with pm task.")
         print("No project connected. You can read a reviewed report without setup.\n"
               "To work with Jira, have your approved project link ready.\n"
               "Connect and review before saving\n  pm setup --guided\n"
               "Explore offline commands\n  pm help")
         return
     profile = {"_config_path": str(path)}
+    route = command(profile, "task")
+    if pin is None:
+        print("Choose a task or change working role with pm task in this folder.")
+    elif route:
+        print("Choose a task or change role (pm task)\n" + route)
+    else:
+        print("Use pm task with the same selected profile and folder.")
     try:
         if not path.is_file():
             raise ValueError
@@ -242,20 +251,37 @@ def run(explicit, perspective=None):
                for k in ("base_url", "api_token", "email")):
             raise ValueError
         projects = knowledge_sources.projects(cfg)
-        saved = cfg.get("perspective")
-        view = perspective or (saved if isinstance(saved, str) and saved in VIEWS else "mixed")
+        role = working.resolve(cfg, perspective)
+        view = role.effective
         title, purpose, action = VIEWS[view]
     except config.MissingCredential:
+        local = config.parse_config(raw, str(path), local=True)
+        role = working.resolve(local, perspective)
+        print(working.NAMES[role.effective])
+        if role.cover and not perspective:
+            print(role.reminder(local))
         print("Connection saved. A credential is unavailable. No evidence shown.")
         suggest(profile, "Restore sign-in privately", "doctor --guided")
         return
     except (Exception, SystemExit):
         sys.exit("Selected settings incomplete or invalid. Check the file or restore a backup. "
                  "No other settings used. Offline commands: pm help")
+    if role.cover and not perspective:
+        print(role.reminder(cfg))
     profile.update(cfg)
     profile["_config_path"] = str(path)
     streams = len(cfg["workstreams"])
     print(f"{title} | All configured Jira projects ({len(projects)}) | Workstreams {streams}")
+    # Read existing reminder flags only. The normal inbox path helper creates storage.
+    try:
+        file = Path(paths.shared_dir(cfg)) / "inbox.json"
+        if file.is_file() and not file.is_symlink() and file.stat().st_size < 2_000_000:
+            notes = json.loads(file.read_text(encoding="utf-8"))["notes"]
+            count = sum(bool(n.get("follow_up")) and not n.get("dropped") for n in notes)
+            if count:
+                print(f"Open reminders: {count}. Choose Saved work in private.")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        print("Reminder count unavailable.")
     print("Saved scope only. No live check or comparison since your last visit.")
     if view == "service-designer" and "confluence" not in knowledge_sources.configured(cfg):
         print("No Confluence scope. Service documents and approvals may be missing.")

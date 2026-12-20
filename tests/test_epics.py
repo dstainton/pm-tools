@@ -64,7 +64,7 @@ class EpicTests(unittest.TestCase):
             rows = epics.build(
                 {"jira": {}, "membership": {"epic_types": ["Epic"]}},
                 {"abbrev": "SDX"}, [item],
-                {"start": dt.date(2026, 9, 1), "explicit": True}, ([], [], []))
+                {"start": dt.date(2026, 9, 1), "end": dt.date(2026, 9, 14), "explicit": True}, ([], [], []))
         epic = next(row for row in rows if row["key"] == "APS-3")
         self.assertFalse(epic["in_scope"])
 

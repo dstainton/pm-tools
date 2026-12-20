@@ -1,5 +1,7 @@
 # Install or update pm-tools
 
+After installing the unpublished candidate, open `pm` in a fresh terminal outside the checkout. `pm task` lets you choose a first connection or resume work. `pm role` is optional after connection. The two launchers use the same installation. No setup or saved role is required for offline help.
+
 A recipient only needs the reviewed file. For example, the Juniper team can read a routing decision update without installing anything. See [what you can do](README.md#what-you-can-do).
 
 ## What you need
@@ -138,7 +140,7 @@ Review keeps existing values on Enter. Keep a working model, endpoint, credentia
 
 Select your original settings and return to the original working folder. Preview settings privately with `pm --config FILE update --config-only --dry-run`. The preview lists affected setting names without a raw YAML diff. Use `pm --config FILE setup --review` for a separate interactive review. Keep schedules paused until you verify the intended account and scope.
 
-After upgrade or rollback, check an existing note and its follow-up with `pm inbox list N`. Use `pm knowledge resume NAME` to recheck a private question and its scope. Check the existing list with `pm do N --dry-run` before running Today again. Verify comparisons under the same selection and report audience. Check `pm knowledge status` and `pm schedule` before resuming jobs. A displayed schedule alone cannot prove registration.
+After upgrade or rollback, check an existing note and its follow-up with `pm inbox list N`. Use `pm knowledge resume NAME` to recheck a private question and its scope. Keep the daily list and its `.numbers` file together. This candidate refuses a preview from an older list without identity and evidence checks. Reconcile any earlier attempt with Jira and the audit before generating a new list. Review a new number with `pm do N --dry-run` in the same profile and folder. After rollback, avoid acting on retained numbers with older software. Verify comparisons under the same selection and report audience. Check `pm knowledge status` and `pm schedule` before resuming jobs. A displayed schedule alone cannot prove registration.
 
 ## Protect your working data
 

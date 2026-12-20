@@ -405,7 +405,11 @@ def fetch_comments(cfg, key, cutoff=None, limit=None, *, before=None):
             created = parse_timestamp(comment.get("created"))
             if before is not None:
                 if created is None:
-                    raise ValueError("Undated Jira comment")
+                    if cfg.get("_report_limits") is None:
+                        raise ValueError("Undated Jira comment")
+                    cfg["_report_limits"].add("Jira comments")
+                    cache_id = None  # A partial thread must not become a trusted hit.
+                    continue
                 if created >= before:
                     continue
             if cutoff is not None and created is not None and created < cutoff:
@@ -597,7 +601,7 @@ def _sprint_record(sprint, board, project):
         "project": project,
         "start": (sprint.get("startDate") or "")[:10] or None,
         "end": (sprint.get("endDate") or sprint.get("end") or "")[:10] or None,
-        "state": sprint.get("state") or "active",
+        "state": sprint.get("state") or "unknown",
     }
 
 
@@ -641,6 +645,12 @@ def fetch_sprints(cfg, project, states=("active",)):
                     raw_date = sprint.get(field + "Date") or sprint.get(field)
                     record[field] = (jira_time.normalized(raw_date) or "")[:10] or None
             sprints.append(record)
+    if cfg.get("_report_limits") is not None:
+        observed = {}
+        for row in sprints:
+            evidence = (row["name"], row["state"], row["start"], row["end"])
+            if observed.setdefault(row["id"], evidence) != evidence:
+                cfg["_report_limits"].add("conflicting Sprint records")
     return dedupe_sprints(sprints)
 
 
@@ -1023,6 +1033,29 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             "description": adf_to_text(f.get("description")),
             "acceptance_criteria": adf_to_text(f.get(ac)) if ac else "",
         })
+        if cfg.get("_readiness") or cfg.get("_proposal_fields"):
+            out[-1]["_parent_known"] = epic in f and (f[epic] is None or bool(epic_key))
+            if epic != "parent" and not epic_key and f.get("parent"):
+                out[-1]["epic"] = f["parent"].get("key")
+                out[-1]["_parent_known"] = bool(out[-1]["epic"])
+            if (audience.restriction_flag(f.get("parent") or {})
+                    or isinstance(f.get(epic), dict) and audience.restriction_flag(f[epic])):
+                out[-1]["_parent_known"] = False
+                out[-1]["epic"] = None
+            out[-1]["criteria_unverified"] = ("description" not in f or bool(ac and ac not in f))
+        if cfg.get("_proposal_fields"):
+            out[-1]["_original_description"] = f.get("description")
+            out[-1]["_record_id"] = iss.get("id")
+            if cfg.get("_readiness"):
+                out[-1]["_daily_fields"] = bool(
+                    all(k in f for k in ("summary", "updated", "status", "assignee", "issuetype",
+                                         "duedate", "labels", "components"))
+                    and isinstance(f["labels"], list) and isinstance(f["components"], list)
+                    and (f["assignee"] is None or (f["assignee"] or {}).get("displayName"))
+                    and (f["status"] or {}).get("name") and f["summary"])
+            out[-1]["_original_criteria"] = f.get(ac) if ac else None
+            out[-1]["_missing"] = [k for k in ("description", "summary", "updated", ac, sp)
+                                    if k and k not in f]
         if include_resolution:
             out[-1]["resolutiondate"] = f.get("resolutiondate")
         if include_links and isinstance(f.get("issuelinks"), list):
@@ -1200,6 +1233,8 @@ def fetch_jira_history(cfg, jql, max_results=None):
         for hist in histories or []:
             when = parse_jira_datetime(hist.get("created"))
             if when is None:
+                if cfg.get("_report_limits") is not None:
+                    cfg["_report_limits"].add("undated Jira history")
                 continue
             for it in hist.get("items", []):
                 field = (it.get("field") or "").lower()
@@ -1650,7 +1685,7 @@ def fetch_sharepoint(cfg, query, tag_prefix, start_index):
         modified = f.get("lastModifiedDateTime", "")
         try:
             mod_dt = dt.datetime.fromisoformat(modified.replace("Z", "+00:00"))
-            if mod_dt < cutoff:
+            if not cfg.get("_explicit_period") and mod_dt < cutoff:
                 continue
         except ValueError:
             pass

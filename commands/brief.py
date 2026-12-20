@@ -6,6 +6,7 @@ attention. Debrief asks the local model to turn scribbles into a decision
 list and an action list; `--apply` creates the action tickets after a preview.
 """
 
+from core import artifacts
 from core import resources
 from core.diagnostics import explain
 import contextlib
@@ -136,6 +137,7 @@ def prep_level(cfg, args, previous):
 def gather(cfg, audience_name, window=None, author=True):
     streams = cfg.get("_workstreams") or []
     prev = state.load_checkpoint(cfg.get("_meeting_path") or _state_path(cfg, audience_name))
+    explicit = (window or {}).get("explicit")
     last = prev.get("_last")
     groups = product_core.group_workstreams(cfg, streams)
     scope = {p["abbrev"]: sorted(ws["abbrev"] for ws in group) for p, group in groups}
@@ -166,6 +168,8 @@ def gather(cfg, audience_name, window=None, author=True):
             name = progress.numbered(seen, len(streams), f"{ws.get('name')} ({ws.get('abbrev')})")
             progress.start(f"{name} — reading Jira")
             jql = workstreams.scope_jql(cfg, ws, "lint")
+            if jql and (window or {}).get("sprint_id"):
+                jql = f"({jql}) AND sprint = {int(window['sprint_id'])}"
             issues = (sources.fetch_jira_detailed(cfg["jira"], jql, include_links=True)
                       if jql else [])
             if jira_limits:
@@ -177,10 +181,12 @@ def gather(cfg, audience_name, window=None, author=True):
                 issues = report._visible_issues(cfg, [dict(i, parent=i.get("epic")) for i in issues])
                 for issue in issues:
                     issue["epic"] = issue.pop("parent")
-            comments.attach(
-                cfg, cfg.get("jira") or {}, issues,
-                comments.audience_cutoff(last, comments.settings(cfg)),
-                author=author)
+            cutoff = comments.audience_cutoff(last, comments.settings(cfg))
+            before = None
+            if explicit:
+                from core import window as periods
+                cutoff, before = periods.comment_bounds(window)
+            comments.attach(cfg, cfg["jira"], issues, cutoff, author=author, before=before)
             for issue in issues:
                 issue["workstream"] = ws["abbrev"]
                 product_issues.append(today_cmd._tag_issue(issue, ws, product))
@@ -224,8 +230,18 @@ def gather(cfg, audience_name, window=None, author=True):
         first = key not in prev
         new, changed, dropped = state.compute_changes(prev_snap, items)
         if changed_scope:
-            # Absence from a different selection says nothing about the old ticket.
             dropped = []
+        outside = bool(dropped and (window or {}).get("sprint_id"))
+        if outside:
+            # Keep the warning without copying old details across Sprint boundaries.
+            dropped = []
+        change = state.build_change_block(new, changed, dropped, first, meeting=True)
+        if explicit:
+            new, changed, dropped = [], [], []
+            change = "Only dated comments and latest document edits are shown as activity. Historical status unverified."
+        if outside:
+            warning = "Earlier work is absent from this Sprint view. Verify status in Jira."
+            change += "\n" + warning
         snapshot[key] = state.snapshot_items(items)
         sections.append({
             "streams": {ws["abbrev"] for ws in group},
@@ -233,7 +249,8 @@ def gather(cfg, audience_name, window=None, author=True):
             "issues": product_issues,
             "private_issues": private_issues if privacy else product_issues,
             "needs": _needs(product_issues, cfg),
-            "change": state.build_change_block(new, changed, dropped, first, meeting=True),
+            "change": change,
+            "explicit": explicit,
             "first": first,
             "risks": [],
             "pages": product_pages,
@@ -429,6 +446,8 @@ def _document_notice(lines, section, shown):
 def render_prep(audience, sections, last, level="pm", cfg=None):
     today = dt.date.today()
     since = f"since {last}" if last else "first time with this audience"
+    if any(section.get("explicit") for section in sections):
+        since = "selected period"
     lines = [
         f"# Brief — {audience}",
         f"_{today.strftime(f'%A {today.day} %B')} · {since}_",
@@ -588,7 +607,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
             try:
                 active = {n["n"]: n for n in awareness.notes(cfg, args, include_global=True)}
             except SystemExit:
-                print("Inbox unavailable. Check pm inbox.")
+                print("Inbox unavailable. Check this profile’s inbox.")
             else:
                 for number in dict.fromkeys(selected):
                     note = active.get(number)
@@ -596,7 +615,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
                         label = "Follow-up" if note.get("follow_up") else "Note"
                         print(f"{label} #{number} | " + knowledge_cli._safe(note["text"]))
                     else:
-                        print(f"Note #{number} unavailable in this scope. Check pm inbox.")
+                        print(f"Note #{number} unavailable in this scope. Check this profile’s inbox.")
         if isinstance(evidence, list):
             for result in evidence:
                 knowledge_cli._print_answer(result)
@@ -635,6 +654,12 @@ def run_prep(cfg, args):
                                      projects=[p for p in projects if p])
     except window_core.WindowError as exc:
         sys.exit(str(exc))
+    period = dict(kind="sprint" if window["sprint_id"] else "since" if args.since else "comparison",
+                  start=str(window["start"]), end=str(window["end"]), sprint_id=window["sprint_id"])
+    if window["sprint_id"]:
+        if getattr(args, "_saved_period", period) != period:
+            sys.exit("Saved Sprint dates or identity changed. Review Jira and prepare a new brief.")
+        window["label"] = window_core.describe(window)
     # Component membership resolution mutates the live workstream dictionaries.
     # Preserve the original settings for M4 verification just before display.
     evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg.get("workstreams", [])])
@@ -642,13 +667,16 @@ def run_prep(cfg, args):
         cfg = report._report_config(cfg, privacy)
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
+    text = render_prep(audience, sections, last, level, cfg=cfg)
+    if window["explicit"]:
+        text = text.replace("\n", "\n\nPeriod | " + window["label"]
+                            + "\nCurrent status and outstanding matters are checked at preparation time.\n", 1)
     if getattr(args, "reopen", None):
-        for line in render_prep(audience, sections, last, level, cfg=cfg).splitlines():
+        for line in text.splitlines():
             print(knowledge_cli._safe(line))
         evidence = awareness.snapshot(evidence_cfg, args) if args.topic else None
         _private_prep(cfg, args, sections, privacy, evidence)
         return
-    text = render_prep(audience, sections, last, level, cfg=cfg)
     notice = model.drafting_notice(cfg)
     if notice:
         text = text.replace("\n", "\n\n" + notice + "\n\n", 1)
@@ -657,7 +685,10 @@ def run_prep(cfg, args):
     path = output.place(
         cfg, f"brief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with resources.publishing(checkpoint, expected, path):
+    advance = not (window.get("explicit") or cfg.get("_brief_scope_changed")
+                   or cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"))
+    with artifacts.draft(cfg, args, path, "brief", level, window.get("label"),
+                         checkpoint, expected, snapshot if advance else None, meeting=audience) as path:
         with output.required_file(path, checkpoint) as fh:
             fh.write(text)
         terminal.show(text, args)
@@ -667,9 +698,9 @@ def run_prep(cfg, args):
             from core import private_context
             private_context.save(cfg, args.save_private, "meeting", audience=audience, profile=level,
                                  product=args.product, workstream=args.workstream, topic=args.topic,
-                                 note=args.note, since=str(window["start"]) if window.get("start") else None,
+                                 note=args.note, since=args.since, period=period,
                                  streams=sorted(w["abbrev"] for w in cfg["_workstreams"]))
-            print("Private selection saved. Recheck with pm brief --reopen NAME.", file=sys.stderr, flush=True)
+            print("Private selection saved. Reopen it from Saved work in this profile.", file=sys.stderr, flush=True)
         sys.stdout.flush()
         if window and window.get("explicit"):
             print(f"Window: {window['label']} (this run does not move the "
@@ -678,8 +709,6 @@ def run_prep(cfg, args):
             print("Different meeting scope. Meeting memory unchanged.")
         elif cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"):
             print("Incomplete source coverage. Meeting memory unchanged.")
-        else:
-            state.save_state(checkpoint, snapshot)
     print(f"\nBrief written to: {path}")
     if getattr(args, "publish", False):
         from commands import publish as pub
@@ -738,8 +767,8 @@ def render_debrief(audience, notes_name, extracted):
             bits.append(item["workstream"])
         lines.append("- " + " · ".join(bits))
     lines.append("")
-    lines.append("Create the action tickets with:  pm brief --debrief "
-                 f"{notes_name} --apply")
+    lines.append("Review the actions privately. Use --apply with the same debrief, profile, and scope "
+                 "to preview ticket creation.")
     return "\n".join(lines)
 
 
@@ -782,8 +811,7 @@ def run_debrief(cfg, args):
         cfg, f"debrief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
     body = render_debrief(audience, notes, extracted)
-    with resources.replacement(out) as fh:
-        fh.write(body)
+    out = artifacts.save(cfg, args, out, body)
     terminal.show(body, args)
     print(f"\nDone. Debrief written to: {out}")
     if not getattr(args, "apply", False):
@@ -824,6 +852,18 @@ def _reopen(cfg, args):
     args.for_audience, args.audience = saved["audience"], saved["profile"]
     args.product, args.workstream = saved["product"], saved["workstream"]
     args.note, args.topic, args.since = saved["note"], saved["topic"], saved["since"]
+    period = saved.get("period")
+    if period is None:
+        print("Legacy selection. Only the stored start date is known. No Sprint assumed.", file=sys.stderr)
+    elif period["kind"] == "sprint":
+        args.since = None
+        args.sprint = "id:" + str(period["sprint_id"])
+        args._saved_period = period
+    elif period["kind"] == "comparison":
+        args.since = None
+        print("Refreshing the comparison from current meeting history.", file=sys.stderr)
+    elif period["kind"] != "since" or args.since != period["start"]:
+        sys.exit("Cannot verify the saved meeting period. Prepare a new brief.")
     args.documents = args.facts = True
     args.retrieval = "lexical"
     with contextlib.redirect_stdout(sys.stderr):

@@ -262,13 +262,15 @@ class PersonalTests(unittest.TestCase):
         before = '{"_last":"2025-01-01","P":{"APP-1":{"title":"Outstanding task"}}}'
         path.write_text(before)
         self.cfg["jira"]["project"] = "APP"
-        sprint = dict(name="Review 25", id=25, start="2025-01-05")
+        sprint = dict(name="Review 25", id=25, state="closed", start="2025-01-05", end="2025-01-19")
         with patch("core.workstreams.scope_jql", return_value=None), \
                 patch("core.sources.fetch_sprints", return_value=[sprint]), \
                 patch("core.pages.gather", return_value=[]), \
                 patch("core.epics.build", return_value=[]):
             brief.run(self.cfg, self.parse(["brief", "--for", "Board", "--sprint", "25", "--topic", "Launch"]))
         self.assertIn("Verify status in Jira", self.out.getvalue())
+        self.assertNotIn("Outstanding task", self.out.getvalue())
+        self.assertNotIn("No changes detected", self.out.getvalue())
         self.assertIn("No snapshot", self.private.getvalue())
         self.assertEqual(path.read_text(), before)
 

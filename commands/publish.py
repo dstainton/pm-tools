@@ -408,6 +408,9 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     prompt = "Send this file to " + " and ".join(destinations) + "? [y/N] "
     if not writes.should_write(args, prompt=prompt):
         return []
+    if cfg.get("_config_path") and cfg.get("_revision"):
+        from core import resources
+        resources.check(cfg["_config_path"], cfg["_revision"])
     with open(path, encoding="utf-8") as fh:
         if fh.read() != markdown:
             sys.exit("The file changed during approval. Nothing sent. Review it again.")

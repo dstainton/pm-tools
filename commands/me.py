@@ -8,6 +8,7 @@ is still open in that stretch. Neither run moves the weekly-report memory.
 import datetime as dt
 import sys
 
+from core import artifacts
 from core import blocked, citations, comments, output, queries, render, sources, terminal, workstreams
 from core import window as window_core
 
@@ -167,8 +168,7 @@ def _group(cfg, issues):
 
 def _write(cfg, args, name, text):
     path = output.place(cfg, name, getattr(args, "out", None))
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    path = artifacts.personal(cfg, args, path, text)
     terminal.show(text, args)
     print()
     print(f"Written to {path}")
@@ -201,6 +201,7 @@ def render_snapshot(cfg, issues, person, today, sprint, *, limits=(), failures=N
     ]
     if sprint_name and any((issue.get("key") in in_sprint) for issue in issues):
         lines.append(f"Open Sprint: {sprint_name}")
+        lines.append(window_core.currency(sprint, today))
         if sprint_goal:
             lines.append("")
             lines.append(sprint_goal)
@@ -367,7 +368,7 @@ def run(cfg, args):
             current["keys"] = keys
         text = render_snapshot(cfg, issues, person, today, current or None, limits=limits, failures=failures)
         _write(cfg, args, f"me_snapshot_{today.isoformat()}.md", text)
-        return
+        return issues
 
     today = _utc_today()
     try:
@@ -375,6 +376,8 @@ def run(cfg, args):
             cfg, args, default_start=None, projects=_projects(cfg), today=today, strict_sprint=True)
     except window_core.WindowError as exc:
         sys.exit(str(exc))
+    if window.get("sprint_id"):
+        window["label"] = window_core.describe(window)
     window["limitations"] = limits
     window["failures"] = failures
     open_issues = sources.fetch_jira_detailed(open_jira, open_jql)

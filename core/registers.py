@@ -291,6 +291,10 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
         if not current_only:
             print(f"_{reg.get('name')}: summary page not found ({where})._")
         return None
+    from core import window as periods
+    explicit = window.get("explicit")
+    if explicit:
+        previous = {}
     start = window.get("start")
     since = start.isoformat() if hasattr(start, "isoformat") else str(start or "")[:10]
     memory = (previous or {}).get("_registers") or {}
@@ -302,10 +306,11 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
     base = (cfg.get("confluence") or {}).get("base_url") or ""
     changed = []
     changes = [] if current_only else sources.fetch_confluence_results(
-        cfg, cql, since=since or "1970-01-01", limit=opts["max_pages"])
+        cfg, pages.bounded_query(cql, window), since=since or "1970-01-01", limit=opts["max_pages"])
+    limits = set()
     for raw in changes:
         page = pages.normalise(raw, base, {}, None, pages.project_keys(cfg), since, opts)
-        if since and page.get("updated") and page["updated"] < since:
+        if not pages.in_period(page, since, window, limits):
             continue
         wanted = _entry_fields(reg)
         page["fields"] = properties(page.get("storage") or "", wanted)
@@ -339,7 +344,8 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
         # A missing live status is unknown. Never substitute a previous status.
         catalog.append({**row, **audience.restriction_flag(live),
                         "status": (live or row).get("status") or ""})
-    root["edited_in_window"] = bool(since and root.get("updated") and root["updated"] >= since)
+    root["edited_in_window"] = (periods.contains(window, root.get("updated")) if explicit
+                                else bool(since and root.get("updated") and root["updated"] >= since))
     scope = {}
     if reg.get("product"):
         scope["product"] = reg["product"]
@@ -351,8 +357,10 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
         "partner_visible": bool(reg.get("partner_visible")),
         "root": root,
         "total": len(listed),
-        "incomplete": capped or len(changes) >= opts["max_pages"] or (not current_only and any(
-            row["page_id"] not in changed_by_id and (not since or row["updated"] >= since)
+        "incomplete": bool(limits) or capped or len(changes) >= opts["max_pages"] or (not current_only and any(
+            row["page_id"] not in changed_by_id and (
+                (not periods.parse_date(row["updated"]) or periods.contains(window, row["updated"]))
+                if explicit else (not since or row["updated"] >= since))
             for row in listed)),
         "entries": changed,
         "removed": removed,

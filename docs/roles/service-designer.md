@@ -1,81 +1,19 @@
-# Service designer
+# Service Designer
 
-Open `pm --perspective service-designer` for one visit. Use `pm setup --perspective service-designer` to save this view without changing reports.
+Start with `pm` to check service documentation and Jira coverage. In `pm task` use **Find another task** if a choice is off screen.
 
-[Role guides](README.md) · [Set up a workstream](../../README.md#get-your-daily-view)
+## Trace a decision
 
-Use your own issue key, product, and workstream in place of APP-17, Juniper (JUN), and Routing (RT).
+Choose **Investigate a decision** and Routing. Ask “Was automatic routing approved?” Use a short private name to save the question. The factual search checks eligible indexed evidence. Compare the cited register with the design note. A proposed exception cannot establish approval. Look for effective dates and an explicit replacement. Two conflicting decisions need an owner’s review.
 
-You follow the service end to end: what a person experiences, what staff
-do, and which systems sit behind that. Journey maps, research, and
-blueprints live in Confluence beside the backlog. You need the pages, the
-decisions, and the Epics. You do not need a report that names who holds
-each ticket.
+Stop with the citations. **Return to saved work** lets you select and recheck the question. A fresh targeted check under **Refresh sources** can verify an original without indexing it. The direct guided shortcut is `pm task investigate --workstream RT`.
 
-Use [the Juniper walkthrough](../INVESTIGATE.md) to compare authorized research with APP-17 and the decision register. [Check the source](../EVERYDAY.md#return-to-an-investigation) of a design decision before a workshop. Keep [private preparation](../EVERYDAY.md#private-meeting-preparation) separate from shared findings. Record unresolved questions as dated follow-ups.
+## Prepare a design review
 
-## What changed in the service
+Choose **Prepare a private meeting brief**. Select the work, period, and Service designer audience. Give the meeting a name, optionally include the routing question and a commitment, and save the selection. Check the changed service documentation and any unverified decisions. Private notes appear only in the private preparation. Choose the saved meeting to recheck it later or the draft to read the earlier file. A saved Sprint stays tied to the same ID and calendar period. Confirm changed boundaries with the team before preparing a replacement. The shortcut is `pm task meeting`.
 
-```text
-pm report --sprint
-pm report --workstream RT --sprint
-```
+## Share a reviewed update
 
-With `role: service-designer`, changed research, journey, blueprint, and
-service pages come first, then decisions and risks that affect the
-experience, then Epic movement. The header names the service designer
-role. Assignees, page editors, and comment authors stay off the page.
-`--sprint` is the open Sprint and does not move the memory of the last
-report. Delivery metrics are not appended.
+Choose **Prepare an update** and the intended audience. Compare the draft against decisions and research permissions. For example, a change in a journey map can be visible while approval remains unknown. Stop at the draft or reopen it for a separate distribution review. For your own audience use `pm report --facts --audience service-designer`.
 
-## A design review
-
-```text
-pm brief --for "Design review"
-```
-
-What changed since you last prepared that meeting, including changed
-service documentation. After the review:
-
-```text
-pm brief --for "Design review" --debrief notes.md
-```
-
-## One story that touches a step
-
-```text
-pm show APP-17
-```
-
-## What just shipped
-
-```text
-pm release-notes --since 2026-09-15
-```
-
-## Your own settings file
-
-If the service crosses a team that already has a file, `--workstream` is
-enough. If you keep research in a different Confluence space, use a
-settings file of your own. Creating a second file is written out on the
-[leadership](leadership.md) page.
-
-```text
-pm report --config ~/.pm-tools/service.yaml --sprint
-```
-
-## Your report
-
-```yaml
-role: service-designer
-```
-
-That selects the service-designer report. It is not the analyst report
-and it is not the developer report. `--audience work` is the older generic
-internal report, for one run.
-
-```text
-pm me
-```
-
-`pm me` is your own open work as a snapshot, and it ignores role.
+[Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

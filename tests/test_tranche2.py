@@ -86,13 +86,13 @@ class SprintRiskTests(unittest.TestCase):
         sentence = today.sprint_risk_sentence(
             sprint, issues, today=dt.date(2026, 9, 3))
         self.assertEqual(
-            sentence, "Sprint ends in 7 days. Not started: 1. Blocked: 1.")
+            sentence, "Planned end in 7 days. Not started: 1. Blocked: 1.")
 
     def test_a_sprint_that_has_ended_does_not_use_a_negative_count(self):
         sentence = today.sprint_risk_sentence(
             {"end": "2026-09-10"}, [], today=dt.date(2026, 9, 23))
         self.assertEqual(
-            sentence, "Sprint ended 13 days ago. Not started: 0. Blocked: 0.")
+            sentence, "Planned end 2026-09-10 was 13 days ago. Not started: 0. Blocked: 0.")
 
     def test_no_end_date_omits_the_line(self):
         self.assertIsNone(today.sprint_risk_sentence({"goal": "Ship it"}, []))

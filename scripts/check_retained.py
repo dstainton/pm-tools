@@ -60,6 +60,7 @@ def verify(cfg):
         other = dict(cfg, jira=dict(cfg["jira"], api_token="different"))
         assert knowledge.status(db, other, ["jira"])["jira"]["status"] == "settings changed"
     path = paths.today_path(cfg)
+    assert today.load_actions(path)["actions"][0]["key"] == "APP-1"
     # Allocate on a copy so a check never consumes the live next number.
     with tempfile.TemporaryDirectory() as tmp:
         copy = str(Path(tmp, "today.json"))

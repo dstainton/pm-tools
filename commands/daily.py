@@ -23,6 +23,7 @@ is `daily.lookback_days` (default 1); --days overrides it for one run.
 
 import datetime as dt
 
+from core import artifacts
 from core import comments, output, sources, terminal, workstreams
 
 
@@ -161,6 +162,8 @@ def run(cfg, args):
     group_by = getattr(args, "by", "assignee")
 
     print(f"Jira movement over {days} day(s). Missing reads or capped searches can omit work.")
+    limits = set()
+    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits))
     results = []
     for ws in cfg["_workstreams"]:
         from core import progress
@@ -183,12 +186,32 @@ def run(cfg, args):
         print(f"  {len(moved)} moved, {len(wip)} in progress.")
         results.append((ws, moved, wip))
 
-    report = build_markdown(cfg, results, days, group_by)
+    from commands import ready
+    from core import window
+    from core import progress
+    progress.start("Checking active Sprint context")
+    context = []
+    for project in sorted({workstreams.project_of(cfg, ws) for ws, _, _ in results}):
+        try:
+            sprints = sources.fetch_active_sprints(cfg["jira"], project)
+        except Exception:
+            sprints = []
+            limits.add("active Sprint")
+        if not sprints:
+            context.append(f"{project}: no active Sprint verified.")
+        if len(sprints) > 1:
+            context.append(f"{project} has multiple Sprint records. Confirm the team’s Sprint.")
+        for sprint in sprints:
+            context.append(f"{project} | {sprint.get('name')} | {window.currency(sprint)} | "
+                           f"{sprint.get('start') or '?'} to {sprint.get('end') or '?'} | "
+                           f"Recorded goal: {sprint.get('goal') or 'unavailable'}")
+    report = ready.coverage(limits) + "\n".join(context) + "\n" + build_markdown(cfg, results, days, group_by)
+    report += ("\n## Discuss with the team\nWho can help with blockers? What changed against the Sprint goal? "
+               "Check missing work and unobserved transitions before drawing conclusions.\n")
     out_path = output.place(
         cfg, f"daily_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with open(out_path, "w", encoding="utf-8") as fh:
-        fh.write(report)
+    out_path = artifacts.save(cfg, args, out_path, report)
     print(f"\nDone. Daily Scrum written to: {out_path}")
 
     if getattr(args, "print", True):

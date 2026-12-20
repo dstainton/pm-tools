@@ -4,6 +4,18 @@ import argparse
 
 # Product judgement argparse cannot know. Syntax stays on the parser.
 CATALOGUE = {
+    "task": {
+        "summary": "Choose and complete one task, then return to the shell.",
+        "examples": ("pm task", "pm task planning", "pm task meeting", "pm task refinement"),
+        "common": ("perspective", "workstream", "product", "audience", "since"),
+        "related": ("role", "ready", "brief"),
+    },
+    "role": {
+        "summary": "Set a usual role or cover a colleague. Audience and scope stay separate.",
+        "examples": ("pm role", "pm role scrum master --once", "pm role analyst --ends 2027-01-15", "pm role back"),
+        "common": ("once", "usual", "starts", "ends"),
+        "related": ("task", "setup"),
+    },
     "today": {
         "summary": "Morning screen: Sprint Goal and a numbered list.",
         "examples": ("pm today", "pm today --all"),
@@ -71,10 +83,10 @@ CATALOGUE = {
         "common": ("workstream", "product", "plan"),
     },
     "refine": {
-        "summary": "Draft clearer titles and acceptance criteria.",
+        "summary": "Review readiness gaps, edit the worksheet, and verify before sending.",
         "examples": ("pm refine --workstream RT",),
         "related": ("ready", "review"),
-        "common": ("workstream", "apply"),
+        "common": ("workstream", "facts", "apply", "worksheet"),
     },
     "review": {
         "summary": "Review titles and criteria. Use pm refine for drafts.",
@@ -215,6 +227,7 @@ INTENTS = (
 )
 
 ROLE_COMMANDS = {
+    "scrum-master": ("daily", "ready", "changes", "triage", "me"),
     "pm": ("today", "changes", "do", "assess", "ready", "refine", "show", "report", "brief", "me"),
     "developer": ("daily", "me", "show", "ready", "release-notes"),
     "service-designer": ("report", "brief", "show", "release-notes", "me"),
@@ -224,6 +237,7 @@ ROLE_COMMANDS = {
 }
 
 ROLE_BLURB = {
+    "scrum-master": "Scrum Master: movement, blockers, and planning.",
     "pm": "Product management: the morning list, the backlog, and the weekly report.",
     "developer": "Developer: what moved, what is blocked, and what shipped. pm me is your own work.",
     "service-designer": "Service designer: changed service documentation, the report, and the design-review brief.",
@@ -238,7 +252,7 @@ _ALL_INTENTS = (
     INTENTS[0],
     (INTENTS[1][0], INTENTS[1][1] + ("review",)),
 ) + INTENTS[2:] + (
-    ("Setup", ("setup", "doctor", "products", "workstreams", "schedule",
+    ("Setup", ("task", "role", "setup", "doctor", "products", "workstreams", "schedule",
                "warm", "update", "init", "mcp", "publish", "coverage", "help")),
 )
 
@@ -335,6 +349,9 @@ def _help_line(action):
 def discovery_page(role=None, subs=None, prefix="pm"):
     suffix = prefix[2:] if prefix else ""
     lines = ["usage: pm", "Open a read-only overview. Each task returns to the shell.", "",
+             "Choose and complete a task      pm task" + suffix,
+             "Try, save, or cover a role      pm role" + suffix,
+             "Planning, refinement, meetings  pm help tasks",
              "Connect or change one setting   pm setup --guided" + suffix,
              "Check access or repair sign-in  pm doctor --guided" + suffix,
              "Review numbered work            pm today" + suffix,
@@ -392,6 +409,8 @@ def all_page(subs):
 def roles_page(prefix="pm"):
     lines = [
         "usage: pm help roles",
+        "Use pm role to try, save, or schedule a working role.",
+        "Dates include both local days. Use pm role back to end coverage.",
         "",
         f"For one visit use {prefix} --perspective scrum-master" if prefix else "Keep the same profile and folder.",
         f"To save use {prefix} setup --perspective analyst" if prefix else "Select the file with --config before saving a perspective.",

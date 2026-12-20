@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from core import audience, blocked, queries, sources, workstreams
+from core import audience, blocked, queries, sources, workstreams, window as periods
 
 
 def parent_map(cfg, items, epic_types, max_depth=3):
@@ -22,8 +22,7 @@ def parent_map(cfg, items, epic_types, max_depth=3):
             "duedate": item.get("due"),
             "updated": item.get("updated"),
         }
-    missing = [key for key, parent in parents.items()
-               if parent and parent not in parents]
+    missing = sorted({parent for parent in parents.values() if parent and parent not in parents})
     depth = 0
     while missing and depth < max_depth:
         depth += 1
@@ -63,6 +62,71 @@ def epic_of(key, parents, types_by_key, epic_types):
             return current
         current = parents.get(current)
     return None
+
+
+def planning_ancestry(cfg, candidates):
+    """Use only confirmed types and same-project parent links in the selected scope."""
+    from core import citations
+    import requests
+
+    projects = {workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"]}
+    jira = cfg["jira"]
+    opts = jira.get("_report_opts") or {}
+    nodes = {}
+    unknown = "Epic unverified"
+
+    def observe(issue):
+        key = issue["key"]
+        parent = issue.get("epic")
+        node = None
+        if (issue.get("issuetype") and (parent is None or isinstance(parent, str))
+                and not audience.excluded(issue, opts)
+                and (workstreams.is_epic(cfg, issue) or issue.get("_parent_known"))):
+            node = (issue["issuetype"], parent)
+        nodes[key] = node if nodes.get(key, node) == node else None
+
+    for issue in candidates:
+        observe(issue)
+    for _ in range(3):
+        missing = {node[1] for node in nodes.values() if node and isinstance(node[1], str) and node[1] and node[1] not in nodes
+                   and not workstreams.is_epic(cfg, {"issuetype": node[0]})
+                   and citations.is_issue_key(node[1])
+                   and node[1].rsplit("-", 1)[0] in projects}
+        if not missing:
+            break
+        fields = ["issuetype", "parent", "labels"]
+        link = jira.get("epic_link_field")
+        if link and link not in fields:
+            fields.append(link)
+        limits = set()
+        try:
+            check = dict(jira, _report_limits=limits, _readiness=True)
+            check.pop("_fetch_cache", None)
+            raw = sources.fetch_issues_by_key(check, sorted(missing), fields)
+            if limits:
+                break
+            for row in sources.fetch_jira_detailed(check, None, raw_issues=raw):
+                if row["key"] in missing:
+                    observe(row)
+        except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+            break
+        for key in missing:
+            nodes.setdefault(key, None)
+    parents = {k: v[1] for k, v in nodes.items() if v}
+    types = {k: v[0] for k, v in nodes.items() if v}
+    epic_types = workstreams.membership_settings(cfg)["epic_types"]
+
+    def resolve(key):
+        epic = epic_of(key, parents, types, epic_types)
+        if epic:
+            return epic
+        seen = set()
+        while key and key in parents and key not in seen:
+            seen.add(key)
+            key = parents[key]
+        return unknown if key else "No Epic"
+
+    return {item["key"]: resolve(item["key"]) for item in candidates}
 
 
 def assign(items, parents, types_by_key, epic_types):
@@ -177,11 +241,14 @@ def build(cfg, ws, items, window, prev_changes):
             keys.add(item["epic"])
         if str(item.get("issuetype") or "").lower() in {t.lower() for t in epic_types}:
             keys.add(item.get("key"))
+    explicit = (window or {}).get("explicit")
     window_start = (window or {}).get("start")
     if window_start and owned:
         base = workstreams.membership_jql(cfg, ws, "epics")
         if base:
             jql = queries.render(cfg, "epics.resolved", base=base, since=window_start.isoformat())
+            if explicit:
+                jql = f'({jql}) AND resolved < "{periods.after_end(window)}"'
             jira = cfg.get("jira") or cfg
             fields = ["summary", "status", "issuetype", "duedate", "updated"]
             if jira.get("_report_opts"):
@@ -217,13 +284,9 @@ def build(cfg, ws, items, window, prev_changes):
             continue
         facts = fields_by_key.get(key) or {}
         own = next((it for it in jira_items if it.get("key") == key), {})
-        updated = _parse_day(facts.get("updated"))
-        child_updated = False
-        for item in jira_items:
-            if item.get("epic") == key and _parse_day(item.get("updated")) and window_start:
-                if _parse_day(item.get("updated")) >= window_start:
-                    child_updated = True
-        epic_updated = bool(updated and window_start and updated >= window_start)
+        updates = [facts.get("updated")] + [item.get("updated") for item in jira_items if item.get("epic") == key]
+        observed = any(day and window_start and day >= window_start
+                       and (not explicit or day <= window["end"]) for day in map(_parse_day, updates))
         bucket = counts.get(key) or {"total": 0, "done": 0, "in_progress": 0, "blocked": 0}
         epic = {
             "key": key,
@@ -245,7 +308,9 @@ def build(cfg, ws, items, window, prev_changes):
         }
         word, reason = signal(
             epic, bucket, window_start, today, days,
-            epic_updated or child_updated or bool(epic["moved"]))
+            observed or bool(epic["moved"]))
+        if explicit and word == "No movement":
+            word, reason = "Movement unverified", "Latest updates cannot establish earlier activity"
         epic["signal"] = word
         epic["signal_reason"] = reason
         rows.append(epic)
@@ -255,6 +320,6 @@ def build(cfg, ws, items, window, prev_changes):
     loose = [it for it in jira_items if not it.get("epic")
              and str(it.get("issuetype") or "").lower() not in {t.lower() for t in epic_types}]
     if loose:
-        rows.append({"key": None, "summary": "Not under an Epic", "items": loose,
+        rows.append({"key": None, "summary": "No confirmed Epic", "items": loose,
                      "moved": [], "pages": [], "in_scope": True, "signal": ""})
     return rows

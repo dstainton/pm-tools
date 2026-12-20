@@ -1,5 +1,7 @@
 # Was the new route approved?
 
+From `pm` use `pm task` and **Investigate a decision**. Choose scope and ask your question privately. Enter skips bookmarking. A short private name lets you later choose **Return to saved work** and recognize the question by its wording. Reopening checks the current index and may produce a different answer. Compare source dates, revisions, authority, and explicit replacements. A live check is a separate choice under **Refresh sources**.
+
 [Guide index](README.md) · [First session](START.md)
 
 The fictional Juniper team is discussing **APP-17**. A design note suggests automatic routing.
