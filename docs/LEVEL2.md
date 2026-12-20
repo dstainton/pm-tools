@@ -2,7 +2,9 @@
 
 ## Product completeness review
 
-The 2026-12-18 follow-up starts at the [PR #132 merge](https://github.com/dstainton/pm-tools/commit/96ec1849892f602c86106e8a8f578617f962c23a). It reopens product completeness. Independent acceptance of these changes remains outstanding. [Choose an outcome](JOURNEYS.md) describes the current experience. The [original review](LEVEL2-RECHECK.md) remains historical.
+**Implementation accepted on 2026-12-19.** Product owner Drew Stainton accepted [PR #133](https://github.com/dstainton/pm-tools/pull/133) at [`d77ca5d5a32324948843eb14a1769518b3b45a1c`](https://github.com/dstainton/pm-tools/commit/d77ca5d5a32324948843eb14a1769518b3b45a1c) after successful independent review. J01 through J08, J01a through J08a, J06b, J06c and J08b are resolved.
+
+The 2026-12-18 assignment built on the [PR #132 merge](https://github.com/dstainton/pm-tools/commit/96ec1849892f602c86106e8a8f578617f962c23a). The [earlier acceptance](#earlier-implementation) stands. [Choose an outcome](JOURNEYS.md) describes the current experience.
 
 | Finding | Review with synthetic evidence | Expected result |
 |---|---|---|
@@ -19,7 +21,7 @@ Run [the journey regressions](../tests/test_journeys.py) and [safety regressions
 
 ### Independent review corrections
 
-The [reviewed implementation](https://github.com/dstainton/pm-tools/commit/4d3dda2595063e46c174817b73dd4dc665e51ae6) remains the comparison point for [PR #133](https://github.com/dstainton/pm-tools/pull/133). These [regressions](../tests/test_journey_corrections.py) supplement J01 through J08. Independent acceptance and [workplace adoption](ADOPTION.md) remain open.
+The [reviewed implementation](https://github.com/dstainton/pm-tools/commit/4d3dda2595063e46c174817b73dd4dc665e51ae6) remains the comparison point for [PR #133](https://github.com/dstainton/pm-tools/pull/133). These [regressions](../tests/test_journey_corrections.py) supplement J01 through J08. [Independent human adoption](ADOPTION.md) remains open.
 
 | Finding | What to check |
 |---|---|
@@ -36,7 +38,7 @@ Linux simulation on 2026-12-19 used the installed launchers outside the checkout
 
 ### Sprint and reporting recheck
 
-Use the [historical Sprint regressions](../tests/test_reporting_periods.py), [query overlap checks](../tests/test_reporting_window.py) and [register checks](../tests/test_registers.py). Keep the adoption and independent review gates open.
+Use the [historical Sprint regressions](../tests/test_reporting_periods.py), [query overlap checks](../tests/test_reporting_window.py) and [register checks](../tests/test_registers.py). The [verification limits](#verification-limits) still apply.
 
 | Finding | Synthetic recheck |
 |---|---|
@@ -141,7 +143,7 @@ These are synthetic regression and walkthrough criteria. The module names below 
 
 ## Owner walkthrough
 
-For the current follow-up, begin each [professional scenario](JOURNEYS.md) knowing only `pm`. Check recognition, scope, review, and return before trying shortcuts. The following steps preserve the earlier PR #132 walkthrough.
+For the accepted PR #133 implementation, begin each [professional scenario](JOURNEYS.md) knowing only `pm`. Check recognition, scope, review, and return before trying shortcuts. The following steps preserve the earlier PR #132 walkthrough.
 
 1. Start the [disposable Windows trial](../INSTALL.md#isolated-windows-review). Check both versions, `pm` and `pm help`. Stop here without a training project. Never enter production information in this trial.
 2. With an approved synthetic tenant, use `pm setup` and an environment reference. Confirm the project, then run `pm assess`. Add Routing through setup. Check membership. Only with storage approval run `pm knowledge sync --source jira`. Inspect coverage with `pm knowledge status`.
@@ -152,7 +154,11 @@ For the current follow-up, begin each [professional scenario](JOURNEYS.md) knowi
 
 ## Verification limits
 
-[M1.3 independent adoption](ADOPTION.md), [accessibility checks with assistive technology](ACCESSIBILITY.md) and [operational validation](OPERATIONS-REVIEW.md#pending-operational-validation) remain open. Workplace checks still include managed installation, live tenant permissions and publishing, retention, synchronized storage, performance and real schedules. Older 0.16 and 0.17 upgrades and customized environments need separate verification.
+[M1.3 independent adoption](ADOPTION.md), [accessibility checks with assistive technology](ACCESSIBILITY.md) and [operational validation](OPERATIONS-REVIEW.md#pending-operational-validation) remain open. Workplace checks still include managed installation, live tenant permissions, retention, synchronized storage, performance, actual distribution and execution of scheduled jobs. Older 0.16 and 0.17 upgrades and customized environments need separate verification.
+
+A later document edit can hide an earlier revision. Current issue records alone cannot establish historical status or backlog placement. Check the [reporting period](JOURNEYS.md#choose-a-period) and source history before drawing conclusions.
+
+Client-side conflict checks cannot prevent a remote edit after the final read. Local locks do not coordinate separate hosts. After an uncertain write, check the destination and audit log before retrying.
 
 The overview samples up to 100 eligible records per source including history, so a large inventory may show few issues. Files require separate access checks. Unknown assignment, sprint goals, capacity and authorization cannot be inferred from a local status. Use the indicated direct command when permitted. The scan window describes recorded edits and transitions. There is no new last-visit checkpoint.
 
