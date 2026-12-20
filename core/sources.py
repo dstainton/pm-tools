@@ -405,7 +405,11 @@ def fetch_comments(cfg, key, cutoff=None, limit=None, *, before=None):
             created = parse_timestamp(comment.get("created"))
             if before is not None:
                 if created is None:
-                    raise ValueError("Undated Jira comment")
+                    if cfg.get("_report_limits") is None:
+                        raise ValueError("Undated Jira comment")
+                    cfg["_report_limits"].add("Jira comments")
+                    cache_id = None  # A partial thread must not become a trusted hit.
+                    continue
                 if created >= before:
                     continue
             if cutoff is not None and created is not None and created < cutoff:
@@ -1229,6 +1233,8 @@ def fetch_jira_history(cfg, jql, max_results=None):
         for hist in histories or []:
             when = parse_jira_datetime(hist.get("created"))
             if when is None:
+                if cfg.get("_report_limits") is not None:
+                    cfg["_report_limits"].add("undated Jira history")
                 continue
             for it in hist.get("items", []):
                 field = (it.get("field") or "").lower()
@@ -1679,7 +1685,7 @@ def fetch_sharepoint(cfg, query, tag_prefix, start_index):
         modified = f.get("lastModifiedDateTime", "")
         try:
             mod_dt = dt.datetime.fromisoformat(modified.replace("Z", "+00:00"))
-            if mod_dt < cutoff:
+            if not cfg.get("_explicit_period") and mod_dt < cutoff:
                 continue
         except ValueError:
             pass

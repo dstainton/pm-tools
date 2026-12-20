@@ -26,6 +26,22 @@ def parse_date(value):
         return None
 
 
+def contains(period, value):
+    """An activity claim needs a dated observation within both calendar bounds."""
+    day = parse_date(value)
+    return bool(day and period["start"] <= day <= period["end"])
+
+
+def after_end(period):
+    """Exclusive midnight following the last included calendar date."""
+    return period["end"] + dt.timedelta(days=1)
+
+
+def comment_bounds(period):
+    return tuple(dt.datetime.combine(day, dt.time.min, tzinfo=dt.timezone.utc)
+                 for day in (period["start"], after_end(period)))
+
+
 def _explicit(args):
     since = getattr(args, "since", None) if args is not None else None
     days = getattr(args, "days", None) if args is not None else None

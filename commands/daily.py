@@ -204,7 +204,7 @@ def run(cfg, args):
         for sprint in sprints:
             context.append(f"{project} | {sprint.get('name')} | {window.currency(sprint)} | "
                            f"{sprint.get('start') or '?'} to {sprint.get('end') or '?'} | "
-                           f"Goal: {sprint.get('goal') or 'unavailable'}")
+                           f"Recorded goal: {sprint.get('goal') or 'unavailable'}")
     report = ready.coverage(limits) + "\n".join(context) + "\n" + build_markdown(cfg, results, days, group_by)
     report += ("\n## Discuss with the team\nWho can help with blockers? What changed against the Sprint goal? "
                "Check missing work and unobserved transitions before drawing conclusions.\n")

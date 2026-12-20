@@ -260,11 +260,11 @@ def summary(cfg, coverage=None):
         items = concerns(cfg, inspect(cfg) if coverage is None else coverage)
         if not items:
             return ""
-        tail = "" if items[0].until else " Open pm doctor --guided."
+        tail = "" if items[0].until else " Open guided diagnostics in this profile."
         return " ".join(i.message + (f" Reminder deferred to {i.until}." if i.until else "")
                         for i in items[:2]) + (f" Plus {len(items)-2} more." if len(items)>2 else "") + tail
     except Exception:
-        return "Knowledge health unknown. Check pm doctor --guided."
+        return "Knowledge health unknown. Check guided diagnostics in this profile."
 
 
 def due(choice, value=None, today=None):

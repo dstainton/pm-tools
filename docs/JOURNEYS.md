@@ -74,6 +74,12 @@ To propose an improvement, edit the displayed worksheet in a text editor. Keep i
 
 Choose **Review open Sprints and dates**. Jira can leave a Sprint open past its planned end. Choose it explicitly to work with that period, choose **Another period** to return to the period menu, or press **q** to stop. When Sprint dates cannot be verified, use a calendar date or return after checking access.
 
+Today shows the planned end separately from Jira closure. For an overdue open Sprint, confirm the current goal with the team before acting. Multiple records can make a project’s open issue counts ambiguous.
+
+An explicit period includes both dates. Catch-up uses dated Sprint additions and removals and issue creation dates. Reports and briefs use comments created in the period and documents whose latest edit falls inside it. A later edit can hide an earlier revision. Missing dates, restricted access and collection limits can leave gaps. Check source history before concluding that nothing happened.
+
+Read current status, estimates, roadmap, commitments and unresolved register entries as context at preparation time. A Sprint link on a story does not put its parent Epic in that Sprint. The report distinguishes membership confirmed by the Sprint query from roadmap context. Child totals cover current delivery across the Epic. Explicit reports omit rolling delivery metrics.
+
 Reopening a private Sprint meeting checks its original ID and dates, even after another Sprint opens. A change to those dates requires a new selection. A saved comparison uses the current meeting history. A date selection starts at the saved date. Current issue status and outstanding matters can change between visits.
 
 ## Prepare an update
@@ -81,6 +87,8 @@ Reopening a private Sprint meeting checks its original ID and dates, even after 
 Choose **Prepare an update**. Select the scope, period, audience, and Markdown alone or Markdown with JSON. A successful default run updates comparison memory for the audience and included workstreams. Explicit periods preserve it. Use Product management, Team, Business analyst, Developer, Service designer, Leadership, or Partner. For a leadership shortcut try `pm task report --workstream RT --audience leadership --period comparison --format markdown`.
 
 If a draft fails, check free space and access to both the output directory and the local `drafts` folder. Preserve any file occupying that folder’s name. Inspect any retained Markdown and JSON privately at the reported location. A partial file can exist outside Saved work. Resolve the storage problem and repeat the same selection. A failed registration leaves the earlier comparison in place.
+
+For full source tables, use the local shortcut when offered. Check the selected Sprint dates again if Jira has changed. A start date runs through the day you repeat the command. With relative storage, return to the original folder and profile. Keep the same scope, audience, factual mode and period when adding `--sources full` to a direct report command. A fresh default comparison can advance history. Recipients can follow citations or ask the author for the tables.
 
 Stop at the local draft. Later choose **Return to saved work**, **Drafts**, and the desired date, scope, audience, and filename. Review the exact content, completeness, and source permissions. Distribution is separate. Check every configured destination and approve only if each is appropriate. A failure leaves the draft available. Check the audit and each destination before acting. Complete only missing steps at the destination after a partial delivery.
 

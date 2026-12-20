@@ -137,6 +137,7 @@ def prep_level(cfg, args, previous):
 def gather(cfg, audience_name, window=None, author=True):
     streams = cfg.get("_workstreams") or []
     prev = state.load_checkpoint(cfg.get("_meeting_path") or _state_path(cfg, audience_name))
+    explicit = (window or {}).get("explicit")
     last = prev.get("_last")
     groups = product_core.group_workstreams(cfg, streams)
     scope = {p["abbrev"]: sorted(ws["abbrev"] for ws in group) for p, group in groups}
@@ -182,9 +183,9 @@ def gather(cfg, audience_name, window=None, author=True):
                     issue["epic"] = issue.pop("parent")
             cutoff = comments.audience_cutoff(last, comments.settings(cfg))
             before = None
-            if (window or {}).get("explicit"):
-                cutoff = dt.datetime.combine(window["start"], dt.time.min, tzinfo=dt.timezone.utc)
-                before = dt.datetime.combine(window["end"], dt.time.max, tzinfo=dt.timezone.utc)
+            if explicit:
+                from core import window as periods
+                cutoff, before = periods.comment_bounds(window)
             comments.attach(cfg, cfg["jira"], issues, cutoff, author=author, before=before)
             for issue in issues:
                 issue["workstream"] = ws["abbrev"]
@@ -193,9 +194,6 @@ def gather(cfg, audience_name, window=None, author=True):
             progress.start(f"{name} — reading Confluence")
             try:
                 pages = page_core.gather(cfg, ws, window=window or {}, limited=limited)
-                if (window or {}).get("sprint_id"):
-                    pages = [page for page in pages
-                             if str(window["start"]) <= str(page.get("updated") or "")[:10] <= str(window["end"])]
                 product_pages.extend(pages)
             except (requests.RequestException, OSError, ValueError):
                 cfg["_brief_incomplete"] = True
@@ -238,9 +236,12 @@ def gather(cfg, audience_name, window=None, author=True):
             # Keep the warning without copying old details across Sprint boundaries.
             dropped = []
         change = state.build_change_block(new, changed, dropped, first, meeting=True)
+        if explicit:
+            new, changed, dropped = [], [], []
+            change = "Only dated comments and latest document edits are shown as activity. Historical status unverified."
         if outside:
             warning = "Earlier work is absent from this Sprint view. Verify status in Jira."
-            change = change + "\n" + warning if new or changed else warning
+            change += "\n" + warning
         snapshot[key] = state.snapshot_items(items)
         sections.append({
             "streams": {ws["abbrev"] for ws in group},
@@ -249,6 +250,7 @@ def gather(cfg, audience_name, window=None, author=True):
             "private_issues": private_issues if privacy else product_issues,
             "needs": _needs(product_issues, cfg),
             "change": change,
+            "explicit": explicit,
             "first": first,
             "risks": [],
             "pages": product_pages,
@@ -444,6 +446,8 @@ def _document_notice(lines, section, shown):
 def render_prep(audience, sections, last, level="pm", cfg=None):
     today = dt.date.today()
     since = f"since {last}" if last else "first time with this audience"
+    if any(section.get("explicit") for section in sections):
+        since = "selected period"
     lines = [
         f"# Brief — {audience}",
         f"_{today.strftime(f'%A {today.day} %B')} · {since}_",

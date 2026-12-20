@@ -144,13 +144,13 @@ def sprint_risk_sentence(sprint, issues, today=None, cfg=None):
     days = (end - today).days
     if days < 0:
         ago = -days
-        when = f"Sprint ended {ago} day{'s' if ago != 1 else ''} ago."
+        when = f"Planned end {end} was {ago} day{'s' if ago != 1 else ''} ago."
     elif days == 0:
-        when = "Sprint ends today."
+        when = "Planned end today."
     elif days == 1:
-        when = "Sprint ends in 1 day."
+        when = "Planned end in 1 day."
     else:
-        when = f"Sprint ends in {days} days."
+        when = f"Planned end in {days} days."
     return f"{when} Not started: {not_started}. Blocked: {blocked}."
 
 
@@ -562,55 +562,30 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     if limited:
         lines.insert(0, "Jira incomplete. Check access and limits, then retry with --refresh.")
 
-    def _ended(sprint):
-        raw = sprint.get("end")
-        if not raw:
-            return False
-        try:
-            return dt.date.fromisoformat(str(raw)[:10]) < today
-        except ValueError:
-            return False
-
     from core import window
     visible = bundle["sprints"]
     if not visible:
         lines.append("No active Sprint verified.")
     elif len(visible) > 1:
         lines.append("Multiple Sprint records. Check your team's dates.")
-    current = [s for s in visible if not _ended(s)]
-    ended = [s for s in visible if _ended(s)]
-    if current:
-        lines.append("SPRINT GOAL")
-        items_by_project = bundle.get("sprint_items") or {}
-        for sprint in current:
-            label = sprint.get("name") or "Sprint"
-            project = sprint.get("project") or ""
-            prefix = f"{project} / {label}" if project else label
-            lines.append(f"  {prefix}")
-            if sprint.get("goal"):
-                lines.extend(_goal_lines(sprint["goal"], width))
-            lines.append("  " + window.currency(sprint, today))
-            sentence = sprint_risk_sentence(
-                sprint, items_by_project.get(project) or [],
-                today=today, cfg=cfg)
-            if sentence:
-                lines.append(f"  {sentence}")
-        lines.append("")
-    if ended:
-        lines.append("ENDED SPRINT")
-        for sprint in ended:
-            label = sprint.get("name") or "Sprint"
-            lines.append(f"  {label} ended {sprint.get('end')}. "
-                         "This is not the current Sprint Goal.")
-            if sprint.get("goal"):
-                lines.extend(_goal_lines(sprint["goal"], width))
-            lines.append("  " + window.currency(sprint, today))
-            project = sprint.get("project") or ""
-            sentence = sprint_risk_sentence(
-                sprint, (bundle.get("sprint_items") or {}).get(project) or [],
-                today=today, cfg=cfg)
-            if sentence:
-                lines.append(f"  {sentence}")
+    for sprint in visible:
+        project = sprint.get("project") or ""
+        label = sprint.get("name") or "Sprint"
+        state = window.calendar_state(sprint, today)
+        unique = sum((s.get("project") or "") == project for s in visible) == 1
+        current = unique and state == "current"
+        lines.append("SPRINT GOAL" if current else "SPRINT RECORD")
+        lines.append("  " + (f"{project} / {label}" if project else label))
+        if sprint.get("goal"):
+            lines.extend(_goal_lines(sprint["goal"], width))
+        lines.append("  " + window.currency(sprint, today))
+        if not current:
+            lines.append("  Confirm the current goal with the team.")
+        if unique and state in ("current", "overdue"):
+            items = (bundle.get("sprint_items") or {}).get(project) or []
+            lines.append("  " + sprint_risk_sentence(sprint, items, today=today, cfg=cfg))
+        elif sprint.get("end"):
+            lines.append(f"  Planned end: {sprint['end']}")
         lines.append("")
 
     shown, total = len(actions), bundle.get("needs_total", len(actions))

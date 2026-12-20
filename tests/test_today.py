@@ -109,7 +109,8 @@ class RenderTests(unittest.TestCase):
             [ISSUE], bundle["opts"], today=dt.date(2026, 9, 3))
         text = today.render_screen(bundle, actions, ([], 0),
                                    today=dt.date(2026, 9, 3))
-        self.assertIn("SPRINT GOAL", text)
+        self.assertIn("SPRINT RECORD", text)
+        self.assertIn("Sprint dates unverified", text)
         self.assertIn("  APS / Sprint 42\n    Ship certificate rotation", text)
         self.assertNotIn("Sprint 42:", text)
         self.assertIn("NEEDS YOU", text)

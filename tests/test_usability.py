@@ -41,7 +41,7 @@ class QueueTests(unittest.TestCase):
         }
         text = today.render_screen(
             bundle, [], ([], 0), today=dt.date(2026, 9, 24))
-        self.assertIn("ENDED SPRINT", text)
+        self.assertIn("SPRINT RECORD", text)
         self.assertNotIn("SPRINT GOAL", text)
 
 

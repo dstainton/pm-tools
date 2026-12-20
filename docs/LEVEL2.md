@@ -34,6 +34,19 @@ The [reviewed implementation](https://github.com/dstainton/pm-tools/commit/4d3dd
 
 Linux simulation on 2026-12-19 used the installed launchers outside the checkout, disposable profiles, and loopback Jira and Confluence. Across 51 terminal sessions, the checks covered six perspectives, seven report and meeting audiences, 60 and 80 columns, correction, interruption, reopening, privacy, and draft storage recovery. Ten further sessions checked the daily write boundary. The synthetic server received exactly one approved PUT for APS-30. Stale, foreign-profile, and repeated requests sent none. The installed test suite also exercised setup and sign-in recovery with mocks. These checks cannot establish human comprehension or live permissions.
 
+### Sprint and reporting recheck
+
+Use the [historical Sprint regressions](../tests/test_reporting_periods.py), [query overlap checks](../tests/test_reporting_window.py) and [register checks](../tests/test_registers.py). Keep the adoption and independent review gates open.
+
+| Finding | Synthetic recheck |
+|---|---|
+| J06a | Compare active, overdue, future, closed, ambiguous and undated records. Verify the planned end, Jira state and current goal guidance. |
+| J06b | Close Sprint 42, ID 10, from 2026-08-27 through 2026-09-10. Seed later comparison history. Check both dates, 2026-09-06, neighbouring days and December across catch-up, briefs, reports and optional model input. Check incomplete coverage and current outstanding risks separately. |
+| J06c | Assign APS-10 alone. Check APS-1 as roadmap context, missing parents as unverified and overlapping issue keys once per workstream. Check distinct estimates across shared rows. |
+| J08b | Follow the local full-source shortcut for an explicit factual SDX draft. Inspect both formats, actual queries, model calls, comparison files and attempted writes. Try relative storage and check recipient copies for local commands. |
+
+Installed Linux simulation used both launchers outside the checkout and disposable loopback services. The factual report, replay, catch-up and private meeting sent no inference or write requests. Optional drafting received the eligible comments and documents. A separate daily preview sent nothing, approval sent one PUT for APS-30 and replay stopped. These observations do not establish live permissions, workplace accessibility or operational readiness.
+
 ### Installed walkthrough observations
 
 Linux simulation with disposable profiles, the two installed launchers, synthetic Jira and Confluence, and no chat calls. The comparison used the accepted build and the follow-up on the same loopback backlog at 80 columns. Counts include menu text and progress lines visible to a pseudo-terminal with input echo disabled. Times are single wall-clock samples, including process startup. They cannot predict workplace speed.

@@ -9,7 +9,7 @@ import re
 
 from core import cache as cache_core
 from core import model as model_core
-from core import audience, sources
+from core import audience, sources, window as periods
 
 
 _KEY = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
@@ -255,7 +255,13 @@ def _window_start(window):
     return str(start)[:10] if start else None
 
 
-def _fetch_dropping_rejected_types(cfg, ws, scope, types, since, limit):
+def bounded_query(cql, window):
+    if cql and (window or {}).get("explicit"):
+        return f"({cql}) AND lastmodified < '{periods.after_end(window)}'"
+    return cql
+
+
+def _fetch_dropping_rejected_types(cfg, ws, scope, types, since, limit, window):
     """A 400 names the type. Drop it for this run and keep the rest."""
     from core import filters
     kept = []
@@ -266,7 +272,7 @@ def _fetch_dropping_rejected_types(cfg, ws, scope, types, since, limit):
         one = filters.build_cql(ws, cfg, scope=scope, types=[content_type])
         try:
             kept.extend(sources.fetch_confluence_results(
-                cfg, one, since=since, limit=limit))
+                cfg, bounded_query(one, window), since=since, limit=limit))
         except Exception as err:  # noqa: BLE001
             if "400" not in str(err):
                 raise
@@ -276,7 +282,13 @@ def _fetch_dropping_rejected_types(cfg, ws, scope, types, since, limit):
     return kept
 
 
-def _within(page, since):
+def in_period(page, since, window, limited):
+    """Classify the latest revision before summarizing or attributing activity."""
+    if (window or {}).get("explicit"):
+        if not periods.parse_date(page.get("updated")) and limited is not None:
+            limited.add("undated documents")
+        page["is_new"] = periods.contains(window, page.get("created"))
+        return periods.contains(window, page.get("updated"))
     if not since:
         return True
     updated = str(page.get("updated") or "")[:10]
@@ -305,18 +317,18 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
     seen = set()
     if cql:
         try:
-            raws = sources.fetch_confluence_results(cfg, cql, since=since, limit=opts["max_pages"])
+            raws = sources.fetch_confluence_results(cfg, bounded_query(cql, window), since=since, limit=opts["max_pages"])
         except Exception as err:  # noqa: BLE001
             if "400" not in str(err):
                 raise
             raws = _fetch_dropping_rejected_types(
-                cfg, ws, scope, types, since, opts["max_pages"])
+                cfg, ws, scope, types, since, opts["max_pages"], window)
         # Filtering, exclusions and deduplication can hide a full source batch.
         if limited is not None and len(raws) >= opts["max_pages"]:
             limited.add(ws["abbrev"])
         for raw in raws:
             page = normalise(raw, base, ws, product, projects, since, opts)
-            if not _within(page, since) or excluded(page, cfg, skip_ids):
+            if not in_period(page, since, window, limited) or excluded(page, cfg, skip_ids):
                 continue
             if page["page_id"] in seen:
                 continue
@@ -335,7 +347,7 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
                 if not raw:
                     continue
                 page = normalise(raw, base, ws, product, projects, since, opts)
-                if not _within(page, since) or excluded(page, cfg, skip_ids):
+                if not in_period(page, since, window, limited) or excluded(page, cfg, skip_ids):
                     continue
                 page["epic"] = key
                 page["epic_match"] = "link"

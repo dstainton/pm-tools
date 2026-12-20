@@ -186,7 +186,8 @@ class ReportShapeTests(unittest.TestCase):
         self.assertIn("Product Goal: Ship the exchange", text)
         self.assertNotIn("Definition of Done", text)
         self.assertNotIn("| Assignee |", text)
-        self.assertIn("pm report --sources full", text)
+        self.assertNotIn("pm report", text)
+        self.assertNotIn("pm metrics", text)
         self.assertIn("A. Lee", text)
 
     def test_full_sources_keep_the_table(self):

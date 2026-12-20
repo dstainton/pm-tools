@@ -790,7 +790,7 @@ class TodayTests(CliTestCase):
         self.assertIn("MOVED SINCE YESTERDAY", out)
         self.assertIn("AGING", out)
         self.assertIn("REFINEMENT GAPS", out)
-        self.assertIn("ENDED SPRINT", out)
+        self.assertIn("SPRINT RECORD", out)
         self.assertIn("Ship certificate rotation", out)
         self.assertIn("Not started:", out)
         self.assertIn("Blocked:", out)

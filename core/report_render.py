@@ -357,11 +357,17 @@ def _page_hints(page, hints):
     return report_profiles.page_matches(page, hints)
 
 
+def _membership(item):
+    if item.get("sprint_member"):
+        return "In this Sprint"
+    return "Roadmap context" if "roadmap" in item.get("query_sources", []) else "Current Jira context"
+
+
 def epic_block(epic, links=True, names=False):
     if not epic.get("key"):
-        lines = ["**Not under an Epic**", ""]
+        lines = ["**No confirmed Epic**", ""]
         for item in epic.get("items") or []:
-            lines.append(f"- In this Sprint: {_link(item, links)}")
+            lines.append(f"- {_membership(item)}: {_link(item, links)}")
         return "\n".join(lines)
     done = epic.get("children_done") or 0
     total = epic.get("children_total") or 0
@@ -387,9 +393,10 @@ def epic_block(epic, links=True, names=False):
     for item in epic.get("moved") or []:
         lines.append(f"- Moved: {linked(item)}")
     rest = [it for it in epic.get("items") or [] if it not in (epic.get("moved") or [])]
-    if rest:
-        bits = ", ".join(linked(it) for it in rest[:8])
-        lines.append(f"- In this Sprint: {bits}")
+    for label in dict.fromkeys(_membership(it) for it in rest):
+        group = [it for it in rest if _membership(it) == label]
+        bits = ", ".join(linked(it) for it in group[:8])
+        lines.append(f"- {label}: {bits}")
     for page in epic.get("pages") or []:
         kind = page.get("kind") or page.get("type") or "page"
         lines.append(f"- Doc: {_md_link(page.get('title') or 'page', page.get('url'), links)} — {kind}")
@@ -579,7 +586,7 @@ def sources_appendix(groups, rows, names=True):
             lines.append(header)
             lines.append(rule)
             for epic in row.get("epics") or []:
-                label = epic.get("summary") or "Not under an Epic"
+                label = epic.get("summary") or "No confirmed Epic"
                 if epic.get("key"):
                     label = f"{epic['key']} {label}"
                 for item in epic.get("items") or []:
@@ -772,6 +779,8 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
     start = (window or {}).get("start")
     if hasattr(start, "isoformat"):
         since = start.isoformat()
+        if window.get("explicit"):
+            since += f" through {window['end']}"
     records = _register_records(rows)
     attention = needs_attention(groups or [], rows, profile, dependencies)
     lines.append("## Needs attention")
@@ -876,7 +885,7 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
         lines.append("")
         lines.append(
             "Citations in the sections above point at the Epic, item, or page. "
-            "Full source tables: `pm report --sources full`."
+            "Ask the author for the full source tables if needed."
         )
         lines.append("")
     lines.append(SIGNAL_FOOTER)
@@ -919,6 +928,8 @@ def render_leadership(cfg, groups, rows, summaries, window):
     records = _register_records(rows)
     start = (window or {}).get("start")
     since = start.isoformat() if hasattr(start, "isoformat") else ""
+    if (window or {}).get("explicit"):
+        since += f" through {window['end']}"
     append_registers(lines, records, "leadership", since, lambda scope: not scope,
                      types=("decision", "risk"))
     by_ws = {ws["abbrev"]: row for ws, row in rows}
