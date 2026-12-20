@@ -436,6 +436,8 @@ or `~/.pm-tools/config.yaml`.
 
 Use `pm ready --plan --result-json` or `pm report --facts --json --result-json --out reports`. Capture stdout separately from operational notices on stderr. This mode omits previews and private source details from diagnostics. Review the documents privately for details. A failed readiness threshold can leave a saved file without a success object. Require exit zero and parse the single JSON object. Read the absolute `markdown` path and, for paired reports, `json` from that object. Check `scope`, report `audience`, `limited` and the actual evidence warnings before use. Reject missing results or a failed command. Never reuse an earlier response after failure. Publishing is separate.
 
+For reports, `limited: true` means report source coverage is incomplete. Check the original sources before using the files. A separate notice about optional local knowledge means a local search may miss evidence. You can generate a complete report without a local index. If both conditions apply, stderr shows both notices.
+
 In 0.18.0 a plan shared `ready_report_DATE.md` with readiness. Plans now start with `sprint_plan_DATE.md` to keep those results distinct. Repeated plans and Markdown/JSON pairs can acquire matching revision suffixes such as `-v2`. The original name can still contain earlier work. Migrate fixed-path readers and date globs to the result object before upgrading. An unchanged matching Markdown-only report may move to revision history. Preserve personal edits and check the selected output directory.
 
 ## Reviewing an update

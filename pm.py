@@ -1014,8 +1014,12 @@ def _file_result(args, chosen, journey, expected):
         print(message, file=sys.stderr)
         code = error.code if isinstance(error, SystemExit) else 1
         raise SystemExit(code if isinstance(code, int) and code else 1) from None
-    if result["limited"] or getattr(args, "knowledge_limited", False):
-        print("Coverage incomplete. Check the original sources before using the files.", file=sys.stderr)
+    if result["limited"]:
+        warning = "Report source coverage is incomplete." if args.command == "report" else "Coverage incomplete."
+        print(warning, "Check the original sources before using the files.", file=sys.stderr)
+    if getattr(args, "knowledge_limited", False):
+        print("Optional local knowledge may be incomplete. "
+              "Check original sources if a local search finds nothing.", file=sys.stderr)
     print(payload)
 
 

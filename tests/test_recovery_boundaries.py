@@ -164,6 +164,60 @@ class PrivateWork(Journey):
             rows.pop(index-1)
             self.assertEqual(private_context.catalogue(cfg), rows)
 
+    def test_complete_report_with_and_without_local_knowledge(self):
+        self.check_report_coverage(limited=False)
+
+    def test_undated_history_with_and_without_local_knowledge(self):
+        self.issues["APS-10"]["changelog"][0]["created"] = "unknown"
+        self.check_report_coverage(limited=True)
+
+    def check_report_coverage(self, limited):
+        from core import health, knowledge
+        marker = "PRIVATE-TITLE-9401"
+        for row in self.issues.values():
+            row["summary"] = marker
+        cfg = config.load_config(self.file)
+        sources = health.inspect(cfg)
+        self.assertEqual({v["status"] for v in sources.values()}, {"not collected"})
+        for collected in (False, True):
+            with self.subTest(collected=collected):
+                if collected:
+                    # Seed completed scan status without collecting any evidence.
+                    with knowledge.connect(cfg) as db, db:
+                        for source in sources:
+                            state = dict(status="complete", started=knowledge.now(), finished=knowledge.now())
+                            knowledge._save(db, source, knowledge.boundary(cfg, source), state)
+                proc = subprocess.run(
+                    [sys.executable, pm.__file__, "report", "--facts", "--json", "--result-json", "-w", "SDX"],
+                    capture_output=True, text=True, encoding="utf8", timeout=60)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                result = json.loads(proc.stdout)
+                self.assertEqual(set(result), {"markdown", "json", "audience", "scope", "limited"})
+                self.assertEqual(result["scope"], ["SDX"])
+                self.assertEqual(result["audience"], "pm")
+                self.assertIs(result["limited"], limited)
+                md, paired = Path(result["markdown"]), Path(result["json"])
+                self.assertTrue(md.is_absolute())
+                self.assertEqual(paired, md.with_suffix(".json"))
+                markdown = md.read_text(encoding="utf8")
+                raw = paired.read_text(encoding="utf8")
+                self.assertEqual("Source coverage incomplete." in markdown, limited)
+                self.assertEqual("Source coverage incomplete." in json.loads(raw).get("warnings", []), limited)
+                for document in (markdown, raw):
+                    self.assertIn(marker, document)
+                    self.assertNotIn("local knowledge", document.lower())
+                for private in (marker, "APS-10", "/browse/", "undated Jira history"):
+                    self.assertNotIn(private, proc.stdout + proc.stderr)
+                messages = ["Preparing local files. Check coverage before use."]
+                if limited:
+                    messages.append("Report source coverage is incomplete. "
+                                    "Check the original sources before using the files.")
+                if not collected:
+                    messages.append("Optional local knowledge may be incomplete. "
+                                    "Check original sources if a local search finds nothing.")
+                    self.assertEqual(health.inspect(cfg), sources)
+                self.assertEqual(proc.stderr.splitlines(), messages)
+
     def test_only_paths_and_safe_status_leave_result_mode(self):
         marker = "PRIVATE-TITLE-9401"
         for row in self.issues.values():

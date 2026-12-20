@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report results with `--result-json` now distinguish incomplete report sources from gaps in optional local knowledge. The `limited` field still describes report coverage alone.
+
 - Current software leaves settings unchanged. Replacement respects the selected profile and temporary Windows PATH. Failed reports can return to setup, credential repair requires a private terminal, and private selections show scope and save time. File result diagnostics omit document previews.
 
 - Choose a release or branch with `pm update`. [Upgrade from 0.18.0](INSTALL.md#update-an-existing-installation) with the new installer.
