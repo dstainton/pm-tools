@@ -1,8 +1,14 @@
 # Run from the reviewed candidate bundle. Never change script policy.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][string]$Wheel,
-    [Parameter(Mandatory=$true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$Sha256,
+    [string]$Wheel,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$Sha256,
+    [switch]$Release,
+    [switch]$Main,
+    [string]$Branch,
+    [switch]$Yes,
+    [switch]$CodeOnly,
+    [string]$Config,
     [switch]$Replace,
     [switch]$Preview,
     [switch]$SessionOnly
@@ -18,14 +24,15 @@ if (-not $python) { throw $handoff }
 $exe = $python.Source
 & $exe -c "import sys; sys.exit(sys.version_info < (3, 9))"
 if ($LASTEXITCODE) { throw $handoff }
-if ((Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash -ne $Sha256) { throw "Wheel checksum mismatch. Nothing installed." }
+if ($Wheel -and (Get-FileHash -LiteralPath $Wheel -Algorithm SHA256).Hash -ne $Sha256) { throw "Wheel checksum mismatch. Nothing installed." }
 foreach ($name in "pm","pm-tools") {
     $found = Get-Command $name -ErrorAction SilentlyContinue
     if ($found -and $found.CommandType -ne "Application") { throw "Check Get-Command $name -All. A different command is active." }
 }
 & $exe -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('pipx') is None)"
 if ($LASTEXITCODE) {
-    if ($Preview) { throw $handoff }
+    if ($Preview -or $Yes -or [Console]::IsInputRedirected) { throw $handoff }
+    if ((Read-Host "Install pipx for this account? [y/N]") -notin @("y", "yes")) { return }
     Write-Host "Installing pipx for your account using pip. Dependencies come from your configured package index."
     & $exe -m pip install --user pipx
     if ($LASTEXITCODE) { throw $handoff }
@@ -33,9 +40,16 @@ if ($LASTEXITCODE) {
 $bin = & $exe -m pipx environment --value PIPX_BIN_DIR
 if ($LASTEXITCODE -or -not $bin) { throw $handoff }
 $extra = @()
+if ($Wheel) { $extra += @($Wheel, "--sha256", $Sha256) }
+if ($Main) { $extra += "--main" }
+if ($Release) { $extra += "--release" }
+if ($Branch) { $extra += "--branch=$Branch" }
+if ($Yes) { $extra += "--yes" }
+if ($CodeOnly) { $extra += "--code-only" }
+if ($Config) { $extra += "--config=$Config" }
 if ($Replace) { $extra += "--replace" }
 if ($Preview) { $extra += "--dry-run" }
-& $exe (Join-Path $PSScriptRoot "pm_install.py") $Wheel --sha256 $Sha256 @extra
+& $exe (Join-Path $PSScriptRoot "pm_install.py") @extra
 if ($LASTEXITCODE) { throw "Check pipx list and Get-Command pm,pm-tools -All. $handoff" }
 if ($Preview) { return }
 if ($env:Path.Split(';') -notcontains $bin) {

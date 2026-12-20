@@ -230,10 +230,7 @@ custom: 17
         parked.rename(app)
         launches(version)
         if baseline:
-            if windows:
-                install(baseline, replace=True)
-            else:
-                run(app, "update", "--wheel", baseline, "--sha256", digest(baseline), "--code-only")
+            run(app, "update", "--wheel", baseline, "--sha256", digest(baseline), "--code-only")
             usable("Rollback")
             assert retained() == old
             install(candidate, replace=True)

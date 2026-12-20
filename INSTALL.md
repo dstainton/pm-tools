@@ -1,14 +1,14 @@
 # Install or update pm-tools
 
-After installing the unpublished candidate, open `pm` in a fresh terminal outside the checkout. `pm task` lets you choose a first connection or resume work. `pm role` is optional after connection. The two launchers use the same installation. No setup or saved role is required for offline help.
-
-A recipient only needs the reviewed file. For example, the Juniper team can read a routing decision update without installing anything. See [what you can do](README.md#what-you-can-do).
+For the published version, run the installer for your platform below. It checks both launchers. The latest stable release is currently **0.18.0**. The new journeys on this branch belong to **unpublished 0.19.0rc1**. To try them, use [isolated Windows review](#isolated-windows-review) or a separate approved account and the development option under [update](#update-an-existing-installation). Report recipients need only the reviewed file.
 
 ## What you need
 
-This is an unpublished candidate, version `0.19.0rc1`. The 0.18.0 release has different instructions. Obtain the reviewed wheel, `pm_install.py`, and on Windows `install.ps1`, plus a trusted SHA-256 from your reviewer. Check the scripts against the reviewed source. Keep the previous wheel for recovery. No Git or checkout is needed for use.
+Get `pm_install.py` and, on Windows, `install.ps1` together from your administrator or the exact reviewed revision of [pm-tools](https://github.com/dstainton/pm-tools). On GitHub open the approved commit, open each file and use **Download raw file**. Save them in one trusted directory. Scripts from 0.18.0 or earlier candidate reviews do not contain these changes. Only run approved code.
 
-Use approved Python 3.9 or newer with pip and virtual environments, permission to install dependencies from your configured package index, and an encrypted private folder. Keep TLS checks and organizational policies in place. Check backup, access and retention rules before storing Jira data. No credentials, schedule or model are needed to install.
+Use Python 3.9 or newer with pip and virtual environments, access to GitHub and the approved package index, and a private account. If prerequisites, user installation or scripts are blocked, ask IT for those tools, pipx and permission to add its commands to your PATH. Keep TLS and execution policies in place. No Git, Jira login or model is needed. Before connecting work, check encryption, access, backup and retention.
+
+For managed offline source delivery, obtain a reviewed wheel and independent trusted SHA-256. Keep the previous package for rollback. Dependencies still need an approved index or local cache.
 
 ### Check the installation environment
 
@@ -18,7 +18,9 @@ If refused, keep the existing installation intact. Ask the environment owner for
 
 ## Windows
 
-Open PowerShell in the reviewed bundle folder. Enter the hash supplied separately when prompted. The installer checks Python and the checksum, installs pipx for your account when missing, checks for conflicting commands and adds the pipx application folder to the user PATH if needed.
+Open PowerShell in the installer folder. Run `.\install.ps1`. Review the release and confirm. Open a new terminal afterwards.
+
+**Managed package option.** Open PowerShell in the reviewed bundle folder. Enter the hash supplied separately when prompted. The installer checks Python and the checksum, installs pipx for your account when missing, checks for conflicting commands and adds the pipx application folder to the user PATH if needed.
 
 ```powershell
 $hash = Read-Host 'Trusted wheel SHA-256'
@@ -39,7 +41,9 @@ The child process uses temporary settings, pipx, cache and launcher folders and 
 
 ## macOS or Linux
 
-In the bundle folder, use an approved Python 3 with virtual environments. These commands keep pipx itself isolated. Use an unused folder on the first install.
+Run `python3 pm_install.py` in the installer folder. Approve prerequisites if needed, review the target and confirm. If your system manages Python centrally, ask IT to provide pipx.
+
+**Managed package option.** In the bundle folder, use an approved Python 3 with virtual environments. These commands keep pipx itself isolated. Use an unused folder on the first install.
 
 ```sh
 python3 -m venv "$HOME/.pm-pipx"
@@ -53,7 +57,7 @@ python -m pipx ensurepath
 
 ## Install and check
 
-From a new terminal outside the bundle or checkout, check `pm --version`, `pm-tools --version` and `pm help`. Expect 0.19.0rc1. Running the same installer again checks both launchers. Open `pm`.
+In a new terminal outside the installer folder, run `pm help` and `pm-tools help`. For the candidate check `pm --version` and `pm-tools --version` for 0.19.0rc1. The older release lacks that flag. Running the same installer again checks both launchers. Open `pm`.
 
 If a different program answers, inspect `Get-Command pm,pm-tools -All` and `python -m pipx list` on Windows. On Unix use `type -a pm pm-tools` and `"$HOME/.pm-pipx/bin/python" -m pipx list`. Verify both full paths in the pipx application directory. Run the verified full path directly, or put that directory first for this terminal only. For example, in PowerShell use `$env:Path = "$(python -m pipx environment --value PIPX_BIN_DIR);$env:Path"`. On Unix use `export PATH="$("$HOME/.pm-pipx/bin/python" -m pipx environment --value PIPX_BIN_DIR):$PATH"`. Recheck both names. Never delete the other program. Ask its owner about aliases or persistent conflicts.
 
@@ -125,10 +129,16 @@ For Qwen4 and Qwen3.5, the default ports select these request fields.
 
 ## Update an existing installation
 
-1. Stop jobs and other sessions. Check `pm schedule`, both launchers and pipx ownership. [Protect your working data](#protect-your-working-data). Use the same account and pipx environment throughout. Preserve the prior wheel and matching settings backup.
-2. For **0.18.0** use the reviewed external installer. Its old updater targets Git. On Windows append `-Replace -Preview` to the installation command, check the versions, then run it with `-Replace` alone after closing pm. On Unix use the existing pipx Python and append `--replace --dry-run` to the wheel command, then `--replace` alone. Use the same procedure to restore the previous reviewed wheel.
-3. For a subsequent wheel on Unix, make the owning pipx executable available on PATH in this terminal. Use `pm update --wheel "$wheel" --sha256 "$hash" --code-only --dry-run` with the supplied path and digest, then remove `--dry-run` to replace software. Without `--code-only` the new command also runs the settings step. Windows uses the external installer to avoid overwriting a running executable. A wheel update never selects a remote branch. `pm update --dry-run` alone reports the installed version and need for a supplied artifact.
-4. Check both launchers. With an existing profile review `pm update --config-only --dry-run`, then run `pm update --config-only` if appropriate. Review optional defaults with `pm setup --review`. Select a custom profile with `pm --config FILE update --config-only`. Verify the inbox, comparisons and permissions before resuming jobs.
+Stop other sessions and jobs. Check `pm schedule`, [protect your working data](#protect-your-working-data) and use the installation owner's account. A downgrade may leave newer settings or saved work unreadable.
+
+**From 0.18.0 or a wheel-only candidate**, use the [new installer](#what-you-need) once. The old updater cannot choose targets. For a reviewed development branch run `.\install.ps1 -Branch fix/usability-regression-recovery -Replace` or `python3 pm_install.py --branch fix/usability-regression-recovery --replace`. Confirm that the displayed commit matches the approved review. For a first development installation omit Replace. Use `-Main` or `--main` for current main, which only includes changes already merged. Use the default release to return to stable. Use `-Preview` or `--dry-run` to inspect first.
+
+**With this implementation installed**, run `pm update`. Select the latest release, main or a named branch. Enter `?` for up to 100 names. Check the exact commit before approving. Development branches run code from that commit, including build instructions. Trust the author and package index before continuing. A stable release can be older. The installer verifies the GitHub archive identity, builds a package, checks its identity and installed digest, then runs both launchers. This uses GitHub over TLS, without an independent publisher signature. On Windows keep the terminal open until verification finishes.
+
+- Preview with `pm update --release --dry-run`. This resolves a target without building it. Use `pm update --main --code-only` to leave settings unchanged or `pm update --branch team/review` to choose a development branch.
+- A replacement uses the new software for settings migration. Choose `pm --config FILE update --release` or set `PM_CONFIG` for a custom profile. The external installer accepts `-Config FILE` or `--config FILE` with replacement. For settings alone use `pm update --config-only`.
+- Automation must specify a target and `--yes` (PowerShell `-Yes`) for GitHub installation. This trusts the resolved commit, even if older, and approves migration unless code-only. Preinstall prerequisites. Interactive cancellation before approval leaves the software intact. A verified package command already specifies approval through `pm update --wheel FILE --sha256 DIGEST`. Use this route for an independently pinned artifact.
+- For rollback use the managed installer command with the previous wheel, trusted digest and `-Replace` or `--replace`. GitHub builds remain in the owning pipx home under `pm-builds`. Keep backups until data compatibility is confirmed. A failed settings migration does not undo software replacement.
 
 If interrupted, check pipx ownership and both commands before continuing. For missing launchers or mixed ownership, stop and have the environment owner inspect pipx metadata. For a confirmed damaged installation, uninstall just that package and install the prior wheel. For older dedicated environments or unowned Git installs, keep the original environment intact, deactivate it and arrange a separate verified install. Editable checkouts use [developer instructions](#development).
 
@@ -152,7 +162,7 @@ If software updated but settings did not, verify the path and write permissions,
 
 Run `pm schedule` for each profile and check Task Scheduler, crontab and any external shortcuts. Record jobs that would lose their executable. With approval remove each affected job, for example `pm schedule remove today`, and remove any separately installed cron entry. Verify the external scheduler before proceeding.
 
-After confirming ownership, use `python -m pipx uninstall pm-tools` on Windows or `"$HOME/.pm-pipx/bin/python" -m pipx uninstall pm-tools` on Unix. This removes the package and its pipx launchers. It keeps working data, credential references, shared folders, custom shortcuts and independent jobs. Reinstall the reviewed wheel to reuse those files. Obtain separate authorization for shortcut removal, credential revocation or data cleanup. Leave shared PATH entries and other pipx tools intact.
+After confirming ownership, use `python -m pipx uninstall pm-tools` on Windows or `pipx uninstall pm-tools` on Unix (use the owning pipx environment). This removes the package and its pipx launchers. It keeps working data, credential references, shared folders, custom shortcuts and independent jobs. Reinstall the approved version to reuse those files. Cached builds remain in the pipx home. Obtain separate authorization for shortcut removal, credential revocation or data cleanup. Leave shared PATH entries and other pipx tools intact.
 
 ## Development
 

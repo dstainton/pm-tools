@@ -1,5 +1,10 @@
-"""Install a reviewed local wheel using the selected account's pipx."""
+"""Install pm-tools from a stable release, development branch or reviewed package."""
 import argparse
+from contextlib import contextmanager
+import io
+import tarfile
+import tempfile
+from urllib import request, parse, error
 import hashlib
 import json
 import os
@@ -95,16 +100,25 @@ def ownership(pipx, expected=None):
             info = json.loads(direct[0].read_text(encoding="utf-8"))
             if (info.get("dir_info") or {}).get("editable"):
                 sys.exit("Editable installation. Update the checkout separately.")
+            if info.get("url", "").removesuffix(".git") == "https://github.com/dstainton/pm-tools":
+                package["_commit"] = (info.get("vcs_info") or {}).get("commit_id")
             archive = info.get("archive_info") or {}
             package["_digest"] = (archive.get("hashes") or {}).get("sha256") or (
                 archive.get("hash") or "").removeprefix("sha256=")
+            origin = Path(str(package["package_or_url"]))
+            if (origin.parent.parent == folder.parents[1] / "pm-builds"
+                    and re.fullmatch("[a-f0-9]{40}-[a-f0-9]{64}", origin.parent.name)
+                    and origin.parent.name[41:] == package["_digest"]):
+                package["_commit"] = origin.parent.name[:40]
     return bin_dir, package
 
 
-def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None):
+def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None, reviewed=None):
     wheel, version = check_wheel(wheel, digest)
     backend = backend_args(pipx)
     bin_dir, current = ownership(pipx, expected)
+    if reviewed is not None and reviewed != current:
+        sys.exit("Installation changed during preparation. Review the target again.")
     if current:
         origin = str(current["package_or_url"])
         safe = (Path(origin).name if re.fullmatch(r"pm_tools-[0-9a-z.]+-py3-none-any\.whl", Path(origin).name)
@@ -121,7 +135,9 @@ def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None)
         return
     if not current or replace:
         print("Installing in an isolated pipx environment. Existing working data stays in place.", flush=True)
-        subprocess.run([*pipx, "install", *backend, *(["--force"] if current else []), str(wheel)], check=True)
+        with free_launcher(bin_dir, expected):
+            subprocess.run([*pipx, "install", *backend, *(["--force"] if current else []), str(wheel)],
+                           check=True, stdin=subprocess.DEVNULL)
     else:
         print("Version already installed. Nothing installed or removed.")
     _, after = ownership(pipx)
@@ -129,6 +145,13 @@ def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None)
         sys.exit("Version or installed wheel checksum mismatch. Check pipx list and restore your previous wheel.")
     with ZipFile(wheel) as archive:
         supports_version = "pm_install.py" in archive.namelist()
+    verify_launchers(bin_dir, version, supports_version)
+    if not all(shutil.which(name) for name in ("pm", "pm-tools")):
+        print(f"Add this directory to your user PATH and open a new terminal: {bin_dir}")
+    print("pm-tools is ready. Open pm")
+
+
+def verify_launchers(bin_dir, version, supports_version):
     for name in ("pm", "pm-tools"):
         app = bin_dir / (name + (".exe" if os.name == "nt" else ""))
         if supports_version:
@@ -138,23 +161,279 @@ def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None)
         result = subprocess.check_output([str(app), "help", "all"], text=True, encoding="utf-8")
         if "pm doctor" not in result or "pm setup" not in result:
             sys.exit("Cannot verify both commands. Check pipx list.")
-    if not all(shutil.which(name) for name in ("pm", "pm-tools")):
-        print(f"Add this directory to your user PATH and open a new terminal: {bin_dir}")
-    print("pm-tools is ready. Open pm")
+
+
+def targets(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--release", action="store_true", help="Latest stable release")
+    group.add_argument("--main", action="store_true", help="Development version on main")
+    group.add_argument("--branch", help="Development branch name, including slashes")
+    parser.add_argument("--yes", action="store_true", help="Approve the explicit software target without prompting")
+
+
+@contextmanager
+def free_launcher(bin_dir, expected):
+    """Windows keeps the running executable locked. Park it and give pipx an identical idle copy."""
+    if os.name != "nt" or not expected:
+        yield
+        return
+    active = Path(sys.argv[0]).with_suffix(".exe").resolve()
+    if active not in [(bin_dir / name).resolve() for name in ("pm.exe", "pm-tools.exe")]:
+        sys.exit("Start the update from the installed pm or pm-tools launcher.")
+    with tempfile.NamedTemporaryFile(dir=active.parent, suffix=".old", delete=False) as handle:
+        parked = Path(handle.name)
+    try:
+        active.replace(parked)
+    except OSError:
+        parked.unlink()
+        sys.exit("Windows could not move the busy launcher. Close other sessions or use the installer.")
+    try:
+        shutil.copy2(parked, active)
+        yield
+    finally:
+        if not active.exists():
+            parked.replace(active)
+        else:
+            # The old image is released when this command returns to its parent.
+            subprocess.Popen([sys._base_executable, "-I", "-c",
+                              "import os,sys,time\nfor _ in range(120):\n"
+                              " try: os.unlink(sys.argv[1]); break\n except OSError: time.sleep(1)",
+                              str(parked)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+
+
+REPO = "dstainton/pm-tools"
+API = "https://api.github.com/repos/" + REPO
+LIMIT = 32 * 1024 * 1024
+
+
+class NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def fetch(url):
+    try:
+        with request.build_opener(NoRedirect).open(url, timeout=30) as response:
+            data = response.read(LIMIT + 1)
+    except error.HTTPError as exc:
+        if exc.code == 404:
+            sys.exit("Release or branch unavailable. Check the name and repository access.")
+        sys.exit("GitHub refused the request. Check access or rate limits and retry later.")
+    except OSError:
+        sys.exit("Cannot reach GitHub. Check your connection or ask IT for a reviewed package.")
+    if len(data) > LIMIT:
+        sys.exit("Unexpected download size. Nothing installed.")
+    return data
+
+
+def api(path):
+    return json.loads(fetch(API + path))
+
+
+def commit(value):
+    if not isinstance(value, str) or not re.fullmatch("[a-f0-9]{40}", value):
+        sys.exit("Cannot verify the repository commit.")
+    return value
+
+
+def branch_name(value):
+    if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}", value) or ".." in value
+            or re.fullmatch("[0-9a-fA-F]{40}", value)
+            or any(not part or part.startswith(".") or part.endswith((".", ".lock"))
+                   for part in value.split("/"))):
+        sys.exit("Use a branch name with letters, digits, hyphens, underscores, dots or slashes.")
+    return value
+
+
+def resolve(branch=None):
+    if branch is not None:
+        data = api("/branches/" + parse.quote(branch_name(branch), safe=""))
+        if data["name"] != branch:
+            sys.exit("Branch changed. Choose the exact name again.")
+        return branch, commit(data["commit"]["sha"])
+    release = api("/releases/latest")
+    tag = release["tag_name"]
+    if release["draft"] or release["prerelease"] or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        sys.exit("Cannot verify the latest stable release.")
+    ref = api("/git/ref/tags/" + tag)
+    if ref["ref"] != "refs/tags/" + tag:
+        sys.exit("Unexpected release reference.")
+    obj = ref["object"]
+    if obj["type"] == "tag":
+        annotated = api("/git/tags/" + commit(obj["sha"]))
+        if annotated["tag"] != tag:
+            sys.exit("Release tag mismatch.")
+        obj = annotated["object"]
+    if obj["type"] != "commit":
+        sys.exit("Release does not identify a commit.")
+    return tag, commit(obj["sha"])
+
+
+def unpack(data, root, sha):
+    # Never extract links, devices, absolute paths or Windows streams.
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r|gz") as archive:
+        if archive.pax_headers.get("comment") != sha:
+            sys.exit("Repository archive does not match the selected commit.")
+        size = 0
+        for index, item in enumerate(archive):
+            top, *parts = item.name.split("/")
+            size += item.size
+            if (top != "pm-tools-" + sha or index > 10000 or size > 4 * LIMIT
+                    or not (item.isdir() or item.isfile())
+                    or any(not p or p.endswith((" ", ".")) or "\\" in p or ":" in p
+                           or re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", p) for p in parts)):
+                sys.exit("Unsafe or unexpected repository archive.")
+            target = root.joinpath(*parts)
+            if item.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.extractfile(item) as source, target.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+
+
+def prepare(pipx, sha, version):
+    print("Downloading the selected commit and preparing pm-tools…", flush=True)
+    data = fetch(f"https://codeload.github.com/{REPO}/tar.gz/{commit(sha)}")
+    base = location(pipx, "PIPX_HOME") / "pm-builds"
+    base.mkdir(mode=0o700, exist_ok=True)
+    if base.is_symlink():
+        sys.exit("Use a private installation folder without links.")
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        root = Path(tmp, "source")
+        unpack(data, root, sha)
+        subprocess.run([sys.executable, "-I", "-m", "pip", "--no-input", "wheel",
+                        "--no-deps", "-w", tmp, str(root)], cwd=tmp, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        wheel, = Path(tmp).glob("*.whl")
+        digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+        _, built = check_wheel(wheel, digest)
+        if version and version != built:
+            sys.exit("Built version differs from the selected release. Nothing replaced.")
+        folder = base / (sha + "-" + digest)
+        folder.mkdir(mode=0o700, exist_ok=True)
+        if folder.is_symlink():
+            sys.exit("Unsafe package folder.")
+        return wheel.replace(folder / wheel.name), digest
+
+
+def choose_branch():
+    print("1. Latest release\n2. Main branch\n3. Named branch")
+    choice = input("Choose a number or Enter to cancel: ").strip()
+    if choice == "1":
+        return None
+    if choice == "2":
+        return "main"
+    if choice == "3":
+        name = input("Branch name, ? to list or Enter to cancel: ").strip()
+        if name == "?":
+            names = [row["name"] for row in api("/branches?per_page=100")]
+            for i, value in enumerate(names, 1):
+                print(i, ascii(value))
+            name = input("Number or exact branch name: ").strip()
+            if name.isdecimal() and len(name) < 4 and 1 <= int(name) <= len(names):
+                name = names[int(name)-1]
+        if name:
+            return name
+    raise SystemExit("Cancelled. Nothing changed.")
+
+
+def remote(pipx, args, *, expected=None):
+    explicit = args.release or args.main or args.branch is not None
+    interactive = sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()
+    if (args.yes and not explicit) or (not interactive and not (args.dry_run or args.yes and explicit)):
+        sys.exit("Choose --release, --main or --branch NAME with --yes or --dry-run.")
+    backend_args(pipx)
+    bin_dir, current = ownership(pipx, expected)
+    print("Update pm-tools" if current else "Install pm-tools")
+    if current:
+        print("Installed", current["package_version"], "from",
+              current.get("_commit") or ("local package" if current.get("_digest") else "unknown source"))
+    branch = "main" if args.main else args.branch
+    if expected and not explicit and not args.dry_run:
+        branch = choose_branch()
+    print("Checking GitHub…", flush=True)
+    name, sha = resolve(branch)
+    print("Selected", name, "at", sha)
+    if branch is not None:
+        print("Development code can change or break. Only install a branch you trust.")
+    same = current.get("_commit") == sha
+    if same and not getattr(args, "replace", False):
+        if not args.dry_run:
+            verify_launchers(bin_dir, current["package_version"], bool(expected))
+        print("Already current. No software replacement.")
+        return "preview" if args.dry_run else "current"
+    if current:
+        if not expected and not args.replace and not args.dry_run:
+            sys.exit("Already installed. Use pm update or review --replace for this installation.")
+        print("Replacing software can install an older version that cannot read newer settings or data.")
+    print("Build and install from GitHub using your configured package index. Working files stay in place.")
+    if (expected or current) and not args.code_only:
+        print("The selected software will migrate your settings if present.")
+    if args.dry_run:
+        print("Preview only. Nothing changed.")
+        return "preview"
+    if not args.yes and input("Continue? [y/N] ").strip().casefold() not in ("y", "yes"):
+        raise SystemExit("Cancelled. Nothing changed.")
+    wheel, digest = prepare(pipx, sha, name[1:] if branch is None else None)
+    install(pipx, wheel, digest, replace=bool(current), expected=expected, reviewed=current)
+    print("Verified both launchers for", name, sha)
+    return "replaced"
+
+
+FAILURES = (OSError, ValueError, KeyError, TypeError, BadZipFile, tarfile.TarError, subprocess.CalledProcessError)
+RECOVERY = ("Installation incomplete. Check Python, pipx list, network and permissions. "
+            "Retry the reviewed installer or restore your previous package with --replace.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("wheel")
-    parser.add_argument("--sha256", required=True)
+    targets(parser)
+    parser.add_argument("wheel", nargs="?")
+    parser.add_argument("--sha256")
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--code-only", action="store_true", help="Leave existing settings untouched")
+    parser.add_argument("--config", help="Existing settings to migrate after a GitHub replacement")
     args = parser.parse_args()
+    if args.config and (args.wheel or args.code_only or not args.replace):
+        parser.error("Choose --config only with a GitHub replacement and settings migration.")
+    if bool(args.wheel) != bool(args.sha256) or args.wheel and (args.release or args.main or args.branch is not None):
+        parser.error("Use a wheel with --sha256 separately from GitHub targets.")
+    pipx = [sys.executable, "-m", "pipx"]
     try:
-        install([sys.executable, "-m", "pipx"], args.wheel, args.sha256,
-                replace=args.replace, preview=args.dry_run)
-    except (OSError, ValueError, KeyError, TypeError, BadZipFile, subprocess.CalledProcessError):
-        sys.exit("Installation incomplete. Check pipx list and permissions. Keep your settings and previous wheel.")
+        if args.wheel:
+            install(pipx, args.wheel, args.sha256, replace=args.replace, preview=args.dry_run)
+        else:
+            if not args.main and args.branch is None:
+                if args.yes and not args.release:
+                    parser.error("Give an explicit target with --yes.")
+                args.release = True
+            if os.name != "nt" and shutil.which("pipx"):
+                pipx = [shutil.which("pipx")]
+            elif subprocess.call([*pipx, "--version"], stderr=subprocess.DEVNULL):
+                if args.dry_run or not (sys.stdin.isatty() and sys.stdout.isatty()) or args.yes:
+                    sys.exit("Ask IT for Python 3.9+ with pip and pipx for this account.")
+                if input("Install pipx for this account using pip? [y/N] ").strip().lower() not in ("y", "yes"):
+                    sys.exit("Cancelled.")
+                subprocess.run([sys.executable, "-m", "pip", "--no-input", "install", "--user", "pipx"], check=True)
+            config = args.config or os.environ.get("PM_CONFIG") or str(Path.home() / ".pm-tools/config.yaml")
+            if args.replace and not args.code_only and (args.config or "PM_CONFIG" in os.environ):
+                if not Path(config).expanduser().is_file():
+                    sys.exit("Check the selected settings path before replacement.")
+            status = remote(pipx, args)
+            if status == "replaced" and args.replace and not args.code_only and Path(config).expanduser().is_file():
+                app = location(pipx, "PIPX_BIN_DIR") / ("pm.exe" if os.name == "nt" else "pm")
+                if subprocess.call([str(app), "update", "--config-only", "--config", config]):
+                    sys.exit("Software installed. Check your settings and retry pm update --config-only.")
+            if not args.dry_run and not all(shutil.which(n) for n in ("pm", "pm-tools")):
+                subprocess.run([*pipx, "ensurepath"], check=True)
+                print("Open a new terminal to run pm.")
+    except FAILURES:
+        sys.exit(RECOVERY)
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("Stopped. Check pipx list before retrying.")
 
 
 if __name__ == "__main__":

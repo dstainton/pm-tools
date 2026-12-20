@@ -80,7 +80,7 @@ Both `pm` and `pm-tools` retain all 32 entries from PR #132. The follow-up adds 
 | Entries | Current behaviour | Regression modules under tests |
 |---|---|---|
 | task, role | Choose one outcome, try a role, save a default, or cover a colleague | test_journeys, test_task_safety |
-| help, init, setup, doctor, update | Short and full help, optional sample, verified connection, one repair, reviewed wheel and separate settings review | test_help, test_home, test_onboarding, test_guided, test_credential_recovery, test_update |
+| help, init, setup, doctor, update | Short and full help, optional sample, verified connection, one repair, release, branch or reviewed package and settings review | test_help, test_home, test_onboarding, test_guided, test_credential_recovery, test_update |
 | products, workstreams, assess, coverage, discover | Scope, membership, project assessment and coverage remain explicit. Frozen experiments retained | test_products_cmd, test_workstreams_cmd, test_assess_command, test_discovery |
 | today, do, changes, triage | Explicit daily numbers, preview, scoped comparison and queue | test_today, test_changes, test_continuity, test_cli_end_to_end |
 | me, show, daily | Assignments, exact issue lookup and meeting window | test_me, test_me_coverage, test_daily_window, test_cli_end_to_end |
@@ -117,9 +117,9 @@ The sign-in shortcut **s** remains in setup and guided Doctor. Targeted refresh 
 
 ### What changed for existing users
 
-- `pm today --guided` and interactive project-only Today lead to the overview. Regular Today with workstreams still builds the list. There is no automatic task selector after an outcome. Private resume and targeted refresh retain selectors for the item to act on.
-- Plain interactive setup and `pm setup --guided` share verified onboarding. Project-link automation, explicit field edits, `pm init`, `pm setup --review` and section commands remain. Assessment, adding a group and opening Today are independent choices.
-- The Windows Git bootstrap and `-FromPath` are retired. Review any script that invoked those installer options before switching. Use the [wheel installer](../INSTALL.md) for Windows and the same Python helper on macOS and Linux. Current software update requires a supplied digest and artifact. No automatic Git, pip or unrelated environment replacement. Keep older virtual environments intact. Editable installs use the [contributor path](CONTRIBUTING.md). Check [settings and rollback](../INSTALL.md#update-an-existing-installation) separately. See test_update and scripts/check_install.py.
+- `pm today --guided` chooses and executes a task. Interactive project-only Today retains the overview. Regular Today with workstreams still builds the list. There is no automatic task selector after an outcome. Private resume and targeted refresh retain selectors for the item to act on.
+- Plain interactive setup and `pm setup --guided` share verified onboarding. Project-link automation, explicit field edits, `pm init`, `pm setup --review` and section commands remain. Assessment, adding a group and opening Today are optional steps in one session.
+- The Windows Git bootstrap and `-FromPath` are retired. Review any script that invoked those installer options before switching. Use the [installer](../INSTALL.md) for Windows and the same Python helper on macOS and Linux. Updates now support exact GitHub commits resolved from release and branch choices alongside verified local packages. No automatic Git, pip or unrelated environment replacement. Keep older virtual environments intact. Editable installs use the [contributor path](CONTRIBUTING.md). Check [settings and rollback](../INSTALL.md#update-an-existing-installation) separately. See test_update and scripts/check_install.py.
 - The reference and test_home mention guided Today to document and exercise compatibility. The architecture points to earlier handler boundaries. CHANGELOG entries by version, PLAN, the 0.17 and 0.18 upgrade guides, M6 records and M7 review describe their original versions. Earlier decision and discovery records preserve their own context. None is a candidate install path.
 
 ## Journey checks

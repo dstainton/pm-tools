@@ -573,6 +573,9 @@ def run(cfg, args):
         plan = render_plan(cfg, plan_rows, history) + "\n" + "\n".join(membership(cfg)) + "\n"
     notice = coverage(limits)
     out_path = artifacts.save(cfg, args, path, notice + plan + report)
+    if getattr(args, "result_json", False):
+        from pathlib import Path
+        args.result = dict(markdown=str(Path(out_path).absolute()), limited=bool(limits))
     if planning:
         terminal.show(notice + plan, args)
     elif notice:

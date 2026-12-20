@@ -1,6 +1,6 @@
 # Choose an outcome
 
-Start with `pm`. It shows what this profile can establish without making a new request. Open `pm task` in a private terminal. Pick one outcome and return to the shell. Examples use fictional Juniper (JUN), Routing (RT), and Jira project APP.
+Start with `pm`. It shows what this profile can establish without making a new request. Open `pm task` in a private terminal. Alternatively open `pm today --guided`. Complete the chosen outcome, then return to the shell. Examples use fictional Juniper (JUN), Routing (RT), and Jira project APP.
 
 ## Keep your place
 
@@ -31,9 +31,11 @@ Use current or future dates when trying these examples. Only one assignment is s
 
 | Choose in `pm task` | Decisions and outcome | Direct route |
 |---|---|---|
-| Connect a project | Verify the approved URL and account, then approve the settings. Stop here or return to add a grouping and preview matches. | `pm setup --guided` |
+| Connect a project | Verify the approved URL and account, then approve the settings. Continue to assessment, optional product, membership preview and Today, or stop after any save. | `pm setup --guided` |
 | Assess a project | Select the project. Check unclaimed work, overlaps, missing fields, and coverage in the detailed file. | `pm assess` |
 | Check project coverage | Review open issues outside groups and components. Exit 1 flags unclaimed work or incomplete retrieval. | `pm coverage` |
+| Capture a commitment or follow-up | Check storage and type the commitment once. For dates use `pm task commitment --due 2027-01-15`. | `pm task commitment` |
+| Update pm-tools software | Choose release, main or branch. Confirm the commit. For a stakeholder draft choose Prepare an update instead. | `pm update` |
 | Review my day | Select scope. A new list replaces daily numbers and separates outstanding work from changes. | `pm today` |
 | Catch up on changes | Select scope and period. Successful default comparisons advance that scope’s history. An explicit date or Sprint leaves it intact. | `pm changes --workstream RT` |
 | Triage issues | Choose the proposal by issue and action. Inspect the preview and decline or approve it. A fresh queue replaces earlier triage numbers. | `pm triage --workstream RT` |
@@ -67,8 +69,8 @@ To propose an improvement, edit the displayed worksheet in a text editor. Keep i
 |---|---|---|
 | Capture a thought | Type the text at the prompt. Keep the saved number. | `pm note` |
 | Return to saved work | Choose **All notes and reminders** and the note. Read the original, then optionally add a follow-up. Choose a follow-up later to clear its reminder while keeping the note. | `pm task saved` |
-| Investigate a decision | Choose scope, ask the question, and optionally give it a short private name. Check citations, currency, authority, and conflicts. | `pm task investigate` |
-| Prepare a private meeting brief | Select scope, period, and audience. Give the meeting a name. Optionally include a question and a note, then bookmark it. Read private material on screen separately from the saved audience file. | `pm task meeting` |
+| Investigate a decision | Choose scope, ask the question, and type y to save privately, enter an optional name or press Enter to skip. When authorized, choose hybrid or words only. Check citations, currency, authority, and conflicts. | `pm task investigate` |
+| Prepare a private meeting brief | Select scope, period, and audience. Give the meeting a name. Optionally include a question and a note, then type y to bookmark it or supply a name. Read private material on screen separately from the saved audience file. | `pm task meeting` |
 
 ## Choose a period
 

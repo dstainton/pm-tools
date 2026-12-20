@@ -114,7 +114,7 @@ REGISTER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 def _register_windows(job):
     """Return None when registered, else the reason it was not."""
     if not os.path.exists(REGISTER_SCRIPT):
-        return f"{REGISTER_SCRIPT} is missing. Reinstall with: pm update"
+        return f"{REGISTER_SCRIPT} is missing. Repair the software with the reviewed installer and --replace"
     args = (["--config", job["config"]] if job.get("config") else []) + [job["command"]] + (job.get("args") or [])
     try:
         result = subprocess.run(

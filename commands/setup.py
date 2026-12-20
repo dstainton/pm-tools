@@ -931,6 +931,7 @@ def select_flow(args):
     if (_tty() and not args.yes and not supplied and not args.review and not args.all
             and args.section in (None, "jira", "workstreams")):
         args.guided = True
+        args.section_only = bool(args.section)
         args.section = None
 
 

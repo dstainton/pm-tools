@@ -14,7 +14,7 @@ Choose **Inspect an issue** and select an assignment or enter APP-17. Check its 
 
 ## Start the day or catch up
 
-**Review my day** shows existing commitments alongside action numbers. A new list replaces earlier daily numbers. Choose **Review a saved daily action** to preview one. **Catch up on changes** compares the selected scope to its own earlier review. A continuing blocker can appear without a new transition. Use `pm today` or `pm changes --workstream RT`.
+Use `pm task commitment` to capture a follow-up immediately. **Review my day** shows existing commitments alongside action numbers. A new list replaces earlier daily numbers. Choose **Review a saved daily action** to preview one. **Catch up on changes** compares the selected scope to its own earlier review. A continuing blocker can appear without a new transition. Use `pm today` or `pm changes --workstream RT`.
 
 ## Explain a risk to leadership
 

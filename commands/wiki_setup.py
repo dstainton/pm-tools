@@ -165,4 +165,5 @@ def _commit(cfg, path, original, updated, preview):
     if guided._save(path, original, updated, SimpleNamespace(yes=False),
                     [maintenance.cli._safe(v) for v in preview]):
         print("Binding saved. Confluence requires a fresh check.")
-        print("Review verification with pm doctor --guided.")
+        import hashlib
+        maintenance.after_save(cfg, hashlib.sha256(updated.encode()).hexdigest(), "confluence")

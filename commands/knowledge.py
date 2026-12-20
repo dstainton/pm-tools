@@ -108,7 +108,7 @@ def _run(db, cfg, args):
             args.value = saved["question"]
             args.context = args.context or saved.get("context")
             args.as_of = saved.get("as_of")
-            if args.retrieval == "auto":
+            if args.retrieval == "auto" and saved.get("retrieval") != "hybrid":
                 args.retrieval = "lexical"
     if action == "add-folder":
         from commands import maintenance
@@ -183,7 +183,7 @@ def _run(db, cfg, args):
             result["resumed"] = dict(saved=saved["saved"], question=args.value, context=args.context)
         if getattr(args, "save", None):
             private_context.save(cfg, args.save, "question", question=args.value, context=args.context,
-                                 scope=scope, as_of=args.as_of,
+                                 scope=scope, as_of=args.as_of, retrieval=result["retrieval"],
                                  references=[c["reference"] for c in result["citations"]])
             result["saved"] = args.save
         return result
@@ -409,6 +409,9 @@ def run(cfg, args):
         print(data["error"], file=sys.stderr)
     else:
         _print(data)
+        if data.get("verify"):
+            from commands import maintenance
+            maintenance.after_save(cfg, data["revision"], data["verify"])
         if data.get("saved"):
             from core.next_steps import suggest
             suggest(cfg, "Select saved work privately", "knowledge resume")

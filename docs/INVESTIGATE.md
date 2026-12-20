@@ -1,6 +1,6 @@
 # Was the new route approved?
 
-From `pm` use `pm task` and **Investigate a decision**. Choose scope and ask your question privately. Enter skips bookmarking. A short private name lets you later choose **Return to saved work** and recognize the question by its wording. Reopening checks the current index and may produce a different answer. Compare source dates, revisions, authority, and explicit replacements. A live check is a separate choice under **Refresh sources**.
+From `pm` use `pm task` and **Investigate a decision**. Choose scope and ask your question privately. Enter skips bookmarking. Type y to save automatically or give a private name. Later choose **Return to saved work** and recognize the question by its wording. Reopening checks the current index and may produce a different answer. Compare source dates, revisions, authority, and explicit replacements. A live check is a separate choice under **Refresh sources**.
 
 [Guide index](README.md) · [First session](START.md)
 
@@ -29,6 +29,7 @@ Check existing schedules first. A future refresh can include a newly approved so
    `https://example.atlassian.net/wiki/spaces/DOC/pages/123/Plan`.
    Confirm the login, choose the right team, product, or workstream, and check the scope before saving.
    For a decision or risk register, use **Add a decision or risk register** with its parent link.
+   Accept verification after saving only if the configured Confluence scope may be copied and indexed.
 2. For approved research files, choose **More options**, then **Add or manage approved document folders**.
    Give a narrow folder a name such as **Plans**. Review its children, limits, and exclusions.
    Local files, authorized network drives, and eligible offline synchronized copies use the same [file checks](FILES.md).
@@ -78,6 +79,8 @@ when you ask about routing. In setup choose **More options**, then **Local AI**.
 Choose a supported local server and an installed chat model for drafting, or **E** to set up
 meaning-based search separately. Review what will be sent, stored, or downloaded before agreeing.
 Verify the server’s routing and retention with your administrator. [Set up local AI](../INSTALL.md#local-model).
+
+In `pm task investigate`, authorized users can select hybrid or words only. Use `pm task investigate --lexical` to skip embeddings. Reopening a hybrid question checks current permission again. Older and lexical selections default to words only.
 
 Try the question again without `--lexical`. Check which search method ran and any fallback.
 An authorized chat model can suggest alternate terms after a miss with `--assist`.

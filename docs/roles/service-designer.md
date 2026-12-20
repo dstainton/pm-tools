@@ -4,7 +4,7 @@ Start with `pm` to check service documentation and Jira coverage. In `pm task` u
 
 ## Trace a decision
 
-Choose **Investigate a decision** and Routing. Ask “Was automatic routing approved?” Use a short private name to save the question. The factual search checks eligible indexed evidence. Compare the cited register with the design note. A proposed exception cannot establish approval. Look for effective dates and an explicit replacement. Two conflicting decisions need an owner’s review.
+Choose **Investigate a decision** and Routing. Ask “Was automatic routing approved?” Choose words only or authorized hybrid search. Type y to save without a name. The factual search checks eligible indexed evidence. Compare the cited register with the design note. A proposed exception cannot establish approval. Look for effective dates and an explicit replacement. Two conflicting decisions need an owner’s review.
 
 Stop with the citations. **Return to saved work** lets you select and recheck the question. A fresh targeted check under **Refresh sources** can verify an original without indexing it. The direct guided shortcut is `pm task investigate --workstream RT`.
 

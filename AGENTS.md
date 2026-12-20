@@ -1,5 +1,7 @@
 # Agent guidance for pm-tools
 
+Preserve established outcomes with equal or lower effort unless the owner approves a trade-off. Compare complete journeys, including interruption and recovery. Never remove or weaken an outcome test merely to match changed behaviour. Identify the old outcome, demonstrate its replacement and disclose differences and extra effort.
+
 ## Authority and scope
 
 Before substantial work read the [North Star](NORTH_STAR.md), [accepted decisions](docs/decisions/README.md), [architecture](docs/ARCHITECTURE.md) and [roadmap](ROADMAP.md), in that order. A bounded owner assignment authorizes work within those constraints. Code describes current behaviour. Historical proposals, unfinished experiments and roadmap entries grant no implementation permission.

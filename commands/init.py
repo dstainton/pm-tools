@@ -41,7 +41,7 @@ def run(args):
         if os.path.exists(dest) and not getattr(args, "force", False):
             print(f"A config already exists at:\n  {dest}\n\n"
                   f"Leaving it untouched. To add new settings, run:\n"
-                  f"  pm update\n\n"
+                  f"  pm update --config-only\n\n"
                   f"`pm init --force` is the only command that replaces this file.")
             return
 

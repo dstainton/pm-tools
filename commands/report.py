@@ -1197,6 +1197,12 @@ def run(cfg, args):
             print(f"\n({rest} more lines in the file.)")
         sys.stdout.flush()
     print(f"\nDone. Report written to: {out_path}")
+    if getattr(args, "result_json", False):
+        from pathlib import Path
+        args.result = dict(markdown=str(Path(out_path).absolute()), audience=who,
+                           limited=bool(limited or cfg.get("_register_incomplete")))
+        if args.json:
+            args.result["json"] = str(Path(json_path).absolute())
     if advance:
         print("Report comparison saved for this audience.")
     elif window.get("explicit"):

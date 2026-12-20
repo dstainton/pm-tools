@@ -2,6 +2,8 @@
 
 ## Authority and status
 
+**Owner-authorized usability recovery under review.** UR01 through UR10 revisit installation, continuous setup, daily tasks, sign-in, commitments, verification, retrieval, private saves and output compatibility. Previous acceptances stand. M1.3 and workplace validation remain open.
+
 **Level 2 product completeness accepted, 2026-12-19.** After successful independent review, Drew Stainton accepted the [implementation at `d77ca5d5a32324948843eb14a1769518b3b45a1c`](https://github.com/dstainton/pm-tools/commit/d77ca5d5a32324948843eb14a1769518b3b45a1c) in [PR #133](https://github.com/dstainton/pm-tools/pull/133). [J01 through J08 and all subsequent corrective findings](docs/LEVEL2.md#product-completeness-review) are resolved. The [validation requirements and limitations](docs/LEVEL2.md#verification-limits) still apply.
 
 **Level 2 accepted, 2026-12-18.** Product owner Drew Stainton accepted [Start with pm](docs/LEVEL2.md) after independent review confirmed resolution of R1 through R10 in [PR #132](https://github.com/dstainton/pm-tools/pull/132). Level 2 simplifies installation and lets people start from an evidence-based overview, complete one task and return to the shell.

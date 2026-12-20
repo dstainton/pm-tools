@@ -201,6 +201,7 @@ def build_parser():
     task.add_argument("--days", type=int, help="Number of days")
     task.add_argument("--issue", help="Issue to inspect")
     task.add_argument("--for", dest="meeting", help="Meeting name")
+    task.add_argument("--lexical", action="store_true", help="Search without embeddings")
     task.add_argument("--save", help="Private name for the question or meeting")
     task.add_argument("--facts", action="store_true", help="Use deterministic drafting only")
 
@@ -267,7 +268,7 @@ def build_parser():
 
     p_today = sub.add_parser("today", parents=[help_opts, common, write_opts],
                              help="Bounded daily screen across the portfolio")
-    p_today.add_argument("--guided", action="store_true", help="Show the read-only pm overview")
+    p_today.add_argument("--guided", action="store_true", help="Choose and complete a task")
     p_today.add_argument("--all", action="store_true",
                          help="Show all current findings, private follow-up text, "
                               "mentions and new bugs")
@@ -496,7 +497,7 @@ def build_parser():
                         help="With edit, mark a private follow-up")
     follow.add_argument("--clear-follow-up", dest="follow_up", action="store_false",
                         default=None, help="With edit, clear the flag and keep the note")
-    for capture in (p_note, p_inbox):
+    for capture in (p_note, p_inbox, task):
         capture.add_argument("--review", metavar="YYYY-MM-DD", help="Bring the note back on this date")
         capture.add_argument("--due", metavar="YYYY-MM-DD", help="Record a deadline independently of review")
     p_inbox.add_argument("--find", metavar="WORDS", help="Find text in active notes and saved edits")
@@ -622,6 +623,9 @@ def build_parser():
                          metavar="N",
                          help="Exit non-zero when fewer than N percent of "
                               "items are ready")
+    for command_parser in (p_ready, p_report):
+        command_parser.add_argument("--result-json", action="store_true",
+                                    help="Print only this run's output paths and coverage as JSON on stdout")
     p_ready.set_defaults(func=ready.run, needs_config=True)
 
     p_changes = sub.add_parser(
@@ -830,6 +834,8 @@ def build_parser():
     p_update = sub.add_parser(
         "update", parents=[help_opts],
         help="Upgrade pm-tools and migrate the config")
+    import pm_install
+    pm_install.targets(p_update)
     p_update.add_argument("--wheel", help="Reviewed local pm-tools wheel")
     p_update.add_argument("--sha256", help="Trusted SHA-256 for that wheel")
     p_update.add_argument("--config", default=None,
@@ -960,10 +966,10 @@ def _main(argv=None, *, journey=False, expected=None):
             sys.exit("Use --do with a number, separately from daily output options.")
         args.command = command = "do"
     if command == "today" and args.guided:
-        if not credentials.private() or any((args.json, args.product, args.workstream,
+        if not credentials.private() or any((args.json, args.plain, args.product, args.workstream,
                                              args.cached, args.refresh, args.all, args.out)):
             sys.exit("Open pm in a terminal without scope or output options.")
-        return home.run(chosen)
+        return _main((["--config", chosen] if chosen else []) + ["task"])
     if command in ("init", "setup", "update") and (chosen or "PM_CONFIG" in os.environ):
         pin = resolve_config_path(chosen)
         update.user_config_path(pin)
@@ -987,13 +993,21 @@ def _main(argv=None, *, journey=False, expected=None):
             args.cached, args.refresh, args.all, args.out)) and credentials.private())
     recover = (command == "doctor" and args.guided and not getattr(args, "yes", False)
                and not getattr(args, "json", False))
+    result_json = getattr(args, "result_json", False)
+    if result_json and getattr(args, "publish", False):
+        sys.exit("Collect output paths separately from publishing.")
+    read = (not journey and credentials.private() and not result_json
+            and (command in ("today", "daily", "me", "show", "changes", "assess", "ready", "triage")
+                 or command == "knowledge" and args.action in ("ask", "search", "show"))
+            and not any(getattr(args, option, False) for option in
+                        ("json", "plain", "yes", "dry_run", "scheduled", "publish", "apply", "out", "save")))
     local = command == "note" or command == "inbox" and args.action in ("list", "edit", "drop") and not args.suggest
     if local or command == "knowledge" and args.action == "resume" and not args.value:
         from pathlib import Path
         from core import config
         cfg = config.parse_config(Path(config_path).read_bytes(), config_path, local=True)
     else:
-        cfg = credentials.load(config_path) if recover else load_config(config_path)
+        cfg = credentials.load(config_path, resume_read=read) if recover or read else load_config(config_path)
     if cfg is None:
         return
     if expected and cfg.get("_revision") != expected:
@@ -1001,7 +1015,7 @@ def _main(argv=None, *, journey=False, expected=None):
     cfg["_selection"] = ("--config" if chosen else "PM_CONFIG" if "PM_CONFIG" in os.environ
                          else "working folder" if config_path == os.path.abspath("config.yaml")
                          else "home" if config_path == os.path.expanduser(config_file()) else "installation")
-    if (not journey and command in ("ready", "refine", "daily", "me", "changes", "triage", "today", "show")
+    if (not journey and not result_json and command in ("ready", "refine", "daily", "me", "changes", "triage", "today", "show")
             and credentials.private() and not getattr(args, "json", False) and not getattr(args, "yes", False)):
         role = working.resolve(cfg)
         if role.active:
@@ -1061,8 +1075,16 @@ def _main(argv=None, *, journey=False, expected=None):
     if scope_bits:
         # Keep stdout to the JSON alone when a command prints JSON.
         print(f"(scope: {' / '.join(scope_bits)})\n",
-              file=sys.stderr if getattr(args, "json", False) else sys.stdout)
+              file=sys.stderr if result_json or getattr(args, "json", False) else sys.stdout)
 
+    if result_json:
+        import json
+        from contextlib import redirect_stdout
+        args.plain = True
+        with redirect_stdout(sys.stderr), progress.running():
+            args.func(cfg, args)
+        print(json.dumps(dict(args.result, scope=[w["abbrev"] for w in selected])))
+        return
     with progress.running():
         return args.func(cfg, args)
 
