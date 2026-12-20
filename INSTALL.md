@@ -1,6 +1,6 @@
 # Install or update pm-tools
 
-For the published version, run the installer for your platform below. It checks both launchers. The latest stable release is currently **0.18.0**. The new journeys on this branch belong to **unpublished 0.19.0rc1**. To try them, use [isolated Windows review](#isolated-windows-review) or a separate approved account and the development option under [update](#update-an-existing-installation). Report recipients need only the reviewed file.
+For the published version, run the installer for your platform below. It checks both launchers. The latest stable release is currently **0.18.0**. The new journeys on `main` belong to **unpublished 0.19.0rc1**. To try them, use [isolated Windows review](#isolated-windows-review) or a separate approved account and the development option under [update](#update-an-existing-installation). Report recipients need only the reviewed file.
 
 ## What you need
 
@@ -131,7 +131,12 @@ For Qwen4 and Qwen3.5, the default ports select these request fields.
 
 Stop other sessions and jobs. Check `pm schedule`, [protect your working data](#protect-your-working-data) and use the installation owner's account. A downgrade may leave newer settings or saved work unreadable.
 
-**From 0.18.0 or a wheel-only candidate**, use the [new installer](#what-you-need) once. The old updater cannot choose targets. For a reviewed development branch run `.\install.ps1 -Branch fix/usability-regression-recovery -Replace` or `python3 pm_install.py --branch fix/usability-regression-recovery --replace`. Confirm that the displayed commit matches the approved review. For a first development installation omit Replace. Use `-Main` or `--main` for current main, which only includes changes already merged. Use the default release to return to stable. Use `-Preview` or `--dry-run` to inspect first.
+**From 0.18.0 or a wheel-only candidate**, use the [new installer](#what-you-need) once. The old updater cannot choose targets. To replace an existing pipx installation with the unpublished candidate on `main`, run the command for your platform in the installer folder.
+
+- In Windows PowerShell, run `.\install.ps1 -Main -Replace`
+- On macOS or Linux, run `python3 pm_install.py --main --replace`
+
+For a first installation from `main`, omit `-Replace` or `--replace`. To preview the target, add `-Preview` or `--dry-run`. The tip of `main` can change. Check the displayed commit before approving. The installer defaults to the published release when you omit the target.
 
 **With this implementation installed**, run `pm update`. Select the latest release, main or a named branch. Enter `?` for up to 100 names. Check the exact commit before approving. Development branches run code from that commit, including build instructions. Trust the author and package index before continuing. A stable release can be older. The installer verifies the GitHub archive identity, builds a package, checks its identity and installed digest, then runs both launchers. This uses GitHub over TLS, without an independent publisher signature. On Windows keep the terminal open until verification finishes.
 
