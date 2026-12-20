@@ -1,6 +1,6 @@
 """Install pm-tools from a stable release, development branch or reviewed package."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import io
 import tarfile
 import tempfile
@@ -339,7 +339,7 @@ def choose_branch():
     raise SystemExit("Cancelled. Nothing changed.")
 
 
-def remote(pipx, args, *, expected=None):
+def remote(pipx, args, *, expected=None, guard=None):
     explicit = args.release or args.main or args.branch is not None
     interactive = sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()
     if (args.yes and not explicit) or (not interactive and not (args.dry_run or args.yes and explicit)):
@@ -362,7 +362,7 @@ def remote(pipx, args, *, expected=None):
     if same and not getattr(args, "replace", False):
         if not args.dry_run:
             verify_launchers(bin_dir, current["package_version"], bool(expected))
-        print("Already current. No software replacement.")
+        print("Already current. Software and settings unchanged.")
         return "preview" if args.dry_run else "current"
     if current:
         if not expected and not args.replace and not args.dry_run:
@@ -376,8 +376,9 @@ def remote(pipx, args, *, expected=None):
         return "preview"
     if not args.yes and input("Continue? [y/N] ").strip().casefold() not in ("y", "yes"):
         raise SystemExit("Cancelled. Nothing changed.")
-    wheel, digest = prepare(pipx, sha, name[1:] if branch is None else None)
-    install(pipx, wheel, digest, replace=bool(current), expected=expected, reviewed=current)
+    with guard if guard is not None else nullcontext():
+        wheel, digest = prepare(pipx, sha, name[1:] if branch is None else None)
+        install(pipx, wheel, digest, replace=bool(current), expected=expected, reviewed=current)
     print("Verified both launchers for", name, sha)
     return "replaced"
 
@@ -385,6 +386,33 @@ def remote(pipx, args, *, expected=None):
 FAILURES = (OSError, ValueError, KeyError, TypeError, BadZipFile, tarfile.TarError, subprocess.CalledProcessError)
 RECOVERY = ("Installation incomplete. Check Python, pipx list, network and permissions. "
             "Retry the reviewed installer or restore your previous package with --replace.")
+
+
+def migration_recovery(config):
+    """Only suggest a copyable command when the exact profile is safe in both shells."""
+    path = os.path.abspath(os.path.expanduser(config if config is not None else "~/.pm-tools/config.yaml"))
+    if re.fullmatch(r"[A-Za-z0-9_./ :\\-]+", path):
+        advice = f"Retry with pm --config '{path}' update --config-only"
+    else:
+        advice = f"Retry with --config selecting {ascii(path)} and update --config-only."
+    return "Software installed. Check settings and permissions. " + advice
+
+
+def migration_profile(args):
+    if args.config is not None and (not args.config.strip() or args.wheel or args.code_only or not args.replace):
+        sys.exit("Choose a non-empty --config path only for a GitHub replacement with settings migration.")
+    if args.wheel or not args.replace or args.code_only:
+        return None
+    pin = args.config if args.config is not None else os.environ.get("PM_CONFIG")
+    if pin is None:
+        path = Path.home() / ".pm-tools/config.yaml"
+        if not os.path.lexists(path):
+            return None
+    else:
+        path = Path(os.path.abspath(os.path.expanduser(pin)))
+    if path.is_symlink() or not path.is_file() or not os.access(path, os.R_OK):
+        sys.exit("Check the selected settings path before replacement. No other profile was used.")
+    return str(path)
 
 
 def main():
@@ -396,9 +424,11 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--code-only", action="store_true", help="Leave existing settings untouched")
     parser.add_argument("--config", help="Existing settings to migrate after a GitHub replacement")
+    parser.add_argument("--session-only", action="store_true", help="Leave persistent PATH unchanged")
     args = parser.parse_args()
-    if args.config and (args.wheel or args.code_only or not args.replace):
-        parser.error("Choose --config only with a GitHub replacement and settings migration.")
+    if args.branch is not None:
+        branch_name(args.branch)
+    config = migration_profile(args)
     if bool(args.wheel) != bool(args.sha256) or args.wheel and (args.release or args.main or args.branch is not None):
         parser.error("Use a wheel with --sha256 separately from GitHub targets.")
     pipx = [sys.executable, "-m", "pipx"]
@@ -418,16 +448,16 @@ def main():
                 if input("Install pipx for this account using pip? [y/N] ").strip().lower() not in ("y", "yes"):
                     sys.exit("Cancelled.")
                 subprocess.run([sys.executable, "-m", "pip", "--no-input", "install", "--user", "pipx"], check=True)
-            config = args.config or os.environ.get("PM_CONFIG") or str(Path.home() / ".pm-tools/config.yaml")
-            if args.replace and not args.code_only and (args.config or "PM_CONFIG" in os.environ):
-                if not Path(config).expanduser().is_file():
-                    sys.exit("Check the selected settings path before replacement.")
             status = remote(pipx, args)
-            if status == "replaced" and args.replace and not args.code_only and Path(config).expanduser().is_file():
-                app = location(pipx, "PIPX_BIN_DIR") / ("pm.exe" if os.name == "nt" else "pm")
-                if subprocess.call([str(app), "update", "--config-only", "--config", config]):
-                    sys.exit("Software installed. Check your settings and retry pm update --config-only.")
-            if not args.dry_run and not all(shutil.which(n) for n in ("pm", "pm-tools")):
+            if status == "replaced" and config is not None:
+                try:
+                    app = location(pipx, "PIPX_BIN_DIR") / ("pm.exe" if os.name == "nt" else "pm")
+                    code = subprocess.call([str(app), "update", "--config-only", "--config", config])
+                except (OSError, subprocess.CalledProcessError):
+                    sys.exit(migration_recovery(config))
+                if code:
+                    sys.exit(migration_recovery(config))
+            if not args.dry_run and not args.session_only and not all(shutil.which(n) for n in ("pm", "pm-tools")):
                 subprocess.run([*pipx, "ensurepath"], check=True)
                 print("Open a new terminal to run pm.")
     except FAILURES:

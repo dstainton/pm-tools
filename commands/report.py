@@ -929,6 +929,7 @@ def _source_advice(cfg, args, who, window):
 def run(cfg, args):
     from core import health
     if health.limited(cfg, args):
+        args.knowledge_limited = True
         print("Local knowledge may be incomplete. Check originals before relying on absence.", file=sys.stderr)
     """Entry point called by pm.py."""
     selected = cfg["_workstreams"]
@@ -1190,11 +1191,12 @@ def run(cfg, args):
         calls = int((cfg.get("model") or {}).get("_calls") or 0)
         hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
         print(f"{calls} model call(s), {hits} already cached.")
-        shown, rest = terminal.preview(report)
-        print()
-        terminal.show(shown, args)
-        if rest:
-            print(f"\n({rest} more lines in the file.)")
+        if not getattr(args, "result_json", False):
+            shown, rest = terminal.preview(report)
+            print()
+            terminal.show(shown, args)
+            if rest:
+                print(f"\n({rest} more lines in the file.)")
         sys.stdout.flush()
     print(f"\nDone. Report written to: {out_path}")
     if getattr(args, "result_json", False):

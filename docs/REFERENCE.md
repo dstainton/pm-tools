@@ -434,7 +434,7 @@ or `~/.pm-tools/config.yaml`.
 
 ## Locate the current output
 
-Use `pm ready --plan --result-json` or `pm report --facts --json --result-json --out reports`. Capture stdout separately from diagnostics on stderr. Require exit zero and parse the single JSON object. Read the absolute `markdown` path and, for paired reports, `json` from that object. Check `scope`, report `audience`, `limited` and the actual evidence warnings before use. Reject missing results or a failed command. Never reuse an earlier response after failure. Publishing is separate.
+Use `pm ready --plan --result-json` or `pm report --facts --json --result-json --out reports`. Capture stdout separately from operational notices on stderr. This mode omits previews and private source details from diagnostics. Review the documents privately for details. A failed readiness threshold can leave a saved file without a success object. Require exit zero and parse the single JSON object. Read the absolute `markdown` path and, for paired reports, `json` from that object. Check `scope`, report `audience`, `limited` and the actual evidence warnings before use. Reject missing results or a failed command. Never reuse an earlier response after failure. Publishing is separate.
 
 In 0.18.0 a plan shared `ready_report_DATE.md` with readiness. Plans now start with `sprint_plan_DATE.md` to keep those results distinct. Repeated plans and Markdown/JSON pairs can acquire matching revision suffixes such as `-v2`. The original name can still contain earlier work. Migrate fixed-path readers and date globs to the result object before upgrading. An unchanged matching Markdown-only report may move to revision history. Preserve personal edits and check the selected output directory.
 
@@ -442,7 +442,7 @@ In 0.18.0 a plan shared `ready_report_DATE.md` with readiness. Plans now start w
 
 Follow [backup and update instructions](../INSTALL.md#update-an-existing-installation) before running `pm update`.
 
-Use `pm update --config-only --dry-run` to inspect changes. `pm update --config-only` applies migrations, retains existing values and comments and adds missing defaults. Blocks needing personal details are listed separately. The review shows
+An already-current software selection leaves settings untouched. For a custom profile, use `pm --config FILE update --config-only --dry-run` to inspect changes and keep the same explicit path when applying them. `pm --config FILE update --config-only` applies migrations, retains existing values and comments and adds missing defaults. Blocks needing personal details are listed separately. The review shows
 
 - the settings it added
 - shipped defaults that changed since you last reviewed, and whether your

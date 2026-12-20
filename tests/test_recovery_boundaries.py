@@ -1,0 +1,191 @@
+"""Follow update, installation and private daily work to the end of the command."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import pm
+import pm_install
+from core import config
+from tests.test_journeys import Journey
+from tests.test_onboarding import Terminal
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.home = self.root / ".pm-tools/config.yaml"
+        self.env = self.root / "environment.yaml"
+        self.custom = self.root / "explicit profile.yaml"
+        self.home.parent.mkdir()
+        for n, path in enumerate((self.home, self.env, self.custom)):
+            path.write_text(f"config_version: 7\ncustom: {n}\nworkstreams: []\njira:\n"
+                            "  base_url: https://example.atlassian.net\n  project: APP\n"
+                            "  email: pm@example.org\n  api_token: synthetic\n")
+        self.before = self.snapshot()
+        for context in (patch.dict(os.environ, HOME=temp.name, USERPROFILE=temp.name, PM_CONFIG=str(self.env)),
+                        redirect_stdout(Terminal()), redirect_stderr(Terminal())):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+
+    def snapshot(self):
+        return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+    def test_current_target_never_runs_migrations(self):
+        (self.root / "pipx_metadata.json").write_text("{}")
+        before = self.snapshot()
+        current = dict(package_version="0.19.0rc1", _commit="b"*40)
+        with patch("sys.prefix", str(self.root)), patch("sys.stdin", Terminal()), \
+                patch("importlib.metadata.distribution") as dist, patch("pm_install.backend_args"), \
+                patch("pm_install.ownership", return_value=(self.root, current)), \
+                patch("pm_install.verify_launchers"), patch("pm_install.install") as install, \
+                patch("pm_install.resolve", return_value=("main", current["_commit"])), \
+                patch("subprocess.run") as restart, patch("builtins.input", side_effect=["2", ""]) as ask:
+            dist.return_value.read_text.return_value = "{}"
+            for flags in ([], ["--main"], ["--release", "--dry-run"],
+                          ["--branch", "fix/review", "--yes"], ["--main", "--code-only"]):
+                pm._main(["update", *flags])
+            with self.assertRaisesRegex(SystemExit, "Cancelled"):
+                pm._main(["update"])
+            self.assertEqual(ask.call_count, 2)
+            install.assert_not_called()
+            restart.assert_not_called()
+            self.assertNotIn("newly installed", sys.stdout.getvalue())
+            self.assertEqual(before, self.snapshot())
+        pm._main(["update", "--config-only"])
+        self.assertNotEqual(self.env.read_bytes(), before[self.env])
+        self.assertEqual(self.home.read_bytes(), before[self.home])
+
+    def install(self, *args):
+        with patch("sys.argv", ["pm_install.py", "--main", "--replace", "--yes", *args]), \
+                patch("pm_install.location", return_value=self.root), patch("shutil.which", return_value="pipx"):
+            pm_install.main()
+
+    def test_empty_or_missing_never_falls_back_or_bootstraps(self):
+        for value, flags in [("", []), ("", ["--config", ""]), (str(self.env), ["--config", ""]),
+                             (str(self.env), ["--config", str(self.root)]), (str(self.env), ["--config", "missing"])]:
+            with self.subTest(value=value, flags=flags), patch.dict(os.environ, PM_CONFIG=value), \
+                    patch("pm_install.remote") as remote, patch("subprocess.call") as call:
+                with self.assertRaises(SystemExit):
+                    self.install(*flags)
+                remote.assert_not_called()
+                call.assert_not_called()
+                self.assertEqual(self.before, self.snapshot())
+
+    def test_migration_uses_exact_file_and_recovers_with_same_profile(self):
+        original = subprocess.call
+
+        def migrate(command, **kwargs):
+            if command[-1] == "--version":
+                return 0
+            return original([sys.executable, pm.__file__, *command[1:]], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, timeout=60)
+
+        with patch("pm_install.remote", return_value="replaced"), patch("subprocess.call", side_effect=migrate):
+            for path, flags in [(self.custom, ["--config", str(self.custom)]), (self.env, []), (self.home, [])]:
+                if path == self.home:
+                    os.environ.pop("PM_CONFIG")
+                before = self.snapshot()
+                self.install(*flags)
+                for other in self.before:
+                    self.assertEqual(other.read_bytes() != before[other], other == path)
+        with patch("pm_install.remote", return_value="replaced"), patch("subprocess.call", return_value=1):
+            with self.assertRaises(SystemExit) as failed:
+                self.install("--config", str(self.custom))
+            self.assertIn("explicit profile.yaml", str(failed.exception))
+
+    def test_restart_failure_keeps_environment_profile(self):
+        with patch("commands.update.upgrade_code", return_value="replaced"), \
+                patch("subprocess.run", side_effect=OSError()) as restart, self.assertRaises(SystemExit) as failed:
+            pm._main(["update", "--main", "--yes"])
+        self.assertEqual(restart.call_args.args[0][-2:], ["--config", str(self.env)])
+        self.assertIn(self.env.name, str(failed.exception))
+        self.assertEqual(self.before, self.snapshot())
+
+    def test_session_only_skips_ensurepath(self):
+        with patch("pm_install.remote", return_value="replaced") as remote, \
+                patch("sys.argv", ["pm_install.py", "--main", "--yes", "--session-only"]), \
+                patch("shutil.which", return_value=None), patch("subprocess.call", return_value=0), \
+                patch("subprocess.run") as run:
+            pm_install.main()
+            remote.assert_called_once()
+            run.assert_not_called()
+            sys.argv.pop()
+            pm_install.main()
+            self.assertEqual(run.call_args.args[0][-1], "ensurepath")
+
+
+class PrivateWork(Journey):
+    def test_each_redirect_blocks_repair(self):
+        original = self.file.read_bytes().replace(b'"token"', b'"${ENV:NO_R1_KEY}"', 1)
+        self.file.write_bytes(original)
+        for stream in ("stdin", "stdout", "stderr"):
+            with self.subTest(stream=stream), redirect_stdout(Terminal()), redirect_stderr(Terminal()), \
+                    patch("sys." + stream, StringIO()), patch("commands.setup._tty", side_effect=lambda stream=None: (stream or sys.stdin).isatty()), \
+                    patch("builtins.input", side_effect=AssertionError("Unexpected credential prompt")), \
+                    self.assertRaises(config.MissingCredential):
+                pm._main(["ready", "--plan", "-w", "SDX"])
+            self.assertEqual(self.file.read_bytes(), original)
+
+    def test_distinguish_and_reopen_or_forget(self):
+        from core import answers, private_context
+        for ws in ("SDX", "APS", "SDX"):
+            self.visit("routing approval", "y", words="task investigate -w " + ws)
+            self.visit("Routing review", "", "y", words="task meeting --period comparison --audience pm -w " + ws)
+        cfg = config.load_config(self.file)
+        rows = private_context.catalogue(cfg)
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(len({label for label, _, _ in rows}), 6)
+        for kind in ("question", "meeting"):
+            index, = [n for n, (label, _, k) in enumerate(rows, 1) if k == kind and "APS" in label]
+            label, name, _ = rows[index-1]
+            with patch.object(answers, "ask", wraps=answers.ask) as ask:
+                result = self.visit("saved", "investigations", str(index), "1")
+                self.assertGreaterEqual(result.count(label), 2)
+                self.assertNotIn(name, result)
+                if kind == "question":
+                    self.assertEqual(ask.call_args.kwargs["workstream"], "APS")
+                else:
+                    self.assertIn("Rechecking current sources", result)
+            result = self.visit("saved", "investigations", str(index), "2", "y")
+            self.assertGreaterEqual(result.count(label), 2)
+            rows.pop(index-1)
+            self.assertEqual(private_context.catalogue(cfg), rows)
+
+    def test_only_paths_and_safe_status_leave_result_mode(self):
+        marker = "PRIVATE-TITLE-9401"
+        for row in self.issues.values():
+            row["summary"] = marker
+        for words in (["ready", "--plan"], ["report", "--facts", "--json"],
+                      ["ready", "--plan", "--fail-under", "101"]):
+            out, err = StringIO(), StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                args = [*words, "-w", "SDX", "--result-json"]
+                if "--fail-under" in words:
+                    with self.assertRaises(SystemExit):
+                        pm._main(args)
+                    self.assertEqual(out.getvalue(), "")
+                else:
+                    pm._main(args)
+                    result = json.loads(out.getvalue())
+                    self.assertIn(marker, Path(result["markdown"]).read_text(encoding="utf8"))
+                    self.assertIn("limited", result)
+            self.assertTrue(err.getvalue())
+            for private in (marker, "/browse/", "APS-10"):
+                self.assertNotIn(private, out.getvalue() + err.getvalue())
+        self.assertIn(marker, self.visit(words="ready --plan -w SDX"))
+        self.assertIn(marker, self.visit(words="report --facts -w SDX"))
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err), \
+                patch("commands.report.prepare", side_effect=SystemExit(marker)), self.assertRaises(SystemExit) as stop:
+            pm._main(["report", "--facts", "--result-json"])
+        self.assertNotIn(marker, err.getvalue() + str(stop.exception))
+        self.assertEqual(out.getvalue(), "")

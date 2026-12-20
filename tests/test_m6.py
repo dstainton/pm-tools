@@ -344,6 +344,7 @@ class Intentions(unittest.TestCase):
                        workstreams=[])
             path.write_text(yaml.safe_dump(cfg))
             with patch("commands.setup._tty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
+                    patch("sys.stderr.isatty", return_value=True), \
                     patch("commands.setup._ask", side_effect=["Check prototype"]), \
                     patch("core.sources.send") as send:
                 pm._main(["--config", str(path), "note", "--follow-up"])

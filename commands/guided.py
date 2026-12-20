@@ -566,7 +566,7 @@ def _more():
 
 
 def _report(cfg, *args):
-    from commands import credentials, maintenance
+    from commands import assess, credentials, maintenance
     while True:
         resources.check(cfg["_config_path"], cfg["_revision"])
         try:
@@ -578,16 +578,19 @@ def _report(cfg, *args):
                 return False
             if not error.code:
                 return True
-            if not isinstance(error.__context__, Exception):
+            if isinstance(error.__context__, Exception):
+                problem = credentials.advice(error.__context__)
+            elif isinstance(error, assess.InventoryFailure):
+                problem = "Jira inventory failed. Check access and the connection."
+            else:
                 raise
-            problem = credentials.advice(error.__context__)
         except Exception as error:
             problem = credentials.advice(error)
         progress.finish()
         resources.check(cfg["_config_path"], cfg["_revision"])
         print(problem, "Report incomplete. Earlier settings are saved.")
         if not maintenance.consent("Retry this report? Enter returns to setup."):
-            raise maintenance.Back
+            return False
 
 
 def _assessment(cfg):
@@ -595,7 +598,7 @@ def _assessment(cfg):
     project = cfg["jira"].get("project")
     scope = _safe(project) if project else "your configured projects"
     print(f"Assess {scope}. Read Jira issues and save a local report in "
-          f"{_safe(cfg['output']['directory'])}. This replaces today's assessment there.")
+          f"{_safe(cfg['output']['directory'])}. Earlier assessments are kept as separate files.")
     if maintenance.consent("Run the assessment now?"):
         if _report(cfg, "assess", *(["--project=" + project] if project else [])):
             print("Check coverage before acting on a gap. You can stop here or set up Today.")
@@ -647,7 +650,8 @@ def _step(args, path, original, kind, onboarding):
         return original
     if kind == "today":
         if cfg["workstreams"]:
-            _today(cfg)
+            if _today(cfg) is False:
+                return original
         else:
             print("Add a workstream for Today or use Assess for this project.")
         return
@@ -691,14 +695,15 @@ def _step(args, path, original, kind, onboarding):
         elif kind == "product" and not cfg["workstreams"] and credentials.private():
             return updated.encode()
         elif kind == "workstream" and credentials.private():
-            _today(credentials.load(path, expected=revision, resume_read=True))
+            if _today(credentials.load(path, expected=revision, resume_read=True)) is False:
+                return updated.encode()
 
 
 def _today(cfg):
     from commands import maintenance
     print("Membership counts may overlap or leave gaps. Check coverage before assigning work.")
     if maintenance.consent("Read Jira and open Today? This replaces the saved daily list."):
-        _report(cfg, "today", "--plain")
+        return _report(cfg, "today", "--plain")
 
 
 def _perspective(path, original, args):

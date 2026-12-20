@@ -18,6 +18,8 @@ Open `pm` in a private terminal outside the checkout. Check the saved scope and 
 | After saving a workstream | Run `pm workstreams check`. Review any surprising counts before relying on them. |
 | After the first daily view | Run `pm` tomorrow. Use `pm today` when ready for a new list. |
 
+If the assessment or Today fails to connect, retry the report or press Enter to return to setup with the saved connection and grouping. You can finish there or choose another step. A repeated assessment keeps earlier reports in separate files.
+
 Project-only users can stop after assessment. Notes, source checks and authorized knowledge search remain available.
 If the project has no suitable components, use an existing Jira label for the first workstream or stay with the project view.
 If you already use a custom grouping field, guided setup can take an exact field value. [Check membership settings](REFERENCE.md#products-and-workstreams).
@@ -40,7 +42,7 @@ If no local AI server answers, start an approved server and choose **R** to scan
 ## Restore sign-in
 
 Open `pm doctor --guided` in a private terminal. Choose **s** for **Check or restore sign-in**.
-Interactive reads such as `pm today` can restore a missing credential and continue in the selected scope. Writes need separate review. Setup also offers sign-in. The overview withholds findings when a required credential is missing. Guided Doctor can restore the reference separately.
+With input, output and errors all connected to a private terminal, interactive reads such as `pm today` can restore a missing credential and continue in the selected scope. Writes need separate review. Setup also offers sign-in. The overview withholds findings when a required credential is missing. Guided Doctor can restore the reference separately.
 
 1. Check the service and where its credential is kept. An environment variable is a name your computer uses to supply a secret to a program. Never paste the secret into a command or a variable **name** prompt.
 2. For a missing variable, use your approved secret manager to restore the name shown. Choose **Retry with the current credential**. If the manager starts a new terminal, reopen `pm doctor --guided` there.

@@ -981,21 +981,53 @@ def _main(argv=None, *, journey=False, expected=None):
             sys.exit("The selected configuration conflicts with --path. Choose one file.")
         args.path = pin
     if command == "update":
-        args.config = chosen
+        args.config = getattr(args, "path", chosen)
 
     # init runs before any config discovery — it's what creates the config.
     if not getattr(args, "needs_config", True):
         args.func(args)
         return
 
+    if getattr(args, "result_json", False):
+        return _file_result(args, chosen, journey, expected)
+    return _configured(args, chosen, journey, expected)
+
+
+def _file_result(args, chosen, journey, expected):
+    """Allow only operational diagnostics and a completed file result across this boundary."""
+    from contextlib import redirect_stderr, redirect_stdout
+    import json
+    if getattr(args, "publish", False):
+        sys.exit("Collect output paths separately from publishing.")
+    args.plain = True
+    print("Preparing local files. Check coverage before use.", file=sys.stderr, flush=True)
+    try:
+        # Normal handlers and adapters can print source text on either stream.
+        with open(os.devnull, "w", encoding="utf8") as quiet, redirect_stdout(quiet), redirect_stderr(quiet):
+            result = _configured(args, chosen, journey, expected)
+            payload = json.dumps(result)
+    except (SystemExit, Exception) as error:
+        if getattr(args, "threshold_failed", False):
+            message = "Readiness below threshold or coverage incomplete. Review the saved plan or report privately."
+        else:
+            message = "No confirmed result. Check settings, scope, access and output storage in a private terminal."
+        print(message, file=sys.stderr)
+        code = error.code if isinstance(error, SystemExit) else 1
+        raise SystemExit(code if isinstance(code, int) and code else 1) from None
+    if result["limited"] or getattr(args, "knowledge_limited", False):
+        print("Coverage incomplete. Check the original sources before using the files.", file=sys.stderr)
+    print(payload)
+
+
+def _configured(args, chosen, journey, expected):
+    from commands import credentials, home
+    command = args.command
     config_path = resolve_config_path(chosen)
     daily_screen = (command == "today" and not any((args.json, args.plain, args.product, args.workstream,
             args.cached, args.refresh, args.all, args.out)) and credentials.private())
     recover = (command == "doctor" and args.guided and not getattr(args, "yes", False)
                and not getattr(args, "json", False))
     result_json = getattr(args, "result_json", False)
-    if result_json and getattr(args, "publish", False):
-        sys.exit("Collect output paths separately from publishing.")
     read = (not journey and credentials.private() and not result_json
             and (command in ("today", "daily", "me", "show", "changes", "assess", "ready", "triage")
                  or command == "knowledge" and args.action in ("ask", "search", "show"))
@@ -1072,21 +1104,16 @@ def _main(argv=None, *, journey=False, expected=None):
         scope_bits.append("product " + ", ".join(names))
     if getattr(args, "workstream", None):
         scope_bits.append(", ".join(w["abbrev"] for w in selected))
-    if scope_bits:
+    if scope_bits and not result_json:
         # Keep stdout to the JSON alone when a command prints JSON.
         print(f"(scope: {' / '.join(scope_bits)})\n",
-              file=sys.stderr if result_json or getattr(args, "json", False) else sys.stdout)
+              file=sys.stderr if getattr(args, "json", False) else sys.stdout)
 
-    if result_json:
-        import json
-        from contextlib import redirect_stdout
-        args.plain = True
-        with redirect_stdout(sys.stderr), progress.running():
-            args.func(cfg, args)
-        print(json.dumps(dict(args.result, scope=[w["abbrev"] for w in selected])))
-        return
     with progress.running():
-        return args.func(cfg, args)
+        value = args.func(cfg, args)
+    if result_json:
+        return dict(args.result, scope=[w["abbrev"] for w in selected])
+    return value
 
 
 def _help(parser, topic, advanced, explicit, perspective=None):

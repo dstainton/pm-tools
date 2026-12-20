@@ -6,7 +6,7 @@ Start with `pm`. It shows what this profile can establish without making a new r
 
 - Choose by number, name, or task identifier. **Find another task** opens the remaining choices. Use **m** for more or `/word` to filter a long list. Numbers are local to the displayed page.
 - Enter takes the displayed default. At a menu without a default it leaves. At approval it declines. Use **q** in selectors or Ctrl+C to stop. Unsaved answers are discarded. Approved changes and completed saves remain.
-- Use the same profile and original folder on return. **Return to saved work** finds notes, reminders, investigations, meetings, drafts, and pending checks. A saved copy shows what was prepared. Reopening a saved question or meeting rechecks eligible evidence.
+- Use the same profile and original folder on return. **Return to saved work** finds notes, reminders, investigations, meetings, drafts, and pending checks. A saved copy shows what was prepared. Match a question or meeting by scope and UTC save time. Entries in the same second have separate numbers. Check the selection again before reopening or forgetting it. Reopening a saved question or meeting rechecks eligible evidence.
 - Before storing work, check private and shared locations. The inbox can be deliberately shared. Use a private profile and local storage for sensitive work. Never put a credential, private note, or sensitive question in a shell command.
 
 ## Choose your working role

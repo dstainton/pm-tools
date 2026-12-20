@@ -29,6 +29,7 @@ comment (a shared Confluence space, registers, role) are not inserted
 either; `pm setup --section confluence` can write the space.
 """
 
+from contextlib import nullcontext
 from functools import wraps
 from core import resources, next_steps
 from core.diagnostics import explain
@@ -97,9 +98,11 @@ def upgrade_code(dry_run=False, wheel=None, digest=None, args=None):
         print("Cannot verify pipx ownership. Check pipx list. Use --config-only for settings.")
         return "stop"
     try:
+        guard = nullcontext() if dry_run else resources.guard(sys.executable, "installation")
         if not wheel:
-            return pm_install.remote(owner, args, expected=sys.prefix)
-        pm_install.install(owner, wheel, digest, replace=True, preview=dry_run, expected=sys.prefix)
+            return pm_install.remote(owner, args, expected=sys.prefix, guard=guard)
+        with guard:
+            pm_install.install(owner, wheel, digest, replace=True, preview=dry_run, expected=sys.prefix)
     except pm_install.FAILURES:
         print(pm_install.RECOVERY)
         return "stop"
@@ -115,21 +118,23 @@ def config_only_command(args):
         program = shutil.which(program) or program
     command = [program, "update", "--config-only"]
     config = getattr(args, "config", None)
-    if config:
+    if config is not None:
         command.extend(["--config", config])
     return command
 
 
 def continue_with_new_code(args):
     """Migrate with the code that just got installed, not this process."""
+    from pm_install import migration_recovery
     command = config_only_command(args)
     print("Applying the config upgrade with the newly installed code.")
 
     try:
         completed = subprocess.run(command, check=False)
-    except OSError as err:
-        sys.exit("The program was upgraded, but the config step could not "
-                 f"start: {explain(err)}\nRun:  pm update --config-only")
+    except OSError:
+        sys.exit(migration_recovery(getattr(args, "config", None)))
+    if completed.returncode:
+        print(migration_recovery(getattr(args, "config", None)), file=sys.stderr)
     sys.exit(completed.returncode)
 
 
@@ -292,16 +297,14 @@ def run(args):
     if bool(wheel) != bool(digest) or config_only and wheel:
         sys.exit("Use --wheel and --sha256 together for a software update.")
     if not config_only:
-        import contextlib
-        with contextlib.nullcontext() if dry_run else resources.guard(sys.executable, "installation"):
-            outcome = upgrade_code(dry_run=dry_run, wheel=wheel, digest=digest, args=args)
+        outcome = upgrade_code(dry_run=dry_run, wheel=wheel, digest=digest, args=args)
         if outcome == "stop":
             sys.exit(1)
-        if code_only or outcome == "preview":
+        if code_only or outcome in ("preview", "current"):
             if not code_only and wheel:
                 print("After replacement the new code will apply settings. Use --code-only to separate review.")
             return
-        if outcome in ("replaced", "current"):
+        if outcome == "replaced":
             if not (getattr(args, "config", None) or "PM_CONFIG" in os.environ or
                     os.path.exists(os.path.expanduser(config_file()))):
                 print("No home settings to migrate. Open pm")

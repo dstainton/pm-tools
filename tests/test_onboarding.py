@@ -44,6 +44,45 @@ class FirstSession(CliTestCase):
         self.assertNotIn("private-fixture", self.output.getvalue())
         self.assertEqual(ask.call_count, len(answers))
 
+    def test_decline_retry_then_group_through_today(self):
+        import requests
+        with patch("core.dispositions.resolve", side_effect=requests.ConnectionError()) as read:
+            self.guide(*self.login, "y", "", "2", "Routing", "rt", "1", "y", "y")
+        read.assert_called_once()
+        self.assertIn("Actions saved", self.output.getvalue())
+        self.assertEqual(len(config.load_config(self.path)["workstreams"]), 1)
+
+    def test_today_recovery_keeps_saved_workstream(self):
+        from commands import today
+        original = today.run_today
+
+        def retry(*args, **kwargs):
+            if read.call_count == 1:
+                raise TimeoutError()
+            return original(*args, **kwargs)
+
+        with patch("commands.today.run_today", side_effect=retry) as read:
+            self.guide(*self.login, "", "2", "Routing", "rt", "1", "y", "y", "", "today", "y")
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(len(config.load_config(self.path)["workstreams"]), 1)
+        self.assertIn("Actions saved", self.output.getvalue())
+
+    def test_retry_only_the_failed_assessment_then_stop(self):
+        from core import dispositions
+        original = dispositions.resolve
+        def retry(*args, **kwargs):
+            if read.call_count == 1:
+                raise TimeoutError()
+            return original(*args, **kwargs)
+
+        with patch("core.dispositions.resolve", side_effect=retry) as read:
+            self.guide(*self.login, "y", "y", "q")
+        self.assertEqual(read.call_count, 2)
+        self.assertIn("Detailed report", self.output.getvalue())
+        self.assertNotIn("replaces today's assessment", self.output.getvalue())
+        self.assertTrue(self.path.exists())
+        self.assertFalse(self.path.with_name("today.json").exists())
+
     def test_one_command_through_today(self):
         with patch("core.local_models.probe") as probe:
             self.guide(*self.login, "y", "1", "Juniper", "jun", "y",

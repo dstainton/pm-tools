@@ -241,6 +241,10 @@ def markdown(results):
     return "\n".join(lines).rstrip() + "\n"
 
 
+class InventoryFailure(SystemExit):
+    """The project read failed before an assessment could be saved."""
+
+
 def run(cfg, args):
     projects = _projects(cfg, getattr(args, "project", None))
     if not projects:
@@ -258,7 +262,7 @@ def run(cfg, args):
         inv = inventory.open_issues(cfg, project, jql_override=scope['jql']['active'])
         inv['dispositions'] = scope
         if inv["status"] == "failed":
-            sys.exit("Jira inventory failed for {}: {}".format(
+            raise InventoryFailure("Jira inventory failed for {}: {}".format(
                 project, inv["reason"] or "unknown error"))
         progress.start('Checking workstream ownership in ' + project)
         try:

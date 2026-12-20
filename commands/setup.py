@@ -22,16 +22,17 @@ from core.paths import config_file
 TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens"
 
 
-def _tty():
+def _tty(stream=None):
+    stream = sys.stdin if stream is None else stream
     try:
-        if not sys.stdin.isatty():
+        if not stream.isatty():
             return False
         if sys.platform == "win32":
             # Windows treats NUL (subprocess.DEVNULL) as a character device,
             # so isatty() alone can incorrectly report interactive input.
             import ctypes
             import msvcrt
-            handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+            handle = msvcrt.get_osfhandle(stream.fileno())
             mode = ctypes.c_ulong()
             return bool(ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)))
         return True

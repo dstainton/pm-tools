@@ -36,6 +36,7 @@ def resume(cfg):
         return maintenance.invoke(cfg, "doctor", "--guided")
     label, name, saved_kind = maintenance.choose("Saved privately. Reopening rechecks current evidence.",
                                                   [(row[0], row) for row in saved])
+    label = maintenance.cli._safe(label)
     if maintenance.choose(label, [("Reopen", True), ("Forget this selection", False)]):
         from commands import credentials
         if cfg.get("_config_path"):
@@ -43,7 +44,7 @@ def resume(cfg):
         if saved_kind == "meeting":
             return maintenance.invoke(cfg, "brief", "--reopen", name)
         return maintenance.invoke(cfg, "knowledge", "resume", name)
-    if maintenance.consent("Forget this selection only? Sources and notes stay unchanged."):
+    if maintenance.consent(f"Forget {label}? Sources and notes stay unchanged."):
         maintenance.invoke(cfg, "knowledge", "forget", name, "--yes")
 
 

@@ -18,7 +18,7 @@ If refused, keep the existing installation intact. Ask the environment owner for
 
 ## Windows
 
-Open PowerShell in the installer folder. Run `.\install.ps1`. Review the release and confirm. Open a new terminal afterwards.
+Open PowerShell in the installer folder. Run `.\install.ps1`. Review the release and confirm. Open a new terminal afterwards. For a temporary launcher path use `-SessionOnly` in the current PowerShell window. Both commands become available in that session without editing your persistent PATH. The package remains installed.
 
 **Managed package option.** Open PowerShell in the reviewed bundle folder. Enter the hash supplied separately when prompted. The installer checks Python and the checksum, installs pipx for your account when missing, checks for conflicting commands and adds the pipx application folder to the user PATH if needed.
 
@@ -136,7 +136,7 @@ Stop other sessions and jobs. Check `pm schedule`, [protect your working data](#
 **With this implementation installed**, run `pm update`. Select the latest release, main or a named branch. Enter `?` for up to 100 names. Check the exact commit before approving. Development branches run code from that commit, including build instructions. Trust the author and package index before continuing. A stable release can be older. The installer verifies the GitHub archive identity, builds a package, checks its identity and installed digest, then runs both launchers. This uses GitHub over TLS, without an independent publisher signature. On Windows keep the terminal open until verification finishes.
 
 - Preview with `pm update --release --dry-run`. This resolves a target without building it. Use `pm update --main --code-only` to leave settings unchanged or `pm update --branch team/review` to choose a development branch.
-- A replacement uses the new software for settings migration. Choose `pm --config FILE update --release` or set `PM_CONFIG` for a custom profile. The external installer accepts `-Config FILE` or `--config FILE` with replacement. For settings alone use `pm update --config-only`.
+- A replacement uses the new software for settings migration. Choose `pm --config FILE update --release` or set `PM_CONFIG` for a custom profile. The external installer accepts `-Config FILE` or `--config FILE` with replacement. Explicit paths take priority over `PM_CONFIG`, then home. Empty or unavailable selections stop the migration route before replacement. When the chosen commit is already installed, software and settings stay unchanged, even with `--yes`. To migrate settings separately use `pm --config FILE update --config-only` with the intended file.
 - Automation must specify a target and `--yes` (PowerShell `-Yes`) for GitHub installation. This trusts the resolved commit, even if older, and approves migration unless code-only. Preinstall prerequisites. Interactive cancellation before approval leaves the software intact. A verified package command already specifies approval through `pm update --wheel FILE --sha256 DIGEST`. Use this route for an independently pinned artifact.
 - For rollback use the managed installer command with the previous wheel, trusted digest and `-Replace` or `--replace`. GitHub builds remain in the owning pipx home under `pm-builds`. Keep backups until data compatibility is confirmed. A failed settings migration does not undo software replacement.
 
@@ -156,7 +156,7 @@ After upgrade or rollback, check an existing note and its follow-up with `pm inb
 
 Back up the [actual settings, state, and output paths](docs/REFERENCE.md#where-your-files-are), including separate shared directories, credential references, notes, meeting and report checkpoints, filtered catch-up histories, the daily list and its `.numbers` counter, private selections, and the knowledge database. Keep the counter and list together. Keep state outside approved document roots. Review sharing and backups before restoring. Avoid concurrent writers.
 
-If software updated but settings did not, verify the path and write permissions, then run `pm update --config-only`. For lost data, stop writers and restore the matching backup before retrying. Recheck credentials, scope, permissions, the daily list, and schedule paths. Follow [inbox recovery](docs/EVERYDAY.md#inbox-recovery) before retrying a Jira write.
+If software updated but settings did not, verify the path and write permissions. Replace FILE with the original profile path, including when it came from `PM_CONFIG`. Run `pm --config FILE update --config-only --dry-run`, then `pm --config FILE update --config-only`. Omitting the path could change another profile. For lost data, stop writers and restore the matching backup before retrying. Recheck credentials, scope, permissions, the daily list, and schedule paths. Follow [inbox recovery](docs/EVERYDAY.md#inbox-recovery) before retrying a Jira write.
 
 ## Uninstall
 
@@ -166,4 +166,4 @@ After confirming ownership, use `python -m pipx uninstall pm-tools` on Windows o
 
 ## Development
 
-From a checkout in an isolated environment, run `python -m pip install -e .`. Update the checkout with Git. See [candidate build and checks](docs/CONTRIBUTING.md#candidate-build). Editable installations use `pm update --config-only` for settings.
+From a checkout in an isolated environment, run `python -m pip install -e .`. Update the checkout with Git. See [candidate build and checks](docs/CONTRIBUTING.md#candidate-build). Editable installations use `pm --config FILE update --config-only` for settings.

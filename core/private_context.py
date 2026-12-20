@@ -1,4 +1,4 @@
-"""Local, user-named questions and selections. Never store retrieved passages."""
+"""Local, private questions and selections. Never store retrieved passages."""
 from core.diagnostics import InputError
 from core import artifacts, resources
 import json
@@ -57,6 +57,27 @@ def references(cfg, name, numbers):
     return [saved["references"][n-1] for n in numbers]
 
 
+def _label(item, key):
+    saved = item["saved"][:19].replace("T", " ")
+    scope = item.get("scope") or item
+    details = [f"{field} {scope[field]}" for field in ("workstream", "product", "project", "source")
+               if scope.get(field)]
+    if item["kind"] == "meeting":
+        if item.get("streams") and not scope.get("workstream"):
+            details.append("streams " + ", ".join(item["streams"]))
+        if item.get("profile"):
+            details.append("audience " + item["profile"])
+        period = item.get("period") or {}
+        if period.get("sprint_id"):
+            details.append("Sprint " + str(period["sprint_id"]))
+        elif item.get("since"):
+            details.append("since " + item["since"])
+    elif item.get("as_of"):
+        details.append("as of " + item["as_of"])
+    scope_text = ", ".join(details) or "No scope filter"
+    return f"{item['kind']} | {scope_text} | {str(item[key])[:80]} | {saved} UTC"
+
+
 def catalogue(cfg):
     """Recognizable choices in the private terminal only. No passages or history."""
     folder = Path(paths.local_dir(cfg)) / "private"
@@ -68,9 +89,19 @@ def catalogue(cfg):
         for kind, key in (("question", "question"), ("meeting", "audience")):
             try:
                 item = load(cfg, name, kind)
-                label = f"{item['saved'][:10]} {kind} | {str(item[key])[:80]}"
+                label = _label(item, key)
                 choices.append((item["saved"], (label, name, kind)))
                 break
             except (KeyError, TypeError, ValueError):
                 continue
-    return [row for _, row in sorted(choices, reverse=True)]
+    # Several bookmarks can share a second, even in the same scope.
+    from collections import Counter
+    counts = Counter(row[0] for _, row in choices)
+    seen = Counter()
+    result = []
+    for _, (label, name, kind) in sorted(choices, reverse=True):
+        seen[label] += 1
+        if counts[label] > 1:
+            label += f" | save {seen[label]} of {counts[label]} (newest first)"
+        result.append((label, name, kind))
+    return result

@@ -14,9 +14,9 @@ Run `pm` for a read-only overview. Use `pm doctor --guided` to choose one repair
 
 ## Something is missing
 
-For software use `pm update`. For settings alone use `pm update --config-only`.
+For software use `pm update`. An already-current selection leaves settings unchanged. To migrate the intended profile separately use `pm --config FILE update --config-only`.
 
-For a missing or expired credential, choose **s** in setup or guided Doctor. [Restore sign-in](START.md#restore-sign-in) before retrying the task.
+Automatic credential repair requires all three standard streams to be interactive. For a missing or expired credential, choose **s** in setup or guided Doctor. [Restore sign-in](START.md#restore-sign-in) before retrying the task.
 
 Run `pm doctor --guided`. This starts from local observations. Choose **Check live access** for fresh service checks. A successful login alone cannot verify the source tree or the contents of a register.
 

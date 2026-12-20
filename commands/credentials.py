@@ -22,7 +22,10 @@ STOP = "Cannot safely identify the saved service or credential. Ask the settings
 
 
 def private():
-    return setup._tty() and sys.stdout.isatty()
+    # On Windows a redirected NUL handle can also report isatty().
+    return setup._tty() and all(stream is not None and stream.isatty()
+                                and (sys.platform != "win32" or setup._tty(stream))
+                                for stream in (sys.stdout, sys.stderr))
 
 
 def hidden(prompt):

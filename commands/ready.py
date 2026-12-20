@@ -576,7 +576,7 @@ def run(cfg, args):
     if getattr(args, "result_json", False):
         from pathlib import Path
         args.result = dict(markdown=str(Path(out_path).absolute()), limited=bool(limits))
-    if planning:
+    elif planning:
         terminal.show(notice + plan, args)
     elif notice:
         print(notice)
@@ -589,4 +589,5 @@ def run(cfg, args):
         ready_n = sum(v["ready"] for v in distinct)
         percent = 100.0 if total == 0 else (100.0 * ready_n / total)
         if limits or percent < fail_under:
+            args.threshold_failed = True
             sys.exit(1)
