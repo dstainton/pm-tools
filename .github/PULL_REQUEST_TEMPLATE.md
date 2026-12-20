@@ -14,6 +14,9 @@ What user problem does this address? Link the approved issue or direct owner req
 
 ## Verification
 
+- Compare equivalent journeys through completion, including commands, decisions, prompts, recall, technical steps, shell returns and recovery.
+- Identify changed outcome tests, demonstrate replacement coverage and record owner approval for any increased effort.
+
 - Tests and checks actually run:
 - Results, including unresolved failures or environment limits:
 - Edge cases and compatibility considered:

@@ -112,7 +112,50 @@ def check(candidate=None, baseline=None):
         assert app.read_bytes() == b"foreign launcher"
         app.rename(home / "foreign")
         first = baseline or candidate
-        install(first)
+        if windows and not baseline:
+            # Control only GitHub resolution and build. Exercise the actual PowerShell
+            # wrapper, Python installer, pipx, launchers and session/user PATH.
+            shutil.copyfile(ROOT / "install.ps1", home / "install.ps1")
+            (home / "pm_install.py").write_text(f"""
+import sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, {str(ROOT)!r})
+import pm_install
+with patch.object(pm_install, "resolve", return_value=("main", "a"*40)), patch.object(
+        pm_install, "prepare", return_value=(Path({str(first)!r}), {digest(first)!r})):
+    pm_install.main()
+""", encoding="utf8")
+            saved_path = env["PATH"]
+            env["PATH"] = saved_path.split(os.pathsep, 1)[1]
+            env["PM_CONFIG"] = str(home / "unselected.yaml")
+            selected = home / "custom profile.yaml"
+            selected.write_text("config_version: 7\nworkstreams: []\njira: {base_url: https://example.invalid, "
+                                "project: APP, email: user@example.invalid, api_token: synthetic}\n", encoding="utf8")
+            run("pwsh", "-NoProfile", "-Command", """
+$ErrorActionPreference = "Stop"
+$before = [Environment]::GetEnvironmentVariable("Path", "User")
+if ($env:Path.Split(';') -contains $env:PIPX_BIN_DIR) { throw "Expected a fresh PATH" }
+foreach ($key in "Branch","Config","Wheel") {
+    $options = @{}
+    $options[$key] = ""
+    try { & ./install.ps1 @options -SessionOnly -Yes -Replace }
+    catch [System.Management.Automation.ParameterBindingException] { continue }
+    throw "Empty selection accepted"
+}
+& ./install.ps1 -Main -SessionOnly -Yes -Replace -Config "custom profile.yaml"
+if ($before -cne [Environment]::GetEnvironmentVariable("Path", "User")) { throw "User PATH changed" }
+foreach ($name in "pm","pm-tools") {
+    if ((Get-Command $name).Source -ne (Join-Path $env:PIPX_BIN_DIR "$name.exe")) { throw "Wrong launcher" }
+    & $name --version
+    if ($LASTEXITCODE) { throw "Session launcher failed" }
+}
+""")
+            assert "output:" in selected.read_text(encoding="utf8")
+            assert not Path(env.pop("PM_CONFIG")).exists()
+            env["PATH"] = saved_path
+        else:
+            install(first)
         if not windows:
             text = terminal()
             assert ("usage: pm" if baseline else "No project connected") in text
@@ -230,10 +273,7 @@ custom: 17
         parked.rename(app)
         launches(version)
         if baseline:
-            if windows:
-                install(baseline, replace=True)
-            else:
-                run(app, "update", "--wheel", baseline, "--sha256", digest(baseline), "--code-only")
+            run(app, "update", "--wheel", baseline, "--sha256", digest(baseline), "--code-only")
             usable("Rollback")
             assert retained() == old
             install(candidate, replace=True)

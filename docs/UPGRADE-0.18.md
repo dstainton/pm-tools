@@ -1,6 +1,6 @@
 # Historical upgrade to pm-tools 0.18.0 on Windows
 
-These instructions apply only to that release. Use [the candidate guide](../INSTALL.md) for a reviewed wheel.
+These instructions apply only to that release. Use [the candidate guide](../INSTALL.md) for the one-time installer route from 0.18.0.
 
 Upgrade directly from **0.16.0 or 0.17.0**. Use your usual account in a private PowerShell window outside any checkout. Follow workplace software, credential, and backup rules. Stop if a command fails.
 

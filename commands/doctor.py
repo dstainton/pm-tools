@@ -131,7 +131,7 @@ def _check_version(cfg):
         have = 0
     if have < installed:
         return _fail("config version", f"{have} is behind {installed}",
-                     fix="pm update")
+                     fix="pm update --config-only")
     return _ok("config version", str(have))
 
 

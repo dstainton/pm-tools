@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Report results with `--result-json` now distinguish incomplete report sources from gaps in optional local knowledge. The `limited` field still describes report coverage alone.
+
+- Current software leaves settings unchanged. Replacement respects the selected profile and temporary Windows PATH. Failed reports can return to setup, credential repair requires a private terminal, and private selections show scope and save time. File result diagnostics omit document previews.
+
+- Choose a release or branch with `pm update`. [Upgrade from 0.18.0](INSTALL.md#update-an-existing-installation) with the new installer.
+- Connect through Today in one session. Guided Today runs tasks. Repair missing sign-ins during reads, record commitments directly and verify saved sources immediately. Choose authorized hybrid or lexical investigation and save private work without naming it.
+- [Use current output paths](docs/REFERENCE.md#locate-the-current-output) for planning and paired reports with `--result-json`.
+
 - Daily actions recheck Jira before preview and after approval, and block repeat attempts. In a private terminal, use `pm task action` to review a new list. Older lists need refreshing.
 - [Level 2 review corrections](docs/LEVEL2.md#independent-review-corrections) cover issue entry, verified Epic ancestry, shared readiness rules, returning to edited worksheets, Sprint dates, draft registration, and scoped guidance.
 

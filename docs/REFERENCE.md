@@ -6,7 +6,7 @@
 
 ## Open the overview
 
-`pm` and `pm-tools` show a read-only overview in a terminal and help on redirection. `pm today --guided` is a compatibility shortcut for the overview. `pm today` gathers a new list. `pm knowledge resume` lets you select a private question, meeting or reminder. Give a saved name to rerun a question directly.
+`pm` and `pm-tools` show a read-only overview in a terminal and help on redirection. `pm today --guided` opens the role-aware task picker. `pm today` gathers a new list. `pm knowledge resume` lets you select a private question, meeting or reminder. Give a saved name to rerun a question directly.
 
 Use `pm --perspective analyst` once or `pm setup --perspective analyst` to save the optional top-level `perspective` setting. Values are `mixed`, `pm`, `analyst`, `developer`, `service-designer` and `scrum-master`. Use mixed for a shared overview. The setting has no report or collection effect.
 
@@ -350,13 +350,13 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 
 | Command | What it does |
 |---|---|
-| `pm setup --guided` | Connect Jira, check membership or change one setting. Run `pm assess` separately. |
+| `pm setup --guided` | Connect Jira and optionally continue through assessment, grouping and Today. |
 | `pm doctor` | Check configured services and read the suggested fixes. |
 | `pm products` | Lists, adds, removes, or checks products. |
 | `pm workstreams` | Lists, adds, removes, or checks workstreams. |
 | `pm schedule` | Records read-only source commands. Knowledge refresh defaults to every 12 hours. Optional adaptive checks can run more often. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
 | `pm warm` | Prepares AI answers ahead of time. |
-| `pm update` | Needs a reviewed wheel and checksum for software changes. Use `--config-only` for settings. |
+| `pm update` | Choose release, main or named branch. See [approval and rollback](../INSTALL.md#update-an-existing-installation). Use `--config-only` for settings. |
 | `pm setup --review` | Steps through new settings, changed defaults, and old names, one at a time. |
 | `pm init` | Copies a starter template, if you would rather fill it in by hand. |
 | `pm mcp` | Lets an MCP client run the read-only commands and read what they print. Off unless you pass `--yes-i-understand`. See [docs/AUTOMATION.md](AUTOMATION.md). |
@@ -432,11 +432,19 @@ or `~/.pm-tools/config.yaml`.
 
 ---
 
+## Locate the current output
+
+Use `pm ready --plan --result-json` or `pm report --facts --json --result-json --out reports`. Capture stdout separately from operational notices on stderr. This mode omits previews and private source details from diagnostics. Review the documents privately for details. A failed readiness threshold can leave a saved file without a success object. Require exit zero and parse the single JSON object. Read the absolute `markdown` path and, for paired reports, `json` from that object. Check `scope`, report `audience`, `limited` and the actual evidence warnings before use. Reject missing results or a failed command. Never reuse an earlier response after failure. Publishing is separate.
+
+For reports, `limited: true` means report source coverage is incomplete. Check the original sources before using the files. A separate notice about optional local knowledge means a local search may miss evidence. You can generate a complete report without a local index. If both conditions apply, stderr shows both notices.
+
+In 0.18.0 a plan shared `ready_report_DATE.md` with readiness. Plans now start with `sprint_plan_DATE.md` to keep those results distinct. Repeated plans and Markdown/JSON pairs can acquire matching revision suffixes such as `-v2`. The original name can still contain earlier work. Migrate fixed-path readers and date globs to the result object before upgrading. An unchanged matching Markdown-only report may move to revision history. Preserve personal edits and check the selected output directory.
+
 ## Reviewing an update
 
 Follow [backup and update instructions](../INSTALL.md#update-an-existing-installation) before running `pm update`.
 
-Use `pm update --config-only --dry-run` to inspect changes. `pm update --config-only` applies migrations, retains existing values and comments and adds missing defaults. Blocks needing personal details are listed separately. The review shows
+An already-current software selection leaves settings untouched. For a custom profile, use `pm --config FILE update --config-only --dry-run` to inspect changes and keep the same explicit path when applying them. `pm --config FILE update --config-only` applies migrations, retains existing values and comments and adds missing defaults. Blocks needing personal details are listed separately. The review shows
 
 - the settings it added
 - shipped defaults that changed since you last reviewed, and whether your

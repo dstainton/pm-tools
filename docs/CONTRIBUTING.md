@@ -1,6 +1,8 @@
 # Working on pm-tools
 
-For journey changes, run `python -m unittest tests.test_journeys tests.test_task_safety tests.test_journey_corrections` before the full suite. Verify the same outcomes from an installed wheel outside the checkout. Begin with `pm`, use disposable profiles and synthetic services, and inspect actual files, targets, and approvals. Record missing human or platform evidence separately.
+For substantial changes reproduce the same task before and after. Record [effort and completion](ACCESSIBILITY.md), including recovery. Preserve established outcome tests. Explain any replacement, show equivalent protection and obtain owner approval for additional effort. A passing parser or test count alone cannot show usability.
+
+For journey changes, run `python -m unittest tests.test_journeys tests.test_task_safety tests.test_journey_corrections tests.test_outcomes` before the full suite. Verify the same outcomes from an installed wheel outside the checkout. Begin with `pm`, use disposable profiles and synthetic services, and inspect actual files, targets, and approvals. Record missing human or platform evidence separately.
 
 [Guide index](README.md) · [Change history](../CHANGELOG.md)
 

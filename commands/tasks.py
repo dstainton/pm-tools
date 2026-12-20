@@ -41,6 +41,8 @@ TASKS = {
     "signin": "Restore a sign-in",
     "model": "Configure optional local AI",
     "schedule": "Review or schedule source checks",
+    "commitment": "Capture a commitment or follow-up",
+    "software": "Update pm-tools software",
     "action": "Review a saved daily action",
 }
 FIRST = {
@@ -51,7 +53,7 @@ FIRST = {
     "service-designer": "investigate meeting changes report note saved",
     "mixed": "day assignments note investigate meeting report",
 }
-ALIASES = {"sprint planning": "planning", "daily scrum": "scrum", "daily": "scrum",
+ALIASES = {"follow up": "commitment", "update software": "software", "sprint planning": "planning", "daily scrum": "scrum", "daily": "scrum",
            "refine": "refinement", "draft": "drafts", "update": "report",
            "meetings": "meeting", "resume": "saved",
            "today": "day", "catch up": "changes", "me": "assignments", "show": "issue",
@@ -92,6 +94,8 @@ def _selection(view, configured, grouped):
         first = ["setup"]
     elif not grouped:
         first = ["assess", "assignments", "note", "setup", "investigate", "saved"]
+    if configured and not grouped:
+        first.append("commitment")
     first = list(dict.fromkeys(first + ["role", "saved"]))
     options = [(TASKS[k], k) for k in first] + [("Find another task", "more")]
     if not configured:
@@ -100,7 +104,8 @@ def _selection(view, configured, grouped):
     print("Choose by number or name. Enter leaves without starting another task.")
     key = choose("What would you like to accomplish?", options, page_size=9, shortcuts=TASKS)
     if key == "more":
-        key = choose("Find a task. Type /word to filter.", [(v, k) for k, v in TASKS.items() if k not in first])
+        key = choose("Find a task. Type /word to filter.", [(v, k) for k, v in TASKS.items() if k not in first
+                      and (grouped or k not in (SCOPED - {"issue", "risks"}) | {"coverage", "action"})])
     return key
 
 
@@ -197,8 +202,13 @@ def _save_name(cfg, args, label):
     if args.save:
         return args.save
     while True:
-        value = _ask("Private name to recheck this " + label + " later [Enter skips saving]", True)
+        value = _ask("Save this " + label + " privately? [y, optional name, Enter skips]", True)
         if not value:
+            return ""
+        if value.casefold() in ("y", "yes"):
+            import uuid
+            return uuid.uuid4().hex
+        if value.casefold() in ("n", "no"):
             return ""
         if re.fullmatch(r"[\w-]{1,48}", value) and not private_context._path(cfg, value).exists():
             return value
@@ -256,7 +266,9 @@ def drafts(cfg):
 
 def _validate(args, key):
     for value, permitted in [
-            (args.workstream or args.product, SCOPED | {"note"}),
+            (args.workstream or args.product, SCOPED | {"note", "commitment"}),
+            (args.due or args.review, {"commitment", "note"}),
+            (args.lexical, {"risks", "investigate"}),
             (args.project, {"investigate", "risks", "assess"}), (args.audience, {"report", "meeting"}),
             (args.format, {"report"}), (args.meeting, {"meeting"}), (args.save, {"meeting", "investigate"}),
             (args.issue, {"issue"}), (args.period or args.since or args.sprint, WINDOWED),
@@ -302,6 +314,9 @@ def run(explicit, args):
     if key not in TASKS:
         sys.exit("Unknown task. Use pm help tasks for the supported choices.")
     _validate(args, key)
+    if key == "software":
+        selection = cfg["_config_path"] if cfg else pin
+        return pm._main((["--config", selection] if selection else []) + ["update"])
     if key == "setup":
         if not interactive:
             sys.exit("Use an interactive terminal for guided setup. See pm setup -h.")
@@ -324,8 +339,9 @@ def run(explicit, args):
         return credentials.run(cfg["_config_path"], cfg["_revision"])
     if key == "repair":
         return invoke(cfg, "doctor", "--guided")
-    if key == "note":
-        return invoke(cfg, "note", *_flags(args, ("workstream", "product")))
+    if key in ("note", "commitment"):
+        return invoke(cfg, "note", *(["--follow-up"] if key == "commitment" else []),
+                      *_flags(args, ("workstream", "product", "review", "due")))
     if key == "model":
         from commands import guided
         path = Path(cfg["_config_path"])
@@ -384,14 +400,24 @@ def _execute(cfg, args, key, interactive):
     window = _flags(args, ("since", "sprint", "days"))
     common = _flags(args, ("out",)) + ["--" + f for f in ("plain", "cached", "refresh") if getattr(args, f)]
     flags = scope + window + common
+    if key in ("risks", "investigate"):
+        literal = args.lexical or args.facts or (cfg.get("knowledge") or {}).get("allow_embeddings") is not True
+        if not literal:
+            print("Hybrid search sends the question to the approved embedding model. "
+                  "Use --lexical for words only. Conclusions use deterministic rules.")
+            if interactive:
+                literal = choose("Search method", [("Configured hybrid with lexical fallback", False),
+                                                    ("Words only", True)], default=False)
+        if literal:
+            scope.append("--lexical")
     if key == "risks":
         print("Indexed leads only. Confirm status with the risk owner and current register.")
-        return invoke(cfg, "knowledge", *scope, "--lexical", "ask", "outstanding risks")
+        return invoke(cfg, "knowledge", *scope, "ask", "outstanding risks")
     if key == "investigate":
         question = _ask("What decision or evidence do you need to check?")
         saved = _save_name(cfg, args, "question")
         print("Checking approved indexed evidence only. Use Refresh for a new source check.")
-        return invoke(cfg, "knowledge", *scope, "--lexical", *(["--save=" + saved] if saved else []),
+        return invoke(cfg, "knowledge", *scope, *(["--save=" + saved] if saved else []),
                       "--", "ask", question)
     if key in ("overview", "report", "meeting"):
         level = "pm" if key == "overview" else args.audience

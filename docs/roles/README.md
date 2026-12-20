@@ -1,5 +1,7 @@
 # Choose a workflow
 
+To start work in your current role, open `pm today --guided`. Choose **Find another task** for commitments, maintenance and software updates. The overview from `pm` stays passive.
+
 Start with `pm`, then open `pm task`. General works without a saved role. Choose **Try, change, or schedule a working role** for a one-time view, a usual role, or temporary cover. [Working roles and dates](../JOURNEYS.md#choose-your-working-role) explains `pm role back`. Use the original profile and folder on return.
 
 [Guide index](../README.md) · [Connect Jira and add a workstream](../../README.md#set-it-up)

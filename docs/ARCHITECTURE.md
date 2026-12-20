@@ -1,5 +1,9 @@
 # Architecture
 
+A journey coordinates commands through approved checkpoints. Setup reloads the saved revision before the next choice. Read-only credential repair preserves selection. Writes retain separate conflict checks. Guided searches use the existing retrieval policy. Output paths are reported only after successful completion.
+
+The installer resolves a stable tag or branch to a commit in dstainton/pm-tools. A bounded GitHub archive supplies the local wheel build. pipx metadata and the installed digest bind the cached package to the launcher checks. Windows moves the active executable aside for synchronous replacement. The new launcher runs migration.
+
 [Corrective verification and concurrent live reads](m6/corrective/DESIGN.md) extend the M6 collection path. Only completed eligible generations can supply indexed evidence. Refresh planning is per source. The local family index and outstanding live observations further restrict eligible rows. The next independent verification checks parent identity, child membership, revisions and file bytes. [Collective recovery and Jira history](m6/corrective/READINESS.md) extend these rules. A confirmed denial requires a fresh individual check. A temporary failure can be retried in an authorized batch. Recovery can confirm exact copies in a current generation. Changed content enters the index through independent verification. History uses canonical dates for comparison and preserves the source representation separately.
 
 ## Candidate implementation

@@ -81,5 +81,7 @@ def configure(cfg, args, index=None, remove=False):
     if not saved and getattr(args, "from_menu", False):
         from commands import maintenance
         raise maintenance.Back
-    return {"configured": ("Collection stopped." if remove else "Saved. Run pm knowledge sync --source files.")
+    import hashlib
+    return {"revision": hashlib.sha256(updated.encode()).hexdigest(),
+            "configured": ("Collection stopped." if remove else "Folder saved.")
             if saved else "Nothing saved.", "verify": "files:" + name if saved and not remove else None}

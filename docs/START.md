@@ -2,7 +2,7 @@
 
 [Install and connect Jira](../README.md#set-it-up) · [Guide index](README.md)
 
-Open `pm`. Choose **Connect a project** from `pm task`. Paste the approved project URL, verify the destination, supply your email and an approved credential reference, and review the settings before saving. Stop after connection. Assessment, grouping, additional sources, scheduling, and AI are separate choices.
+Open `pm`. Choose **Connect a project** from `pm task`. Paste the approved project URL, verify the destination, supply your email and an approved credential reference, and review the settings before saving. Stop after connection or approve a local assessment. Choose **Add a product** if useful, then **Add a workstream**. Check membership and approve the daily list to reach Today without another command. Enter at the menu finishes setup. `pm setup` and `pm setup --guided` also start this journey.
 
 To personalize this profile, choose **Try, change, or schedule a working role** in `pm task` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
 
@@ -17,6 +17,8 @@ Open `pm` in a private terminal outside the checkout. Check the saved scope and 
 | After adding Juniper | Run `pm setup` and add a workstream such as Routing. Select the saved product. |
 | After saving a workstream | Run `pm workstreams check`. Review any surprising counts before relying on them. |
 | After the first daily view | Run `pm` tomorrow. Use `pm today` when ready for a new list. |
+
+If the assessment or Today fails to connect, retry the report or press Enter to return to setup with the saved connection and grouping. You can finish there or choose another step. A repeated assessment keeps earlier reports in separate files.
 
 Project-only users can stop after assessment. Notes, source checks and authorized knowledge search remain available.
 If the project has no suitable components, use an existing Jira label for the first workstream or stay with the project view.
@@ -40,7 +42,7 @@ If no local AI server answers, start an approved server and choose **R** to scan
 ## Restore sign-in
 
 Open `pm doctor --guided` in a private terminal. Choose **s** for **Check or restore sign-in**.
-Setup also offers sign-in. The overview withholds findings when a required credential is missing. Guided Doctor can restore the reference separately.
+With input, output and errors all connected to a private terminal, interactive reads such as `pm today` can restore a missing credential and continue in the selected scope. Writes need separate review. Setup also offers sign-in. The overview withholds findings when a required credential is missing. Guided Doctor can restore the reference separately.
 
 1. Check the service and where its credential is kept. An environment variable is a name your computer uses to supply a secret to a program. Never paste the secret into a command or a variable **name** prompt.
 2. For a missing variable, use your approved secret manager to restore the name shown. Choose **Retry with the current credential**. If the manager starts a new terminal, reopen `pm doctor --guided` there.
@@ -64,7 +66,7 @@ Choose **Review my day** in `pm task`. Select scope, read the priorities, and ch
 
 ## Remember something
 
-Choose **Capture a thought** in a private terminal. Check the storage message before typing. **Return to saved work** lets you read it, make it a follow-up, and clear the reminder later. [Inbox recovery](EVERYDAY.md#inbox-recovery) covers interrupted filing.
+Choose **Capture a commitment or follow-up** for an immediate reminder or **Capture a thought** in a private terminal. Check the storage message before typing. **Return to saved work** lets you read it, make it a follow-up, and clear the reminder later. [Inbox recovery](EVERYDAY.md#inbox-recovery) covers interrupted filing.
 
 ## Check a decision
 

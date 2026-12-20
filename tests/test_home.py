@@ -69,7 +69,8 @@ class Overview(unittest.TestCase):
                         if args.command != "help":
                             self.assertEqual(args.config_global, str(self.path))
                         self.assertFalse(getattr(args, "yes", False))
-            self.assertEqual(self.cli(), self.cli("today", "--guided"))
+            with patch("commands.setup._ask", return_value=""):
+                self.assertIn("What would you like", self.cli("today", "--guided"))
             for words in [("-h",), ("help",), ("--help",)]:
                 self.assertEqual(self.cli(*words), self.cli("help"))
             for mock in (write, send, today):

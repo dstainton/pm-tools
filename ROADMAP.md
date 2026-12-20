@@ -2,11 +2,15 @@
 
 ## Authority and status
 
+**Usability recovery accepted, 2026-12-20.** After independent review, product owner Drew Stainton accepted UR01 through UR10, all seven R1 corrections and UR10-B in [PR #134](https://github.com/dstainton/pm-tools/pull/134) at [`66024aaced779cf558cad036476eea6b0fbab4a3`](https://github.com/dstainton/pm-tools/commit/66024aaced779cf558cad036476eea6b0fbab4a3). The recovery covers installation and updates, guided setup, daily tasks, sign-in, commitments, verification, retrieval, private saves and output compatibility.
+
+The [PR checks](https://github.com/dstainton/pm-tools/actions/runs/50666074692) and [branch checks](https://github.com/dstainton/pm-tools/actions/runs/50666068574) passed for the accepted implementation. [Report regressions](tests/test_recovery_boundaries.py) verified all four combinations of report source coverage and optional local knowledge availability using synthetic evidence. Assistive technology, workplace use, live tenant permissions, distribution and scheduling still require validation.
+
 **Level 2 product completeness accepted, 2026-12-19.** After successful independent review, Drew Stainton accepted the [implementation at `d77ca5d5a32324948843eb14a1769518b3b45a1c`](https://github.com/dstainton/pm-tools/commit/d77ca5d5a32324948843eb14a1769518b3b45a1c) in [PR #133](https://github.com/dstainton/pm-tools/pull/133). [J01 through J08 and all subsequent corrective findings](docs/LEVEL2.md#product-completeness-review) are resolved. The [validation requirements and limitations](docs/LEVEL2.md#verification-limits) still apply.
 
 **Level 2 accepted, 2026-12-18.** Product owner Drew Stainton accepted [Start with pm](docs/LEVEL2.md) after independent review confirmed resolution of R1 through R10 in [PR #132](https://github.com/dstainton/pm-tools/pull/132). Level 2 simplifies installation and lets people start from an evidence-based overview, complete one task and return to the shell.
 
-Both the [original Level 2 implementation](docs/LEVEL2-RECHECK.md#implementation-acceptance) and the follow-up remain unpublished at `0.19.0rc1`. [M1.3 independent adoption](docs/ADOPTION.md) and workplace validation remain open. [ADR 0004](docs/decisions/0004-terminal-entry.md) remains proposed. Earlier milestones below retain their original scope.
+The published release remains `0.18.0`. The [original Level 2 implementation](docs/LEVEL2-RECHECK.md#implementation-acceptance), product completeness work and usability recovery are part of the unpublished `0.19.0rc1` candidate. [M1.3 independent adoption](docs/ADOPTION.md) and workplace validation remain open. [ADR 0004](docs/decisions/0004-terminal-entry.md) remains proposed. Earlier milestones below retain their original scope.
 
 The product owner accepted **M7 for 0.18.0** on 2026-12-17. [#130](https://github.com/dstainton/pm-tools/pull/130) integrated the simpler introduction, guided onboarding, role guides, and [all three review corrections](docs/M7-REVIEW.md). See the [Windows upgrade guide](docs/UPGRADE-0.18.md). Implementation acceptance leaves [independent human adoption and workplace validation](docs/ADOPTION.md) open.
 

@@ -18,7 +18,7 @@ CATALOGUE = {
     },
     "today": {
         "summary": "Morning screen: Sprint Goal and a numbered list.",
-        "examples": ("pm today", "pm today --all"),
+        "examples": ("pm today", "pm today --guided", "pm today --all"),
         "related": ("do", "me", "daily"),
         "common": ("product", "workstream", "all"),
     },
@@ -80,7 +80,7 @@ CATALOGUE = {
         "summary": "Pass or fail against the team's working agreement.",
         "examples": ("pm ready", "pm ready --plan"),
         "related": ("refine", "lint", "report"),
-        "common": ("workstream", "product", "plan"),
+        "common": ("workstream", "product", "plan", "result_json"),
     },
     "refine": {
         "summary": "Review readiness gaps, edit the worksheet, and verify before sending.",
@@ -129,7 +129,7 @@ CATALOGUE = {
                      "pm report --sources full"),
         "related": ("brief", "metrics", "me"),
         "common": ("product", "workstream", "sprint", "since", "audience",
-                   "facts", "publish", "json", "sources"),
+                   "facts", "publish", "json", "sources", "result_json"),
     },
     "brief": {
         "summary": "What changed since you last met that group.",
@@ -195,10 +195,10 @@ CATALOGUE = {
         "common": ("audience",),
     },
     "update": {
-        "summary": "Use --wheel and --sha256 to upgrade or --config-only to migrate settings.",
-        "examples": ("pm update --dry-run", "pm update --config-only --dry-run"),
+        "summary": "Choose software to install or use --config-only for settings.",
+        "examples": ("pm update", "pm update --release --dry-run", "pm update --config-only"),
         "related": ("setup", "doctor"),
-        "common": ("wheel", "sha256", "dry_run", "config_only"),
+        "common": ("release", "main", "branch", "dry_run", "config_only", "code_only", "yes"),
     },
     "init": {
         "summary": "Create a settings file.",

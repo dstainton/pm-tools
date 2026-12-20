@@ -565,9 +565,58 @@ def _more():
     return maintenance.choose("Optional setup", options)
 
 
-def _refine(args, path, original, kind=None):
+def _report(cfg, *args):
+    from commands import assess, credentials, maintenance
+    while True:
+        resources.check(cfg["_config_path"], cfg["_revision"])
+        try:
+            maintenance.invoke(cfg, *args)
+            return True
+        except SystemExit as error:
+            if error.code == 1:
+                print("Check the incomplete result above before using it.")
+                return False
+            if not error.code:
+                return True
+            if isinstance(error.__context__, Exception):
+                problem = credentials.advice(error.__context__)
+            elif isinstance(error, assess.InventoryFailure):
+                problem = "Jira inventory failed. Check access and the connection."
+            else:
+                raise
+        except Exception as error:
+            problem = credentials.advice(error)
+        progress.finish()
+        resources.check(cfg["_config_path"], cfg["_revision"])
+        print(problem, "Report incomplete. Earlier settings are saved.")
+        if not maintenance.consent("Retry this report? Enter returns to setup."):
+            return False
+
+
+def _assessment(cfg):
+    from commands import maintenance
+    project = cfg["jira"].get("project")
+    scope = _safe(project) if project else "your configured projects"
+    print(f"Assess {scope}. Read Jira issues and save a local report in "
+          f"{_safe(cfg['output']['directory'])}. Earlier assessments are kept as separate files.")
+    if maintenance.consent("Run the assessment now?"):
+        if _report(cfg, "assess", *(["--project=" + project] if project else [])):
+            print("Check coverage before acting on a gap. You can stop here or set up Today.")
+
+
+def _refine(args, path, original, kind=None, *, onboarding=False):
+    while True:
+        saved = _step(args, path, original, kind, onboarding)
+        if not isinstance(saved, bytes):
+            return
+        original = saved
+        kind = None
+        onboarding = False
+
+
+def _step(args, path, original, kind, onboarding):
     from commands import credentials, maintenance
-    if args.yes or not setup._tty() or args.project_url:
+    if args.yes or not setup._tty() or (args.project_url and not onboarding and kind is None):
         sys.exit("Settings already exist. Run pm setup --guided interactively to add a scope.")
     resources.editable(path)
     cfg = credentials.load(path, expected=hashlib.sha256(original).hexdigest())
@@ -580,16 +629,32 @@ def _refine(args, path, original, kind=None):
         sys.exit("Set up Jira before adding a scope. Nothing saved.")
     print(_safe(f"Using {path} | Jira {cfg['jira'].get('project', '')} | "
                 f"{len(cfg.get('products') or [])} products | {len(cfg['workstreams'])} workstreams"))
+    if onboarding:
+        _assessment(cfg)
+    if not cfg["workstreams"]:
+        print("For Today choose Add a workstream. Products are optional. Enter finishes setup.")
     kind = kind or maintenance.choose("Change one setting or press Enter to finish", [
         ("Add a product", "product"), ("Add a workstream", "workstream"),
         ("Connect a Confluence page", "page"), ("Add a decision or risk register", "register"),
         ("Check workstream membership", "membership"),
         ("More options: AI, folders, search, reports, automation and estimates", "more"),
-        ("Choose your usual working role", "working")], sign_in=True)
+        ("Choose your usual working role", "working"),
+        ("Assess the project", "assessment"),
+        ("Open Today", "today")], sign_in=True)
     if kind == "more":
         kind = _more()
     resources.check(path, cfg["_revision"])
     text = original.decode("utf-8")
+    if kind == "assessment":
+        _assessment(cfg)
+        return original
+    if kind == "today":
+        if cfg["workstreams"]:
+            if _today(cfg) is False:
+                return original
+        else:
+            print("Add a workstream for Today or use Assess for this project.")
+        return
     if kind == "working":
         return maintenance.invoke(cfg, "role", "--usual")
     if kind == "membership":
@@ -624,6 +689,21 @@ def _refine(args, path, original, kind=None):
         return maintenance.action(cfg, kind, [], {})
     if _save(path, original, updated, args, preview):
         print("Saved. Run pm to review the current scope.")
+        revision = hashlib.sha256(updated.encode()).hexdigest()
+        if kind in ("page", "register"):
+            maintenance.after_save(cfg, revision, "confluence")
+        elif kind == "product" and not cfg["workstreams"] and credentials.private():
+            return updated.encode()
+        elif kind == "workstream" and credentials.private():
+            if _today(credentials.load(path, expected=revision, resume_read=True)) is False:
+                return updated.encode()
+
+
+def _today(cfg):
+    from commands import maintenance
+    print("Membership counts may overlap or leave gaps. Check coverage before assigning work.")
+    if maintenance.consent("Read Jira and open Today? This replaces the saved daily list."):
+        return _report(cfg, "today", "--plain")
 
 
 def _perspective(path, original, args):
@@ -663,7 +743,11 @@ def run(args, dest):
             return _refine(args, path, original)
         if getattr(args, "save_view", None):
             sys.exit("Connect a project before saving a perspective.")
-        if _start(args, path, original):
+        saved = _start(args, path, original)
+        if saved and not getattr(args, "section_only", False) and setup._tty() and sys.stdout.isatty() and not args.yes:
+            args.project_url = None
+            return _refine(args, path, saved, onboarding=True)
+        if saved:
             from core.next_steps import suggest
             suggest({"_config_path": str(path)}, "Assess Jira separately and save a local report", "assess")
     except maintenance.Back:

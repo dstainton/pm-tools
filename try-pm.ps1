@@ -24,7 +24,7 @@ $env:APPDATA = Join-Path $trial "roaming"
 & $python -m venv tools
 if ($LASTEXITCODE) { throw "Ask IT for a supported Python with venv and pip." }
 $tools = Join-Path $trial "tools\Scripts"
-$env:Path = "$env:PIPX_BIN_DIR;$tools;$env:SystemRoot\System32;$env:SystemRoot"
+$env:Path = "$tools;$env:SystemRoot\System32;$env:SystemRoot"
 $env:PIPX_DEFAULT_PYTHON = $python
 & python -m pip install pipx
 if ($LASTEXITCODE) { throw "Check access to the approved package index." }

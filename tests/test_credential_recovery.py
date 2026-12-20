@@ -71,7 +71,7 @@ class SignIn(TestCase):
                 self.assertNotIn(b"secret-rejected", file.read_bytes())
 
     def test_missing_and_empty_at_all_entry_points(self):
-        for command in ("doctor --guided", "setup --guided"):
+        for command in ("doctor --guided", "setup --guided", "today"):
             for value in (None, "", " "):
                 self.profile()
                 if value is None:
@@ -88,8 +88,8 @@ class SignIn(TestCase):
                 self.assertEqual(config.load_config(self.path)["jira"]["api_token"], "secret-accepted")
 
     def test_overview_does_not_start_recovery(self):
-        for command in ("", "today --guided"):
-            self.assertIn("doctor --guided", self.session(command=command))
+        self.assertIn("doctor --guided", self.session(command=""))
+        self.assertIn("What would you like", self.session("", command="today --guided"))
         self.login.assert_not_called()
 
     def test_external_restore_retries_in_place(self):
@@ -144,7 +144,11 @@ class SignIn(TestCase):
         self.assertEqual(self.before, self.path.read_bytes())
 
     def test_do_not_route_other_operations_through_recovery(self):
-        for command in ("assess", "doctor", "today --json", "knowledge status", "setup --guided --yes"):
+        with patch("commands.credentials.private", return_value=False), self.assertRaises(config.MissingCredential):
+            self.session(command="assess")
+        with self.assertRaisesRegex(SystemExit, "Access remains unverified"):
+            self.session("", command="assess")
+        for command in ("doctor", "today --json", "knowledge status", "setup --guided --yes"):
             with self.assertRaises(config.MissingCredential):
                 self.session(command=command)
         self.login.assert_not_called()

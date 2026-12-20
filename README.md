@@ -25,19 +25,19 @@ The guided routes use fixed rules. Optional, separately authorized local AI can 
 
 ## Install
 
-This checkout describes an **unpublished review candidate**. Use the reviewed bundle and SHA-256 supplied by your reviewer. For an existing installation [check the upgrade steps first](INSTALL.md#update-an-existing-installation). Ask IT for approved Python 3.9 or later, pip, access to the package index and secure storage.
+To install the published release, use the [reviewed installer scripts](INSTALL.md#what-you-need). This branch contains **unpublished 0.19.0rc1**. For development builds, isolated evaluation or an upgrade from 0.18.0, [choose your target first](INSTALL.md#update-an-existing-installation). The examples below the installation steps describe the candidate.
 
 ### Windows
 
-In PowerShell, open the extracted bundle folder. Follow the [Windows instructions](INSTALL.md#windows) to verify the files and run `install.ps1`. The installer checks both command names and uses an isolated pipx installation.
+In PowerShell in the installer folder, run `.\install.ps1`. [Windows help](INSTALL.md#windows)
 
 ### macOS
 
-Use the [Mac or Linux wheel instructions](INSTALL.md#macos-or-linux) with an approved Python installation.
+Run `python3 pm_install.py` in the installer folder. [Mac installation](INSTALL.md#macos-or-linux)
 
 ### Linux
 
-Use the [same wheel instructions](INSTALL.md#macos-or-linux) with your distribution's Python and virtual environment support.
+Run `python3 pm_install.py` in the installer folder. [Linux installation](INSTALL.md#macos-or-linux)
 
 ## Set it up
 
@@ -45,14 +45,16 @@ Open a fresh terminal in your home folder and type `pm`. A new installation says
 
 1. In a private terminal, open `pm task` and choose **Connect a project**. Paste your authorized Jira Cloud project link, such as `https://example.atlassian.net/projects/APP`. Check the destination before entering your email.
 2. Prefer an approved [token variable](docs/REFERENCE.md#keeping-your-token-out-of-the-file). Never type a token into a command. Private paste stores a plain-text token in settings if you approve. Check access, encryption and retention first.
-3. Review the verified project and approve saving. Cancel to discard unfinished answers. Setup returns to the shell.
-4. When ready, choose **Assess a project** in `pm task`. Check coverage, omissions and the detailed report path. Project-only use is supported.
+3. Review the verified project and approve saving. Cancel to discard unfinished answers. Continue in setup or stop at this checkpoint.
+4. Accept the offer to assess Jira now or run `pm assess` later. Check coverage, omissions and the detailed report path. Project-only use is supported.
 
 ### Get your daily view
 
-To group issues, run `pm setup` again and add a workstream such as Routing (RT). Optionally add a product such as Juniper (JUN) first in its own step. Check the matching count before saving. Use `pm workstreams check` to review scope. [Check estimates](docs/START.md#check-story-points) separately.
+To group issues, continue in setup and add a workstream such as Routing (RT). Optionally add a product such as Juniper (JUN) first. Check the matching count before saving and approve opening Today. Use `pm workstreams check` to review scope. [Check estimates](docs/START.md#check-story-points) separately.
 
 ## Everyday work
+
+Use `pm today --guided` to choose and complete a task. Try `pm task commitment` to save a follow-up. To update the software itself, use `pm update`.
 
 Open `pm` again tomorrow. It reads eligible local evidence without replacing your action list. `pm today` explicitly gathers daily work and saves new numbers. Use only numbers from the latest successful list.
 

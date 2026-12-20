@@ -13,6 +13,8 @@ Start with `pm`. Use `pm changes` to catch up and `pm knowledge resume` to [reop
 - `pm report` and `pm changes` update memory only after required local files are written. If publishing stops, [check delivery](#check-delivery) before retrying. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
 - View stored notes with `pm inbox` without using a model. For drafts on active notes, request `pm inbox --suggest`. Filing with `pm inbox create` still requests a suggestion. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
+Use `pm today --guided` to choose work directly. Use `pm task commitment` for a follow-up or `pm task note` for an ordinary thought.
+
 After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` for a workstream or `pm assess` for a project.
 
 - `pm today` each morning. Use `pm do 17` only if 17 is the action on your latest list. `pm changes` shows changes since your last catch-up for that selection. A new product or workstream subset starts from the existing full comparison if available, then keeps its own date. It leaves the full comparison unchanged. If an older filtered run may have moved the shared date, use `pm changes --since YYYY-MM-DD` from the last known full review. `--since` and `--sprint` do not move comparison memory.

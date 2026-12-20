@@ -44,19 +44,68 @@ class FirstSession(CliTestCase):
         self.assertNotIn("private-fixture", self.output.getvalue())
         self.assertEqual(ask.call_count, len(answers))
 
+    def test_decline_retry_then_group_through_today(self):
+        import requests
+        with patch("core.dispositions.resolve", side_effect=requests.ConnectionError()) as read:
+            self.guide(*self.login, "y", "", "2", "Routing", "rt", "1", "y", "y")
+        read.assert_called_once()
+        self.assertIn("Actions saved", self.output.getvalue())
+        self.assertEqual(len(config.load_config(self.path)["workstreams"]), 1)
+
+    def test_today_recovery_keeps_saved_workstream(self):
+        from commands import today
+        original = today.run_today
+
+        def retry(*args, **kwargs):
+            if read.call_count == 1:
+                raise TimeoutError()
+            return original(*args, **kwargs)
+
+        with patch("commands.today.run_today", side_effect=retry) as read:
+            self.guide(*self.login, "", "2", "Routing", "rt", "1", "y", "y", "", "today", "y")
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(len(config.load_config(self.path)["workstreams"]), 1)
+        self.assertIn("Actions saved", self.output.getvalue())
+
+    def test_retry_only_the_failed_assessment_then_stop(self):
+        from core import dispositions
+        original = dispositions.resolve
+        def retry(*args, **kwargs):
+            if read.call_count == 1:
+                raise TimeoutError()
+            return original(*args, **kwargs)
+
+        with patch("core.dispositions.resolve", side_effect=retry) as read:
+            self.guide(*self.login, "y", "y", "q")
+        self.assertEqual(read.call_count, 2)
+        self.assertIn("Detailed report", self.output.getvalue())
+        self.assertNotIn("replaces today's assessment", self.output.getvalue())
+        self.assertTrue(self.path.exists())
+        self.assertFalse(self.path.with_name("today.json").exists())
+
+    def test_one_command_through_today(self):
+        with patch("core.local_models.probe") as probe:
+            self.guide(*self.login, "y", "1", "Juniper", "jun", "y",
+                       "2", "Routing", "rt", "2", "1", "y", "y")
+        probe.assert_not_called()
+        result = self.output.getvalue()
+        self.assertLess(result.index("Backlog assessment"), result.index("Matching open issues"))
+        self.assertEqual(config.load_config(self.path)["workstreams"][0]["product"], "JUN")
+        self.assertTrue(self.path.with_name("today.json").exists())
+
     def test_independent_steps_through_today(self):
         with patch("core.local_models.probe") as probe:
-            self.guide(*self.login)
+            self.guide(*self.login, "", "")
             self.assertNotIn("Backlog assessment", self.output.getvalue())
             pm._main(["--config", str(self.path), "assess"])
-            self.guide("1", "Juniper", "jun", "y")
-            self.guide("2", "Routing", "rt", "2", "1", "y")
+            self.guide("1", "Juniper", "jun", "y", "")
+            self.guide("2", "Routing", "rt", "2", "1", "y", "")
             self.assertFalse(self.path.with_name("today.json").exists())
             pm._main(["--config", str(self.path), "today"])
             probe.assert_not_called()
         result = self.output.getvalue()
         self.assertIn("Backlog assessment", result)
-        self.assertLess(result.index("Detailed report"), result.index("Add a product"))
+        self.assertLess(result.index("Detailed report"), result.rindex("Add a product"))
         self.assertIn("Matching open issues", result)
         cfg = config.load_config(self.path)
         self.assertEqual(cfg["workstreams"][0]["product"], "JUN")
@@ -84,7 +133,7 @@ class FirstSession(CliTestCase):
         self.assertFalse(self.path.exists())
 
     def test_crlf_profile_can_approve_local_model(self):
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         self.path.write_bytes(self.path.read_bytes().replace(b"\n", b"\r\n"))
         provider = dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["local"])
         with patch("core.local_models.probe", return_value=[provider]):
@@ -92,24 +141,24 @@ class FirstSession(CliTestCase):
         self.assertEqual(config.load_config(self.path)["model"]["name"], "local")
 
     def test_resume_after_product_without_repeating_login(self):
-        self.guide(*self.login)
-        self.guide("1", "Juniper", "jun", "y")
+        self.guide(*self.login, "", "")
+        self.guide("1", "Juniper", "jun", "y", "")
         with self.assertRaisesRegex(SystemExit, "Earlier approved"):
             self.guide(KeyboardInterrupt)
         with patch("core.sources.fetch_myself") as login:
-            self.guide("2", "Routing", "rt", "2", "1", "y")
+            self.guide("2", "Routing", "rt", "2", "1", "y", "")
             login.assert_not_called()
         self.assertEqual(len(config.load_config(self.path)["products"]), 1)
         self.guide("5")
         self.assertFalse(self.path.with_name("today.json").exists())
 
     def test_no_components_and_unknown_label(self):
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         original = self.path.read_bytes()
         with patch("core.sources.fetch_project_components", return_value=[]):
             self.guide("2", "Routing", "rt", "1", "missing", "")
             self.assertEqual(self.path.read_bytes(), original)
-            self.guide("2", "Routing", "rt", "1", "missing", "1", "partner-visible", "y")
+            self.guide("2", "Routing", "rt", "1", "missing", "1", "partner-visible", "y", "")
             self.assertIn("No open issues matched", self.output.getvalue())
         self.assertEqual(config.load_config(self.path)["membership"]["by"], "label")
         pm._main(["--config", str(self.path), "today"])
@@ -120,14 +169,14 @@ class FirstSession(CliTestCase):
         self.assertIn("Matching open issues:", self.output.getvalue())
 
     def test_configured_field_value_retry_preserves_workstream(self):
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         with self.path.open("a", encoding="utf-8") as profile:
             profile.write("membership: {by: field, field: Team}\n")
         def matching(jira, query, *args, **kwargs):
             return ["APS-10"] if "Juniper" in query else []
 
         with patch("core.sources.fetch_jira_keys", side_effect=matching):
-            self.guide("2", "Routing", "rt", "Typo", "1", "Juniper", "y")
+            self.guide("2", "Routing", "rt", "Typo", "1", "Juniper", "y", "")
         entry = config.load_config(self.path)["workstreams"][0]
         self.assertEqual(entry["field_values"], ["Juniper"])
         self.assertEqual(entry["name"], "Routing")
@@ -149,11 +198,11 @@ class FirstSession(CliTestCase):
                       side_effect=[requests.ConnectionError(), ["Secure Data Exchange"]]):
             self.guide("not-a-link", "https://example.atlassian.net/boards/1", self.login[0], "y",
                        "typo", self.login[2], "UNKNOWN_TEST_KEY", "APP_TOKEN", "1", "1", "APP_TOKEN",
-                       "y")
+                       "y", "", "")
             pm._main(["--config", str(self.path), "assess"])
-            self.guide("unknown", "1", "Juniper", "7", "jun", "y")
-            self.guide("1", "Second", "jun", "sec", "y")
-            self.guide("2", "Routing", "rt", "99", "2", "1", "99", "1", "y")
+            self.guide("unknown", "1", "Juniper", "7", "jun", "y", "")
+            self.guide("1", "Second", "jun", "sec", "y", "")
+            self.guide("2", "Routing", "rt", "99", "2", "1", "99", "1", "y", "")
             self.assertEqual(calls, [self.login[2]] * 3)
             pm._main(["--config", str(self.path), "today"])
         cfg = config.load_config(self.path)
@@ -167,8 +216,8 @@ class FirstSession(CliTestCase):
 
     def test_switch_back_from_unmatched_label_and_resume_after_cancellation(self):
         with patch("core.sources.fetch_project_components", return_value=["Secure Data Exchange"]):
-            self.guide(*self.login)
-            self.guide("2", "Routing", "rt", "2", "no-match", "2", "1", "y")
+            self.guide(*self.login, "", "")
+            self.guide("2", "Routing", "rt", "2", "no-match", "2", "1", "y", "")
         cfg = config.load_config(self.path)
         self.assertTrue(cfg["workstreams"][0]["components"])
         self.assertNotIn("labels", cfg["workstreams"][0])
@@ -182,7 +231,7 @@ class FirstSession(CliTestCase):
         site = "https://example.atlassian.net"
         page = {"id": "12", "space": {"key": "DOC"}}
         with patch("commands.setup._ask", side_effect=[
-                *self.login, "4", "https://other.atlassian.net/wiki/spaces/DOC/pages/11",
+                *self.login, "", "", "4", "https://other.atlassian.net/wiki/spaces/DOC/pages/11",
                 site + "/wiki/spaces/DOC/pages/11", "y", "2", site + "/wiki/spaces/DOC/pages/12",
                 "9", "2", "Approvals", "1", "y", ""]), \
                 patch.object(sources, "fetch_myself", return_value={"accountId": "u"}), \
@@ -191,11 +240,12 @@ class FirstSession(CliTestCase):
                 patch("core.registers.list_entries", side_effect=[TimeoutError(), []]):
             pm._main(["setup", "--guided"])
             pm._main(["setup", "--guided"])
+        self.assertIn("Verification deferred", self.output.getvalue())
         self.assertEqual([c.args[1] for c in read.call_args_list], ["11", "12"])
         self.assertEqual(config.load_config(self.path)["registers"][0]["name"], "Approvals")
 
     def test_optional_server_rescan_and_field_cancellation(self):
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         before = self.path.read_bytes()
         provider = dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["local"])
         with patch("core.local_models.probe", side_effect=[[], [provider]]) as probe, \
@@ -225,7 +275,7 @@ class FirstSession(CliTestCase):
         self.assertFalse(self.path.exists())
 
     def test_changed_during_membership_approval(self):
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         answers = iter(["1", "Juniper", "jun", "y"])
 
         def choose(prompt):
@@ -245,11 +295,11 @@ class FirstSession(CliTestCase):
         before = self.path.read_bytes()
         self.guide(self.login[0], "n")
         self.assertEqual(before, self.path.read_bytes())
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         self.assertEqual(config.load_config(self.path)["workstreams"], [])
 
     def test_missing_model_key_cannot_break_a_working_profile(self):
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         before = self.path.read_bytes()
         found = [dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["qwen3.5:4b"])]
         with patch("core.local_models.probe", return_value=found):
@@ -270,7 +320,7 @@ class FirstSession(CliTestCase):
 
     def test_optional_cancel_and_timeout_preserves_credentials(self):
         import requests
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         self.guide("6", "")
         pm._main(["--config", str(self.path), "assess"])
         self.assertIn("Backlog assessment", self.output.getvalue())
@@ -284,8 +334,8 @@ class FirstSession(CliTestCase):
         self.assertEqual(before, self.path.read_bytes())
 
     def test_estimates_need_an_approved_mapping(self):
-        self.guide(*self.login)
-        self.guide("2", "Routing", "rt", "1", "y")
+        self.guide(*self.login, "", "")
+        self.guide("2", "Routing", "rt", "1", "y", "")
         pm._main(["--config", str(self.path), "lint"])
         pm._main(["--config", str(self.path), "ready", "--plan"])
         pm._main(["--config", str(self.path), "report", "--facts"])
@@ -317,8 +367,8 @@ class FirstSession(CliTestCase):
 
     def test_developer_opens_assigned_work_directly(self):
         from tests import fake_jira
-        self.guide(*self.login)
-        self.guide("2", "Routing", "rt", "1", "y")
+        self.guide(*self.login, "", "")
+        self.guide("2", "Routing", "rt", "1", "y", "")
         issue = next(i for i in fake_jira._Handler.backlog if i["key"] == "APS-10")
         with patch.dict(issue, assignee="Test PM"), patch("commands.setup._ask", side_effect=AssertionError):
             pm._main(["--config", str(self.path), "me"])
@@ -326,7 +376,7 @@ class FirstSession(CliTestCase):
         self.assertNotIn("APS-11", self.output.getvalue())
 
     def test_optional_tools_are_separate(self):
-        self.guide(*self.login)
+        self.guide(*self.login, "", "")
         self.guide("6", "4", "2", "y")
         self.assertEqual(config.load_config(self.path)["role"], "analyst")
         found = [dict(name="Lemonade", endpoint="http://127.0.0.1:13305/v1", api_key="",

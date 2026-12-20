@@ -14,7 +14,9 @@ Run `pm` for a read-only overview. Use `pm doctor --guided` to choose one repair
 
 ## Something is missing
 
-For a missing or expired credential, choose **s** in setup or guided Doctor. [Restore sign-in](START.md#restore-sign-in) before retrying the task.
+For software use `pm update`. An already-current selection leaves settings unchanged. To migrate the intended profile separately use `pm --config FILE update --config-only`.
+
+Automatic credential repair requires all three standard streams to be interactive. For a missing or expired credential, choose **s** in setup or guided Doctor. [Restore sign-in](START.md#restore-sign-in) before retrying the task.
 
 Run `pm doctor --guided`. This starts from local observations. Choose **Check live access** for fresh service checks. A successful login alone cannot verify the source tree or the contents of a register.
 
@@ -22,7 +24,7 @@ For an interrupted live read, [recheck affected items together](REFRESH.md#recov
 
 1. Read the first problem and the list of usable sources. An unverified source is withheld even if local records were saved. A limited scan can provide leads with omissions.
 2. For an interruption, choose **Continue verification**. Approve the stated source. Each pass takes up to 20 inventory pages. Keep going from the last saved page as needed. An expired inventory or inconsistent identity requires a new inventory. Check the cause before restarting.
-3. For a moved or missing page, select **Manage Confluence links and registers**. Pick the affected team, product, workstream, register or explicit tree and **Replace using a link**. Copy the full address from the authorized site. For example, use `https://example.atlassian.net/wiki/spaces/DOC/pages/123/Plan` or `https://example.atlassian.net/wiki/spaces/DOC/folders/123`. Short links and redirects cannot establish identity. Check the proposed scope, approve only the correct location and run `pm doctor --guided` again to verify the source. A missing page may mean access was withdrawn. A stable ID survives a rename when the hierarchy still matches.
+3. For a moved or missing page, select **Manage Confluence links and registers**. Pick the affected team, product, workstream, register or explicit tree and **Replace using a link**. Copy the full address from the authorized site. For example, use `https://example.atlassian.net/wiki/spaces/DOC/pages/123/Plan` or `https://example.atlassian.net/wiki/spaces/DOC/folders/123`. Short links and redirects cannot establish identity. Check the proposed scope, approve only the correct location and choose whether to verify the source immediately. A missing page may mean access was withdrawn. A stable ID survives a rename when the hierarchy still matches.
 4. If interrupted after saving, return to verification. A new or changed source stays unverified until collection succeeds. You do not need to save it again. If you stopped before saving, start the edit again. No proposed link or partial form is retained.
 5. Check the result, deadline and omissions. Confirm a known original in each important scope. Directory contents behind a skipped boundary are unknown. Choose **Manage individual checks and reminders** for tomorrow, the next weekday or a specific local date. Resuming clears just that reminder. Deterioration can bring it back sooner. Critical warnings and knowledge restrictions continue. Live disagreements, inventory declines, skipped content and failed scans have separate reminders. A recovered problem loses its old date. A new denial or damaged private memory needs attention immediately. Deferring a reminder never makes withheld material usable. There is no background notifier.
 

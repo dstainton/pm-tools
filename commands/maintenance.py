@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import sys
 
 from commands import file_setup, guided, knowledge as cli, setup
-from core import config, diagnostics, health, knowledge, knowledge_sources, progress
+from core import config, diagnostics, health, knowledge, knowledge_sources, progress, resources
 
 
 class Back(Exception):
@@ -86,10 +86,15 @@ def verify(cfg, source):
     if decision == "wait":
         print("Service wait in effect until " + (current.get("live_wait") or current["retry_at"]))
         return
+    print("Read the configured scope for this source. Keep local copies and a search index. "
+          "Only approved embeddings may process the content. Source documents stay unchanged.")
     verb = "Restart this inventory" if restart else "Verify now from the last eligible checkpoint"
-    if not consent(f"{verb} for {cli._safe(source)}? Read up to 20 pages and update local evidence."):
+    scope = "the approved folder and subfolders" if source.startswith("files:") else "up to 20 inventory pages"
+    if not consent(f"{verb} for {cli._safe(source)}? Read {scope} and update local evidence."):
         print("Verification deferred. Doctor will show the current coverage when you return.")
         return False
+    if cfg.get("_revision"):
+        resources.check(cfg["_config_path"], cfg["_revision"])
     with knowledge.connect(cfg) as db, knowledge.writer(cfg), progress.running():
         mode = "continue" if decision == "continue" and not current.get("finished") else "full"
         result = knowledge.refresh(db, cfg, [source], 20, restart, False, progress.note, progress.start, mode=mode)
@@ -154,6 +159,17 @@ def reloaded(cfg):
     return dict(config.load_config(cfg["_config_path"]), _selection=cfg.get("_selection", "selected"))
 
 
+def after_save(cfg, revision, source):
+    from commands import credentials
+    if not credentials.private():
+        print("Verify later with pm doctor --guided.")
+        return
+    current = reloaded(cfg)
+    if current["_revision"] != revision:
+        sys.exit("Settings changed after saving. Review the source before verifying.")
+    return verify(current, source)
+
+
 def folders(cfg):
     choices = [("Add a folder", None)]
     choices.extend((r["name"], i) for i, r in enumerate(cfg.get("file_roots") or []))
@@ -165,7 +181,7 @@ def folders(cfg):
     result = file_setup.configure(cfg, SimpleNamespace(yes=False, json=False, from_menu=True), index, remove)
     if result.get("verify"):
         print("Folder saved.")
-        print("Verify this folder separately with pm doctor --guided.")
+        after_save(cfg, result["revision"], result["verify"])
     else:
         print(result["configured"])
 
