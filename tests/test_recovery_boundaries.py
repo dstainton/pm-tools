@@ -65,8 +65,8 @@ class Installation(unittest.TestCase):
         self.assertEqual(self.home.read_bytes(), before[self.home])
 
     def install(self, *args):
-        with patch("sys.argv", ["pm_install.py", "--main", "--replace", "--yes", *args]), \
-                patch("pm_install.location", return_value=self.root), patch("shutil.which", return_value="pipx"):
+        with patch("sys.argv", ["pm_install.py", "--main", "--replace", "--yes", "--session-only", *args]), \
+                patch("pm_install.location", return_value=self.root), patch("shutil.which", return_value=None):
             pm_install.main()
 
     def test_empty_or_missing_never_falls_back_or_bootstraps(self):
@@ -97,9 +97,13 @@ class Installation(unittest.TestCase):
                 self.install(*flags)
                 for other in self.before:
                     self.assertEqual(other.read_bytes() != before[other], other == path)
-        with patch("pm_install.remote", return_value="replaced"), patch("subprocess.call", return_value=1):
+        # Exercise the Python module route on every OS. Only migration fails.
+        with patch("pm_install.remote", return_value="replaced"), \
+                patch("subprocess.call", side_effect=[0, 1]) as call:
             with self.assertRaises(SystemExit) as failed:
                 self.install("--config", str(self.custom))
+            self.assertEqual(call.call_args_list[0].args[0][-2:], ["pipx", "--version"])
+            self.assertEqual(call.call_args.args[0][1:], ["update", "--config-only", "--config", str(self.custom)])
             self.assertIn("explicit profile.yaml", str(failed.exception))
 
     def test_restart_failure_keeps_environment_profile(self):
