@@ -38,7 +38,11 @@ def identity(path, location, block, ref):
     match = REFERENCE.fullmatch(ref)
     if not match or not target or any(not isinstance(v, str) or "${" in v for v in (target, account)):
         raise Unavailable
-    fields = [os.path.normcase(os.path.abspath(path)), location, target, account, match[1]]
+    # The profile may not exist yet. Resolve its folder so Windows short names
+    # and their expanded forms identify the same profile before and after setup.
+    folder, filename = os.path.split(os.path.abspath(path))
+    profile = os.path.join(os.path.realpath(folder), filename)
+    fields = [os.path.normcase(profile), location, target, account, match[1]]
     return "pm-tools/" + hashlib.sha256(json.dumps(fields).encode()).hexdigest()
 
 

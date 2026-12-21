@@ -192,6 +192,25 @@ class Protected(recovery.SignInFixture):
         with self.assertRaises(config.MissingCredential):
             config.parse_config(self.path.read_bytes().replace(b"8090", b"8091"), self.path)
 
+    def test_profile_directory_alias_survives_first_save(self):
+        folder = self.path.parent / "personal"
+        folder.mkdir()
+        if os.name == "nt":
+            # The runner's home uses a short folder name. The fixture resolves it.
+            alias = Path(os.environ["USERPROFILE"]) / "personal"
+        else:
+            alias = self.path.parent / "alias"
+            alias.symlink_to(folder, target_is_directory=True)
+        block = {"base_url": "https://example.atlassian.net", "email": "pm@example.org"}
+        location = ("jira", "api_token")
+        ref = vault.reference()
+        vault.put(alias / "profile.yaml", location, block, ref, "secret-accepted")
+        path = folder / "profile.yaml"
+        path.touch()
+        self.assertEqual(vault.fetch(path, location, block, ref), "secret-accepted")
+        with self.assertRaises(vault.Unavailable):
+            vault.fetch(self.path, location, block, ref)
+
     def test_migrate_and_bind(self):
         self.profile("secret-saved")
         self.session("1", "4", "y", "y", command="signin")
