@@ -40,6 +40,12 @@ class Installation(unittest.TestCase):
         return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
 
     def test_current_target_never_runs_migrations(self):
+        from core.migrations import bundled_template_path
+        # The simulated pipx prefix must include the installed template too.
+        # A checkout also has a source copy, which can hide a missing fixture.
+        template = self.root / "share" / "pm-tools" / "config.yaml"
+        template.parent.mkdir(parents=True)
+        template.write_bytes(Path(bundled_template_path()).read_bytes())
         (self.root / "pipx_metadata.json").write_text("{}")
         before = self.snapshot()
         current = dict(package_version="0.19.0rc1", _commit="b"*40)
