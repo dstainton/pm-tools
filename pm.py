@@ -1100,6 +1100,7 @@ def _configured(args, chosen, journey, expected):
         return
     if expected and cfg.get("_revision") != expected:
         sys.exit("Settings changed during selection. Review the task again.")
+    cfg["_journey"] = journey
     cfg["_selection"] = ("--config" if chosen else "PM_CONFIG" if "PM_CONFIG" in os.environ
                          else "working folder" if config_path == os.path.abspath("config.yaml")
                          else "home" if config_path == os.path.expanduser(config_file()) else "installation")

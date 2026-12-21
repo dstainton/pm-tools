@@ -75,11 +75,24 @@ class Menu(Journey):
         self.assertEqual(calls, same)
         self.assertIn("Confirmed blocker", hidden)
         self.assertNotIn("Running this for you", hidden)
+        captured = self.visit("note", "private follow up", words="")
+        self.assertNotIn("pm inbox", captured)
+        self.assertNotIn("pm note", captured)
         self.visit(words="preferences --learning on")
         out, calls = self.trace("investigate", "SDX", "Canary question", "")
         self.assertIn("withheld", out)
         self.assertNotIn("Canary question", out)
         self.assertEqual(calls[-1][-1], "Canary question")
+
+    def test_teaching_a_settings_edit_keeps_the_working_folder_profile(self):
+        os.environ.pop("PM_CONFIG")
+        with patch("core.local_models.probe", return_value=[]):
+            screen, commands = self.trace("model", "")
+            shown, = [line for line in screen.splitlines() if line.startswith("  pm --config")]
+            replay = shlex.split(shown)[1:]
+            self.assertEqual(replay, ["--config", str(self.file), *commands[0]])
+            self.visit("", words=replay)
+        self.assertFalse(Path(".pm-tools/config.yaml").exists())
 
     def test_local_drafting_and_explicit_opt_out(self):
         from commands import refine
@@ -150,6 +163,34 @@ class Protected(recovery.SignInFixture):
         self.assertEqual(len(self.store.entries), 1)
         with self.assertRaises(config.MissingCredential):
             config.load_config(self.path)
+
+    def test_first_connection_from_doctor_never_duplicates_old_plaintext(self):
+        self.profile("secret-saved")
+        url = "https://example.atlassian.net/wiki/spaces/DOC/pages/11"
+        with patch("core.sources.fetch_confluence_myself", return_value={"accountId": "a"}), \
+                patch("core.sources.fetch_confluence_page", return_value={"id": "11", "space": {"key": "DOC"}}):
+            self.session("2", url, "y", "y", "", command="setup --change wiki")
+        text = self.path.read_text()
+        self.assertEqual(text.count("secret-saved"), 1)
+        self.assertRegex(yaml.safe_load(text)["confluence"]["api_token"], vault.REFERENCE)
+        self.assertEqual(config.load_config(self.path)["confluence"]["api_token"], "secret-saved")
+        self.assertNotIn("secret-saved", self.output.getvalue())
+
+    def test_failed_store_readback_keeps_the_working_credential(self):
+        self.profile("secret-saved")
+        with patch.object(self.store, "get_password", return_value=None), self.assertRaises(SystemExit):
+            self.session("1", "4", "y", "y", command="signin")
+        self.assertEqual(self.path.read_bytes(), self.before)
+        self.assertFalse(self.store.entries)
+
+    def test_model_key_uses_only_verified_loopback(self):
+        self.profile("secret-saved", "model: {endpoint: 'http://127.0.0.1:8090/v1', name: test, api_key: ''}\n")
+        with patch("commands.credentials.hidden", return_value="secret-accepted"), \
+                patch("core.sources.fetch_model_ids", side_effect=[recovery.failure(401), ["test"]]):
+            self.session("2", "2", "y", "y", command="signin")
+        self.assertEqual(config.load_config(self.path)["model"]["api_key"], "secret-accepted")
+        with self.assertRaises(config.MissingCredential):
+            config.parse_config(self.path.read_bytes().replace(b"8090", b"8091"), self.path)
 
     def test_migrate_and_bind(self):
         self.profile("secret-saved")

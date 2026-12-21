@@ -50,6 +50,9 @@ def is_starter(raw):
     import hashlib
     from pathlib import Path
     normalized = raw.replace(b"\r\n", b"\n")
+    # The first 0.19 candidate predates protected sign-in and command learning.
+    if hashlib.sha256(normalized).hexdigest() == "ae039a01cc5c310831edf55625cb0c7f19a725b6cba77df5f587a50906a31d1f":
+        return True
     # The untouched 0.18.0 starter predates the perspective and installer comments.
     if hashlib.sha256(normalized).hexdigest() == "0dbd6f67f884434da02d7b496604c276b8fa7d0b0e5396634bfbb9d201768137":
         return True

@@ -1,11 +1,10 @@
 # ============================================================================
 #  pm-tools — Configuration
 # ----------------------------------------------------------------------------
-#  Fill in the placeholders marked <LIKE_THIS>. One config drives every command.
-#  Keep this file private — it holds API tokens.
-#
-#  New here? Open `pm` and leave this template untouched for
-#  `pm setup --guided`. Use ${ENV:VAR_NAME} to reference a token
+#  Keep this file private. Use `pm` and choose Connect a project.
+#  Leave the starter unchanged for guided setup. Use Manage sign-ins
+#  to move existing secrets into the operating system credential store.
+#  Never paste tokens here. Use ${ENV:VAR_NAME} to reference a token
 #  stored in an environment variable. See the installation guide.
 #
 #  config_version is the shape of this file. `pm update --config-only` adds every setting
@@ -631,6 +630,8 @@ workstreams:
 #    registers.descendants registers.children
 
 # Who this install writes for when a command is run without --audience.
+# Guided commands are shown by default. To hide them use pm preferences --learning off.
+#   learn_commands: false
 # Optional working role. Use pm role to try, save, or schedule cover.
 # One assignment per profile. Dates are inclusive in the local calendar.
 #   acting_role: scrum-master 2027-01-04 2027-01-15

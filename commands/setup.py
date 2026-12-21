@@ -859,7 +859,7 @@ def _discover_models(text, interactive, guided=False):
             _print_scan(found, hw, recommendations, current)
             continue
         if guided and raw and not found and raw not in ("off", "i"):
-            print("Start an approved server and choose R. [Enter] goes back. Settings unchanged.")
+            print("Start an approved server and choose [R]. [Enter] goes back. Settings unchanged.")
             continue
         break
     if raw == "off":
@@ -929,7 +929,7 @@ def select_flow(args):
         "model_api_key_env", "confluence_space", "confluence_team_page", "drop_content_type"))
     if args.save_view:
         if supplied or args.project_url or args.email or args.token_env or args.section or args.review:
-            sys.exit("Save a perspective separately from other setup changes.")
+            sys.exit("Save a role separately from other setup changes.")
         args.guided = True
     if (_tty() and not args.yes and not supplied and not args.review and not args.all
             and args.section in (None, "jira", "workstreams")):

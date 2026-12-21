@@ -297,7 +297,7 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
     `pm doctor` passes use_cache=False so a ping times the model itself.
     """
     optional = model_cfg.get("_optional")
-    if not model_cfg.get("endpoint") or not model_cfg.get("name"):
+    if model_cfg.get("enabled") is False or not model_cfg.get("endpoint") or not model_cfg.get("name"):
         return "" if optional else "_The model is off. Run pm setup --section model to enable local chat._"
     if optional and not all(k in model_cfg for k in ("name", "temperature", "max_tokens", "timeout", "endpoint")):
         model_cfg["_unavailable"] = True

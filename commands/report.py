@@ -1192,7 +1192,8 @@ def run(cfg, args):
             print("Source coverage incomplete. Previous report memory unchanged.")
         calls = int((cfg.get("model") or {}).get("_calls") or 0)
         hits = int((cfg.get("model") or {}).get("_cache_hits") or 0)
-        print(f"{calls} model call(s), {hits} already cached.")
+        if not getattr(args, "journey", False):
+            print(f"{calls} model call(s), {hits} already cached.")
         if not getattr(args, "result_json", False):
             shown, rest = terminal.preview(report)
             print()
@@ -1211,7 +1212,8 @@ def run(cfg, args):
         print("Report comparison saved for this audience.")
     elif window.get("explicit"):
         print("Explicit window. Report comparison unchanged.")
-    _source_advice(cfg, args, who, window)
+    if not (cfg.get("_journey") and cfg.get("learn_commands") is False):
+        _source_advice(cfg, args, who, window)
     if getattr(args, "publish", False):
         from commands import publish as pub
         print("Local report complete. Starting external publishing.")

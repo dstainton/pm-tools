@@ -39,7 +39,7 @@ After a change, run `pm lint --refresh` with a workstream to check the latest va
 
 Try the corrected link, email, short name, or menu number when prompted. If a label has no open matches, check the spelling or choose a component when offered. Setup keeps the workstream name and product while you try again. [Enter] at a numbered menu goes back. Leaving a step discards its unsaved answers.
 
-If no local AI server answers, start an approved server and choose **R** to scan again. To keep working without AI, return to setup. An approved download can remain installed if you cancel saving the selection.
+If no local AI server answers, start an approved server and choose **[R]** to scan again. To keep working without AI, return to setup. An approved download can remain installed if you cancel saving the selection.
 
 ## Restore sign-in
 

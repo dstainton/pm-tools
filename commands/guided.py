@@ -55,7 +55,11 @@ def _read(path):
 
 
 def _save(path, original, text, args, preview, verified_env=None, entry=None):
-    config.validate(config.apply_defaults(yaml.safe_load(text)))
+    from core import vault
+    proposed = yaml.safe_load(text)
+    vault.check_edit(yaml.safe_load(original) if original else {}, proposed,
+                     new_entry=entry[0] if entry else None)
+    config.validate(config.apply_defaults(proposed))
     if original:
         from core import knowledge, knowledge_sources
         before, after = [config.apply_defaults(yaml.safe_load(v)) for v in (original, text)]
@@ -80,7 +84,6 @@ def _save(path, original, text, args, preview, verified_env=None, entry=None):
             if verified_env and os.getenv(verified_env[0]) != verified_env[1]:
                 sys.exit("Credential changed. Retry sign-in before saving. Nothing saved.")
             if entry:
-                from core import vault
                 location, secret = entry
                 block = yaml.safe_load(text)[location[0]]
                 ref = block[location[-1]]
@@ -459,8 +462,13 @@ def _documentation(text, cfg, kind):
                 raise maintenance.Back
             if "confluence" not in raw:
                 text += "\nconfluence:\n"
+            from commands import credentials
+            from core import vault
+            ref = raw["jira"]["api_token"]
+            if not credentials.REFERENCE.fullmatch(ref):
+                ref = vault.reference()
             for key, value in (("base_url", wiki), ("email", raw["jira"]["email"]),
-                               ("api_token", raw["jira"]["api_token"])):
+                               ("api_token", ref)):
                 text, status = config_edit.set_scalar(text, "confluence", key, value)
                 if status != "written":
                     sys.exit("Cannot safely set the Confluence login. Nothing saved.")
@@ -700,7 +708,7 @@ def _step(args, path, original, kind, onboarding):
         return maintenance.invoke(cfg, "role", "--usual")
     if kind == "membership":
         return maintenance.invoke(cfg, "workstreams", "check")
-    entry = None
+    entry = verified_env = None
     if kind in ("product", "workstream"):
         updated, preview = _portfolio(text, cfg, kind)
     elif kind == "role":
@@ -714,14 +722,16 @@ def _step(args, path, original, kind, onboarding):
         updated, preview = _documentation(text, cfg, kind)
         if not (cfg.get("confluence") or {}).get("base_url"):
             from core import vault
-            from commands import credentials as login
             location = ("confluence", "api_token")
             ref = yaml.safe_load(updated)["confluence"]["api_token"]
-            if not login.REFERENCE.fullmatch(ref):
-                start, end = login._scalar(updated, location)
-                updated = updated[:start] + vault.reference() + updated[end:]
+            variable = credentials.REFERENCE.fullmatch(ref)
+            if variable:
+                verified_env = (variable[1], cfg["jira"]["api_token"])
+            elif vault.REFERENCE.fullmatch(ref):
                 entry = (location, cfg["jira"]["api_token"])
                 preview.append("Keep a separate Confluence entry in the operating system credential store.")
+            else:
+                sys.exit("Cannot safely reuse this sign-in. Nothing saved.")
     elif kind == "model":
         text = text.replace("\r\n", "\n")
         updated = setup._discover_models(text, True, guided=True)
@@ -741,7 +751,7 @@ def _step(args, path, original, kind, onboarding):
         return maintenance.verify(cfg, source)
     else:
         return maintenance.action(cfg, kind, [], {})
-    if _save(path, original, updated, args, preview, entry=entry):
+    if _save(path, original, updated, args, preview, verified_env=verified_env, entry=entry):
         print("Saved. Run pm to review the current scope.")
         revision = hashlib.sha256(updated.encode()).hexdigest()
         if kind in ("page", "register"):

@@ -57,9 +57,15 @@ def put(path, location, block, ref, secret):
     try:
         service = identity(path, location, block, ref)
         store = backend()
-        store.set_password(service, "pm-tools", secret)
-        if store.get_password(service, "pm-tools") == secret:
-            return
+        try:
+            store.set_password(service, "pm-tools", secret)
+            if store.get_password(service, "pm-tools") == secret:
+                return
+        except BaseException:
+            # A provider may commit the write before failing or being interrupted.
+            discard(path, location, block, ref)
+            raise
+        discard(path, location, block, ref)
     except Exception:
         pass
     raise SystemExit(HELP) from None
@@ -72,7 +78,7 @@ def discard(path, location, block, ref):
         print("The old entry may still be in your system credential store. Ask IT to check it.")
 
 
-def check_edit(before, after):
+def check_edit(before, after, *, new_entry=None):
     """A general settings editor must never introduce a credential value."""
     from core.config_template import is_secret
 
@@ -84,6 +90,8 @@ def check_edit(before, after):
             for i, item in enumerate(new):
                 check(old[i] if isinstance(old, list) and i < len(old) else None, item, location + (i,))
         elif new and new != old and is_secret(location):
-            if not re.fullmatch(r"\$\{ENV:[A-Za-z_][A-Za-z0-9_]*\}|<[^>]+>", str(new)):
+            if location == new_entry and REFERENCE.fullmatch(str(new)):
+                return
+            if not re.fullmatch(r"\$\{ENV:[A-Za-z_][A-Za-z0-9_]*\}|<YOUR_[A-Z_]+>", str(new)):
                 sys.exit("Use Manage sign-ins or an approved environment variable. No changes saved.")
     check(before, after, ())

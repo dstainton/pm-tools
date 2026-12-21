@@ -89,14 +89,14 @@ def show(cfg, words):
         return
     args = ["pm"]
     path = cfg.get("_config_path")
-    if path and not automatic(path):
+    if path and not automatic(path, words[0]):
         args.extend(["--config", str(path)])
     args.extend(words)
     if any(not re.fullmatch(r"[A-Za-z0-9_./:= +,@\\-]+", w) for w in args):
         print("Running a command. Some details cannot be shown safely.")
         return
     print("\nRunning this for you. No typing needed.")
-    if paths.depends_on_folder(cfg):
+    if paths.depends_on_folder(cfg) or (path and not automatic_local(cfg) and "--config" not in args):
         print("Use the same folder and settings if you try it later.")
     print("  " + " ".join("'" + w + "'" if any(c in w for c in " ,@\\") else w for w in args))
 

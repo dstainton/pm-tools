@@ -5,11 +5,14 @@ import re
 from core import paths
 
 
-def automatic(path):
+def automatic(path, operation=None):
     """Only omit a pin if the same settings win normal discovery here."""
     pin = os.environ.get("PM_CONFIG")
     if pin is None:
-        pin = "config.yaml" if os.path.isfile("config.yaml") else paths.config_file()
+        # Setup and update normally select home even when a project file
+        # would win discovery for a read. A replay must keep the same target.
+        cwd = operation not in ("setup", "update", "init") and os.path.isfile("config.yaml")
+        pin = "config.yaml" if cwd else paths.config_file()
     return bool(pin) and os.path.abspath(os.path.expanduser(pin)) == os.path.abspath(path)
 
 
@@ -28,6 +31,8 @@ def command(cfg, operation):
 
 
 def suggest(cfg, purpose, operation):
+    if cfg.get("_journey") and cfg.get("learn_commands") is False:
+        return
     example = command(cfg, operation)
     if example:
         print(f"{purpose}\n  {example}")

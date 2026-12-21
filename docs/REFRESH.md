@@ -19,7 +19,7 @@ These reads work during a longer collection. They never update Jira or Confluenc
 
 ## Recover after an interruption
 
-A search can use only eligible local information. A failed check leaves a gap. The time an update began cannot establish when it succeeded. If you see **unknown**, check access before relying on the result. Choose **Verify one source** to review the proposed copy, respect any waiting period and approve a check. Repeat the question when verification finishes. Authorization for a schedule does not give a question permission to copy more information.
+A search can use only eligible local information. A failed check leaves a gap. The time an update began cannot establish when it succeeded. If you see **unknown**, check access before relying on the result. After a question, select an outdated copy when offered. You can also choose **Verify one source** under **Refresh sources** to review the proposed copy, respect any waiting period and approve a check. Repeat the question when verification finishes. Authorization for a schedule does not give a question permission to copy more information.
 
 The saved overview (`pm overview`) reads the saved state of each source separately. A problem with Jira can leave verified Confluence evidence available. Use the suggested command for that profile and return to the selected perspective after the check. For example, with Jira selected, use these routes.
 

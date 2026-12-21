@@ -77,8 +77,9 @@ def manage(cfg):
                                              ("Add an independent collection tree", "scopes")])
     if not (cfg.get("confluence") or {}).get("base_url"):
         if mode in ("add", "registers"):
-            updated, preview = guided._documentation(text, cfg, "register" if mode == "registers" else "page")
-            return _commit(cfg, path, original, updated, preview)
+            # First connection must follow the same verified, service-specific
+            # credential save as initial setup. Never copy Jira's stored value.
+            return maintenance.invoke(cfg, "setup", "--change", "register" if mode == "registers" else "page")
         sys.exit("Add a team page first to confirm the Confluence connection.")
     if mode in ("add", "edit"):
         kind, index = _select(cfg)

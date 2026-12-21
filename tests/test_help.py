@@ -23,6 +23,12 @@ class HelpTests(unittest.TestCase):
         parser = pm.build_parser()
         missing = sorted(set(parser._pm_subs) - set(helptext.known_commands()))
         self.assertEqual(missing, [])
+        for name, command in parser._pm_subs.items():
+            for advanced in (False, True):
+                with self.subTest(name=name, advanced=advanced):
+                    page = helptext.command_page(command, name, advanced)
+                    self.assertIn(helptext.CATALOGUE[name]["summary"] if not advanced else "Usage", page)
+
     def test_no_arguments_and_help_are_the_everyday_page(self):
         for args in ([], ["help"], ["-h"], ["--help"]):
             proc = _run(*args)

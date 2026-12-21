@@ -269,12 +269,8 @@ def known_commands():
 
 
 def _entry(name):
-    return CATALOGUE.get(name) or {
-        "summary": "",
-        "examples": (f"pm {name}",),
-        "related": (),
-        "common": (),
-    }
+    return {"summary": "", "examples": (f"pm {name}",), "related": (), "common": (),
+            **CATALOGUE.get(name, {})}
 
 
 def _blurb(parser, name):
@@ -455,6 +451,12 @@ def command_page(parser, name, advanced=False):
             lines.extend(["Options"] + ["  " + flag for flag in common])
         lines.append("Example  " + entry["examples"][0])
         effects = {
+            "signin": "Check the service, account and destination before approving a change.",
+            "maintenance": "Start with status. Check the current source before changing any local copies.",
+            "preferences": "Learning starts on. Turning it off hides examples when you choose a task.",
+            "saved": "Use drafts to find a number. Open it for review before choosing send.",
+            "overview": "For a new delivery report choose Review product delivery and risks in pm.",
+            "sprints": "Check dates and scope before choosing a Sprint for a report.",
             "assess": "Reads open Jira work, including unclaimed issues. Saves a local report.",
             "ready": "Checks the working agreement. Use --plan to group planning candidates.",
             "daily": "Reads Jira and saves a meeting summary. No private reminders.",
