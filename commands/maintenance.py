@@ -70,7 +70,7 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
                     or (isinstance(v, str) and normalize(answer) == normalize(v))]
             if not hits:
                 hits = [v for label, v in match_options if answer in str(label).casefold()]
-            if len(hits) == 1:
+            if len(hits) == 1 or hits and isinstance(hits[0], str) and all(hit == hits[0] for hit in hits):
                 return hits[0]
         if more and answer == "m":
             offset = offset+page_size if offset+page_size < len(options) else 0
@@ -130,7 +130,7 @@ def command(cfg, args):
                     print(*map(cli._safe, names), sep="\n")
                 return names
             if source not in names:
-                sys.exit("Choose a source from pm maintenance sources.")
+                sys.exit("Choose a source listed in the active settings.")
             if name == "purge":
                 if not args.yes:
                     sys.exit("Review the source and confirm deletion with --yes.")
@@ -153,7 +153,7 @@ def command(cfg, args):
         return states, items, summary
     if name == "remind":
         if not source or not source.isdecimal() or not 1 <= int(source) <= len(items):
-            sys.exit("Choose a current reminder from pm maintenance status.")
+            sys.exit("Choose a current reminder in guided Doctor.")
         item = items[int(source)-1]
         if not item.priority or args.selection is not None and item != args.selection:
             sys.exit("This reminder changed or cannot be deferred.")
@@ -262,22 +262,25 @@ def recheck(cfg, source):
         after = result["coverage"][source]
         if after.get("held") and after["live_causes"].keys() & live_recovery.VERIFY:
             print("Source verification can check changed or missing items. Denied items stay protected.")
-            print("Use pm doctor --guided to verify the source separately.")
+            print("Choose Verify a source in guided Doctor to check it separately.")
         return
 
 
 def reloaded(cfg):
-    return dict(config.load_config(cfg["_config_path"]), _selection=cfg.get("_selection", "selected"))
+    return dict(config.load_config(cfg["_config_path"], services=config.STATUS), _selection=cfg.get("_selection", "selected"))
 
 
 def after_save(cfg, revision, source):
     from commands import credentials
     if not credentials.private():
-        print("Verify later with pm doctor --guided.")
+        print("Choose Verify a source in guided Doctor later.")
         return
     current = reloaded(cfg)
     if current["_revision"] != revision:
         sys.exit("Settings changed after saving. Review the source before verifying.")
+    if source in current.get("_unavailable", {}):
+        print(f"{config.SERVICE_NAMES[source]} sign-in unavailable. Choose Manage sign-ins before verification.")
+        return
     return finish_check(verify(current, source))
 
 
@@ -393,12 +396,19 @@ def run(cfg, args):
     progress.finish()
     print("Guided Doctor. Only approved changes are saved.")
     try:
-        cfg = reloaded(cfg)
         states, items, summary = invoke(cfg, "maintenance", "status")
         print(cli._safe(summary) or "No open collection alerts. Live access has not been tested here.")
         usable = [s for s, v in states.items() if v["status"] == "complete"]
         print("Verified sources " + (", ".join(map(cli._safe, usable)) or "none") + ". Private notes remain separate.")
         options = []
+        repair = None
+        for service, (location, variable, _) in cfg.get("_unavailable", {}).items():
+            label = config.SERVICE_NAMES[service]
+            print(f"{label} sign-in unavailable. Choose [S] to manage sign-ins or continue with another task.")
+            if variable and repair is None and config.credential_path(location):
+                repair = location
+                options += [(f"Retry {label} sign-in", "retry"),
+                            (f"Use a replacement variable for {label}", "replace")]
         if items:
             item = items[0]
             if not item.until:
@@ -414,6 +424,8 @@ def run(cfg, args):
                     ("Add product or workstream", "setup"), ("Review automation", "timer"),
                     ("Delete retained evidence", "delete")]
         name = choose("Choose an action", list(dict.fromkeys(options)), sign_in=True)
+        if repair and name in ("retry", "replace"):
+            return invoke(cfg, "signin", selection={"location": repair, "action": name})
         return action(cfg, name, items, states)
     except Back:
         return

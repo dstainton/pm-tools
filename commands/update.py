@@ -322,7 +322,7 @@ def run(args):
         from core import health
         if not os.path.isfile(path):
             return
-        current = config_core.load_config(path, services=("jira", "confluence"))
+        current = config_core.load_config(path, services=config_core.STATUS)
         print("Configuration migrated." if changed else "Configuration unchanged.")
         print("Existing settings retained. Optional local inference and embeddings require your choice.")
         next_steps.suggest(current, "Review optional settings and verification", "doctor --guided")

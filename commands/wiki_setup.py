@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import yaml
 
 from commands import guided, maintenance, setup
-from core import (config_patch, confluence_tree as tree, discovery_inventory, knowledge,
+from core import (config, config_patch, confluence_tree as tree, discovery_inventory, knowledge,
                   registers, resources, sources)
 
 
@@ -116,6 +116,7 @@ def manage(cfg):
         if kind == "team":
             updates["space"] = None
     else:
+        config.require(cfg, "confluence")
         url = setup._ask("Paste the full page or folder URL ")
         space, pid, title = resolve(cfg, url, _parent(cfg, kind, row))
         preview.append(f"Collect {title} in {space}, stable ID {pid}, including authorized descendants.")

@@ -199,7 +199,7 @@ def announce(model_cfg, count, what):
         minutes = max(1, int(round(count * seconds / 60.0)))
         when = f", {measured}" if measured else ""
         print(f"{what} — {count} {noun}. "
-              f"Last measured: {seconds:.0f}s per call (pm doctor{when}). "
+              f"Last measured: {seconds:.0f}s per call (Doctor{when}). "
               f"Estimate: ~{minutes} minute{'s' if minutes != 1 else ''}.")
     else:
         print(f"{what} — {count} {noun}. "

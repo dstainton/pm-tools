@@ -39,7 +39,7 @@ def resume(cfg):
         from commands import credentials
         if cfg.get("_config_path"):
             cfg = credentials.load(cfg["_config_path"], expected=cfg["_revision"], resume_read=True,
-                                   services=("jira", "confluence"))
+                                   services=("jira",))
         if saved_kind == "meeting":
             return maintenance.invoke(cfg, "brief", "--reopen", name)
         return maintenance.invoke(cfg, "knowledge", "resume", name)

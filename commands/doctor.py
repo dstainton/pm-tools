@@ -14,7 +14,8 @@ date, acceptance criteria or Epic Link, and prints a YAML snippet.
 that is already set.
 """
 
-from core import resources
+from contextvars import ContextVar
+from core import resources, next_steps
 from core.diagnostics import classify, explain
 import os
 import re
@@ -34,6 +35,7 @@ from core import workstreams as ws_core
 
 
 _fixes = []
+_profile = ContextVar("doctor_profile", default=None)
 
 
 def reset_fixes():
@@ -44,6 +46,13 @@ def reset_fixes():
 def _remember(command):
     if command and command not in _fixes:
         _fixes.append(command)
+
+
+def _example(operation):
+    cfg = _profile.get() or {}
+    if not cfg.get("learn_commands", True):
+        return None
+    return next_steps.command(cfg, operation)
 
 
 def _status_line(label, detail, status, fix="", note=""):
@@ -59,6 +68,11 @@ def _status_line(label, detail, status, fix="", note=""):
         print(f"  {label:<16}{'':<48} {status}")
         print(f"  {'':<16}{detail}")
     if status in ("warn", "FAIL") and fix:
+        if fix.startswith("pm "):
+            fix = _example(fix[3:])
+            if not fix:
+                print("Check this setting in the same profile and folder.")
+                return
         print(f"  {'':<16}Run: {fix}")
         _remember(fix)
         if status == "FAIL":
@@ -150,7 +164,7 @@ def _check_jira(cfg):
         from commands import credentials
         cause = classify(err)
         if cause == "login":
-            advice = credentials.advice(err) + " Use pm doctor --guided, then s to check or restore sign-in."
+            advice = credentials.advice(err) + " Choose Manage sign-ins to check or restore access."
         elif cause in ("denied", "missing"):
             advice = "Confirm the site and your permissions with the Jira administrator."
         else:
@@ -172,7 +186,7 @@ def _check_projects(cfg):
             problems += 1
     detail = " · ".join(bits) if bits else "(no project configured)"
     if problems:
-        return _fail("projects", detail, note="Check the project key and access, then retry pm doctor --guided.")
+        return _fail("projects", detail, note="Check the project key and access, then retry in guided Doctor.")
     return _ok("projects", detail)
 
 
@@ -260,9 +274,11 @@ def _check_membership(cfg):
 
 
 def _check_model(cfg):
+    if "model" in cfg.get("_unavailable", {}):
+        return _fail("model", "Local AI sign-in unavailable. Choose Manage sign-ins to restore it.")
     model_cfg = cfg.get("model") or {}
-    if model_cfg.get("endpoint") == "" and not model_cfg.get("name"):
-        return _ok("model", "optional chat off. To enable it, run pm setup --section model")
+    if model_cfg.get("enabled") is False or model_cfg.get("endpoint") == "" and not model_cfg.get("name"):
+        return _ok("model", "Optional chat off. Choose Local AI in settings to enable it.")
     if model_cfg.get("endpoint") and not model_cfg.get("name"):
         return _warn("model", "choose an installed chat model", fix="pm setup --section model")
     if not model_cfg.get("endpoint"):
@@ -631,8 +647,9 @@ def _check_registers(cfg):
     from core import registers
     raw = cfg.get("registers") or []
     if not raw:
-        _ok("registers", "none configured. Optional, leave them off if you do not keep one. "
-            "Run: pm setup --section registers to add one.")
+        example = _example("setup --section registers")
+        _ok("registers", "none configured. You can leave them off." +
+            (f" Run: {example} to add one." if example else ""))
         return 0
     problems = 0
     for reg in registers.settings(cfg):
@@ -667,8 +684,16 @@ def run(cfg, args):
     prompt_id = getattr(args, "prompts", None)
     if prompt_id is not None:
         sys.exit(_prompt_report(cfg, prompt_id))
+    token = _profile.set(cfg)
+    try:
+        return _checks(cfg, args)
+    finally:
+        _profile.reset(token)
+
+
+def _checks(cfg, args):
     reset_fixes()
-    print("pm doctor\n")
+    print("Doctor\n")
     problems = 0
     problems += _check_version(cfg)
     problems += _check_config(cfg)
@@ -687,7 +712,7 @@ def run(cfg, args):
     if getattr(args, "queries", None) is not None:
         status, _me = _check_jira(cfg)
         if status:
-            print("\nStopped before further checks. Run pm doctor --guided to try again.")
+            print("\nStopped before further checks. Try again in guided Doctor.")
             _print_fixes()
             sys.exit(1)
         sys.exit(_query_report(cfg, args.queries))
@@ -695,7 +720,7 @@ def run(cfg, args):
     status, _me = _check_jira(cfg)
     problems += status
     if status:
-        print("\nStopped before further checks. Run pm doctor --guided to try again.")
+        print("\nStopped before further checks. Try again in guided Doctor.")
         _print_fixes()
         sys.exit(1)
 
@@ -706,9 +731,9 @@ def run(cfg, args):
         if problems:
             sys.exit(1)
         if optional:
-            print("Jira project access verified. Optional source checks failed. You can still run pm assess.")
+            print("Jira project access verified. Optional source checks failed. You can still assess the project.")
             sys.exit(1)
-        print("Project access verified. Run pm assess. No workstream or model required.")
+        print("Project access verified. You can assess the project without a workstream or model.")
         return
 
     try:

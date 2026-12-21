@@ -367,6 +367,8 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     if opts["teams_enabled"]:
         _validate_destination(opts["webhook"], teams=True)
     if opts["confluence_enabled"]:
+        from core import config
+        config.require(cfg, "confluence")
         if not isinstance(cfg.get("confluence"), dict) or not isinstance(opts["parent_page"], str):
             sys.exit("Check Confluence settings. Nothing sent.")
         _validate_destination(_confluence_base(cfg))

@@ -16,7 +16,7 @@ from commands import maintenance, setup
 from core import config, diagnostics, progress, resources, sources, vault
 
 
-NAMES = {"jira": "Jira", "confluence": "Confluence", "model": "Local AI", "local_models": "Local AI server"}
+NAMES = config.SERVICE_NAMES
 REFERENCE = re.compile(r"\$\{ENV:([A-Za-z0-9_]+)\}")
 STOP = "Cannot safely identify the saved service or credential. Ask the settings owner. Nothing saved."
 
@@ -96,7 +96,7 @@ def _probe_block(proposal, path, location):
     """
     while True:
         try:
-            checked = config.parse_config(proposal.encode(), path)
+            checked = config.parse_config(proposal.encode(), path, services=("jira", location[0]))
             return _at(checked, location[:-1])
         except config.MissingCredential as missing:
             if missing.location == location:
@@ -194,7 +194,7 @@ def _move_to_variable(path, original, location, current, start, end):
     return hashlib.sha256(proposal.encode()).hexdigest()
 
 
-def _repair(path, original, location):
+def _repair(path, original, location, initial=None):
     service = location[0]
     label = NAMES.get(service)
     text = original.decode("utf-8")
@@ -237,7 +237,8 @@ def _repair(path, original, location):
                 choices.append(("Move the same key to an approved variable without contacting the server", "variable"))
         if stored:
             choices.append(("Remove this stored sign-in from this device", "remove"))
-        action = maintenance.choose(f"{label} sign-in", choices)
+        action = initial or maintenance.choose(f"{label} sign-in", choices)
+        initial = None
         if action == "variable":
             return _move_to_variable(path, original, location, current, start, end)
         if action == "remove":
@@ -342,7 +343,7 @@ def _repair(path, original, location):
 def run(path, revision, location=None):
     """The only operation permitted here is checking or rebinding a credential."""
     if not private():
-        sys.exit("Run pm doctor --guided in a private terminal.")
+        sys.exit("Open Manage sign-ins in a private terminal.")
     progress.finish()
     path = Path(path)
     try:
@@ -368,10 +369,15 @@ def run(path, revision, location=None):
                 if isinstance(value, str) and value and not value.startswith("<YOUR_"):
                     choices.append((label, location))
             if not choices:
-                print("No saved sign-ins. Connect Jira with pm setup --guided.")
+                print("No saved sign-ins. Choose Connect a project to set up Jira.")
                 return False
             location = maintenance.choose("Which sign-in needs attention?", choices)
-        revision = _repair(path, original, location)
+        initial = None
+        if isinstance(location, dict):
+            initial, location = location["action"], location["location"]
+            if initial not in ("retry", "replace") or not REFERENCE.fullmatch(_at(yaml.safe_load(original), location)):
+                sys.exit(STOP)
+        revision = _repair(path, original, location, initial)
         if revision == "removed":
             return False
         if revision:
@@ -399,8 +405,12 @@ def load(path, expected=None, resume_read=False, services=None):
             local = config.parse_config(Path(path).read_bytes(), path, local=True)
             resources.check(path, issue.revision)
             expected = maintenance.invoke(local, "signin", selection=issue.location)
+            # Each service sharing the missing variable still needs its own identity check.
+            if (services == config.DIAGNOSTICS and issue.variable and
+                    (local.get("confluence") or {}).get("api_token") == _at(local, issue.location)):
+                services = config.SignIns(("jira", "confluence"), services.inspect)
             if not expected:
-                sys.exit("Access remains unverified. Reopen pm doctor --guided when ready.")
+                sys.exit("Access remains unverified. Choose Manage sign-ins when you are ready to retry.")
         else:
             if expected and cfg["_revision"] != expected:
                 sys.exit("Settings changed. Reopen guided Doctor.")

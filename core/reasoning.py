@@ -1,6 +1,7 @@
 """Interpret explicit relationships and comparable measurements in verified extracts."""
 import re
 from decimal import Decimal
+from typing import NamedTuple
 
 from core import discovery_term_relationships
 
@@ -9,63 +10,142 @@ _ACRONYM = re.compile(r"\b((?:[A-Z][a-z]+ ){1,6}[A-Z][a-z]+) \(([A-Z][A-Z0-9]{1,
 _ALIAS = re.compile(r"^([\w -]{2,70}) is also called ([\w -]{2,70})[.]?$", re.I)
 
 
-def aliases(text, terms):
-    """Only use names explicitly related by the source. Never persist aliases."""
+class NameLink(NamedTuple):
+    kind: str
+    first: str
+    second: str
+
+
+def name_links(text):
+    """Keep the source direction. Normalize a former name to old -> new."""
     for line in text.splitlines():
-        pairs = [(m[2], m[1]) for m in _ACRONYM.finditer(line)]
+        for match in _ACRONYM.finditer(line):
+            yield NameLink("expansion", match[2], match[1])
         match = _ALIAS.fullmatch(line)
         if match:
-            pairs.append((match[1], match[2]))
-        if "formerly" in line.lower() or "renamed" in line.lower() or "now called" in line.lower():
-            pairs.extend((a, b) for kind, a, b in discovery_term_relationships._matches(line)
-                         if kind in ("renamed_to", "historical_name"))
-        for first, second in pairs:
-            for name, target in ((first, second), (second, first)):
-                if (set(name.casefold().split()) - {"a", "an", "the"}).issubset(terms):
-                    yield name, target
+            yield NameLink("alias", match[1], match[2])
+        for kind, a, b in discovery_term_relationships._matches(line):
+            if kind == "renamed_to":
+                yield NameLink("rename", a, b)
+            elif kind == "historical_name":
+                yield NameLink("history", b, a)
 
 
-# Identify the requested relationship independently of retrieval. A match must
-# account for both names in full, in either order, with no extra subject.
-_IDENTITY = {"same", "equivalent", "identical", "synonym", "synonyms", "alias", "aliases",
-             "renamed", "formerly", "related", "different", "equivalence", "equivalents", "interchangeable", "abbreviation", "acronym"}
-_LINK_WORDS = _IDENTITY | set("""a an the is are was were do does did as and or of for to
-    it thing things product products service project system team organization another
-    name names other new old by known called also refer referring mean means meaning stand
-    stands short now still these two one really just both what whether""".split())
+def aliases(text, terms):
+    """Search may follow either direction. Only name_links can establish a fact."""
+    for _, first, second in name_links(text):
+        for name, target in ((first, second), (second, first)):
+            if (set(name.casefold().split()) - {"a", "an", "the"}).issubset(terms):
+                yield name, target
 
 
-def relationship(question, terms, citations):
+# Interpret the predicate separately from the names. These are grammatical
+# roles, not synonym rules for the entities found in the index.
+_CHANGE = set("renamed rename became become becomes".split())
+_PAST = set("old original previous previously former formerly earlier before prior".split())
+_SHORT = set("abbreviation abbreviated acronym stands stand short shorthand".split())
+_COMPARE = set("""same identical equivalent equivalents equivalence synonym synonyms
+    interchangeable interchangeably alias aliases related different""".split())
+_GRAMMAR = _CHANGE | _PAST | _SHORT | _COMPARE | set("""a an the as is are was were
+    can could do does did has been and or of for to i we use used it thing things
+    product products service project system team organization another other name names
+    new now also called known by refer referring mean means meaning still these two
+    one really just both what which whether from today currently""".split())
+
+
+def name_terms(terms):
+    """Retrieval uses content words. Qualification still checks the full question."""
+    return [term for term in terms if term not in _GRAMMAR] or terms
+
+
+def name_question(question):
     words = re.findall(r"\w+", question.casefold())
-    kinds = set(words)
-    # A request for a definition has one subject and no proposed second name.
-    if words[:2] in (["what", "does"], ["what", "did"]) and words[-2:] == ["stand", "for"]:
+    keys = set(words)
+    naming = keys & {"name", "names", "called", "known"}
+    if keys & (_SHORT - {"short", "stand", "stands"}) or keys & _SHORT and "for" in keys:
+        kind = "expansion"
+    elif keys & _CHANGE:
+        kind = "rename"
+    elif "formerly" in keys or naming and keys & _PAST:
+        kind = "history"
+    elif naming and keys & {"now", "new"}:
+        kind = "new"
+    elif keys & {"interchangeable", "interchangeably", "identical"} or "scope" in keys and "same" in keys:
+        kind = "usage"
+    elif keys & _COMPARE or "=" in question or naming and keys & {"another", "other", "also", "as", "for"}:
+        kind = "comparison"
+    else:
         return None
-    if not (kinds & _IDENTITY or "=" in question or "name" in kinds and kinds & {"another", "other", "new", "old"}
-            or "for" in kinds and kinds & {"stands", "stand", "short"}
-            or kinds & {"called", "known"} and kinds & {"also", "as", "now"}
-            or "names" in kinds and "for" in kinds):
-        return None
+    return kind, words
+
+
+def _matches_question(request, link):
+    kind, words = request
+    if kind == "usage":
+        # A name link alone cannot establish identical scope or current usage.
+        return False
+    if kind == "expansion" and link.kind != "expansion":
+        return False
+    if kind in ("rename", "history", "new") and link.kind not in ("rename", "history"):
+        return False
+
+    # Match whole names, including multi-word expansions. Any extra subject,
+    # negation or qualification outside this grammar requires clarification.
+    remaining = words[:]
+    for name, slot in sorted(((link.first, 1), (link.second, 2)), key=lambda pair: -len(pair[0])):
+        parts = re.findall(r"\w+", name.casefold())
+        for i in range(len(remaining)):
+            if remaining[i:i+len(parts)] == parts:
+                remaining[i:i+len(parts)] = [slot]
+                break
+    if any(isinstance(w, str) and w not in _GRAMMAR for w in remaining):
+        return False
+    slots = [w for w in remaining if isinstance(w, int)]
+    if len(slots) == 1 and set(words) & {"what", "which"}:
+        # A question asks for the missing endpoint. A proposed pair instead
+        # has to match both endpoints in the requested order.
+        if kind == "expansion":
+            return slots == ([1] if set(words) & {"stand", "stands", "short"} else [2])
+        if kind == "history":
+            return slots == [2]
+        if kind in ("rename", "new"):
+            change = next((i for i, w in enumerate(remaining) if w in _CHANGE), None)
+            missing_subject = change is not None and change < remaining.index(slots[0])
+            return slots == ([2] if missing_subject or "from" in words else [1])
+        return link.kind == "alias"
+    if len(slots) != 2:
+        return False
+    if kind == "comparison":
+        return True
+    # "A was previously called B" and "A is the new name for B" put the
+    # newer name first. An expansion always starts with the short form.
+    noun = bool(set(words) & {"name", "names"})
+    reverse = ((kind == "history" and not noun) or (kind == "new" and noun)
+               or (kind == "expansion" and "abbreviated" in words and "as" in words)
+               or (kind == "rename" and "from" in words and "to" not in words))
+    return slots == ([2, 1] if reverse else [1, 2])
+
+
+def relationship(request, citations):
+    """Return only an unambiguous, directly attested relationship."""
     matches = {}
     for c in citations:
         if (c["kind"] != "page" or c["body_empty"] or c["truncated"]
                 or (c["status"] or "").casefold() not in ("", "approved", "accepted")):
             continue
-        for first, second in aliases(c["quote"], terms):
-            # Each complete name must appear separately. Never turn an
-            # ambiguous or additional subject into a positive comparison.
-            remaining = words[:]
-            for name in sorted((first, second), key=len, reverse=True):
-                parts = re.findall(r"\w+", name.casefold())
-                start = next((i for i in range(len(remaining))
-                              if remaining[i:i+len(parts)] == parts), None)
-                if start is None:
-                    break
-                remaining[start:start+len(parts)] = [None]
-            else:
-                if set(remaining) - {None} <= _LINK_WORDS:
-                    matches.setdefault(c["number"], (first, second))
-    return matches
+        for link in name_links(c["quote"]):
+            if _matches_question(request, link):
+                matches.setdefault(link, c["number"])
+    if len(matches) != 1:
+        return []
+    link, number = next(iter(matches.items()))
+    a, b = link.first, link.second
+    fact = {"rename": f"{a} was renamed to {b}.",
+            "history": f"{b} was formerly called {a}.",
+            "alias": f"{a} is also called {b}.",
+            "expansion": f"{a} stands for {b}."}[link.kind]
+    return [f"{fact} Record [{number}] connects {a} to {b}.",
+            "Check the date and scope in current documentation before using these names interchangeably."]
 
 
 def dependencies(row, text):

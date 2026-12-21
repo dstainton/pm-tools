@@ -68,7 +68,7 @@ def _drafts(cfg, issues):
                       for f in i.get("_findings") or [])]
     title_groups = list(_chunks(need_titles, batch))
     ac_groups = list(_chunks(need_ac, batch))
-    model.announce(cfg["model"], len(title_groups) + len(ac_groups), "pm refine")
+    model.announce(cfg["model"], len(title_groups) + len(ac_groups), "Preparing refinement suggestions")
     for group in title_groups:
         model.tick(cfg["model"], "titles")
         data, _err = model.call_model_json(

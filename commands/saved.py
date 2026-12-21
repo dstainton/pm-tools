@@ -97,7 +97,7 @@ def run(cfg, args):
         if row["kind"] != "report":
             sys.exit("Only a reviewed report can be distributed here.")
         resources.check(path, revision)
-        verified = config.load_config(cfg["_config_path"], services=("jira", "confluence", "publish"))
+        verified = config.load_config(cfg["_config_path"], services=config.services("publish", args))
         resources.check(cfg["_config_path"], cfg["_revision"])
         if artifacts.scope_identity(verified, row["scope"]) != row["scope_id"]:
             sys.exit("Profile changed. Review again.")

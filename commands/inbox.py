@@ -240,7 +240,7 @@ def _list(cfg, args):
         return
     suggest = getattr(args, "suggest", False)
     if suggest:
-        model.announce(cfg["model"], len(notes), "pm inbox")
+        model.announce(cfg["model"], len(notes), "Reviewing notes")
     for note in notes:
         if suggest:
             model.tick(cfg["model"], f"note {note['n']}")

@@ -10,6 +10,7 @@ and the file is written once, at the end.
 from core import resources
 from core.diagnostics import explain
 import os
+from pathlib import Path
 import sys
 
 import yaml
@@ -382,7 +383,10 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
         review.say("Nothing to review: the config has every setting this version "
                    "ships, and no shipped default has changed since your last review.")
         if learning:
-            review.say("Step through every setting:  pm setup --review --all")
+            from core.next_steps import command
+            example = command({"_config_path": path}, "setup --review --all")
+            if example:
+                review.say(f"Step through every setting with {example}")
     else:
         review.say(f"Reviewing {path}. [Enter] keeps what the file has.")
     finished = True
@@ -418,7 +422,7 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
         ct.write_record(path, review.new_record(finished))
     from core import health, config
     try:
-        cfg = config.load_config(path)
+        cfg = config.parse_config(Path(path).read_bytes(), path, local=True)
         if health.read(cfg).get("review") or not finished:
             health.remember(cfg, review=not finished)
     except (OSError, SystemExit, ValueError):

@@ -329,6 +329,8 @@ def run(explicit, args):
         return notes(cfg, key == "commitments")
     if key == "drafts":
         return drafts(cfg)
+    if key == "schedule":
+        return maintenance.action(cfg, "timer", [], {})
     if key == "signin":
         return invoke(cfg, "signin")
     if key == "repair":
@@ -347,12 +349,12 @@ def run(explicit, args):
         if not cfg["workstreams"]:
             return
     # The selected command checks any further credentials it actually needs.
+    from core import config
+    draft = key in ("overview", "report", "meeting", "refinement") and interactive and not args.facts
     cfg = credentials.load(cfg["_config_path"], expected=cfg["_revision"], resume_read=True,
-                           services=("jira",))
+                           services=config.SignIns(inspect=("model",) if draft else ()))
     if key == "refresh":
         return maintenance.finish_check(intentions.refresh(cfg))
-    if key == "schedule":
-        return maintenance.action(cfg, "timer", [], {})
     if key == "action":
         rows, revision = invoke(cfg, "saved", "actions")
         item = choose("Saved daily actions", [(r["key"] + " " + r["summary"], r) for r in rows])
@@ -411,6 +413,9 @@ def _execute(cfg, args, key, interactive):
         ai = cfg.get("model") or {}
         drafting = (interactive and not args.facts and ai.get("enabled") is not False and ai.get("name")
                     and ai.get("endpoint") and model._loopback(ai["endpoint"]))
+        if drafting and "model" in cfg.get("_unavailable", {}):
+            print("Local AI sign-in unavailable. Using facts only. Choose Manage sign-ins to restore it.")
+            drafting = False
         if not drafting:
             flags.append("--facts")
     if key in ("overview", "report", "meeting"):

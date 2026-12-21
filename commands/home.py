@@ -242,7 +242,7 @@ def run(explicit, perspective=None, *, journey=False):
             else:
                 suggest(profile, "Connect a project", "setup --guided")
             return
-        cfg = config.parse_config(raw, str(path), services=("jira", "confluence"))
+        cfg = config.parse_config(raw, str(path), services=config.STATUS)
         if cfg.get("local_only") and not cfg.get("jira"):
             print(working.NAMES[working.resolve(cfg, perspective).effective])
             print("No project connected. Choose Return to saved work for your notes.")

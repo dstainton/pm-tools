@@ -680,8 +680,10 @@ def _step(args, path, original, kind, onboarding):
     if args.yes or not setup._tty() or (args.project_url and not onboarding and kind is None):
         sys.exit("Settings already exist. Run pm setup --guided interactively to add a scope.")
     resources.editable(path)
-    cfg = credentials.load(path, expected=hashlib.sha256(original).hexdigest(),
-                           services=("jira",) if kind == "model" else None)
+    services = config.STATUS if kind == "wiki" else ("jira",)
+    if kind in ("page", "register"):
+        services = ("jira", "confluence")
+    cfg = credentials.load(path, expected=hashlib.sha256(original).hexdigest(), services=services)
     if cfg is None:
         return
     original = path.read_bytes()
@@ -712,7 +714,8 @@ def _step(args, path, original, kind, onboarding):
     if selecting and kind in ("product", "workstream", "page", "register", "model", "role", "points", "wiki"):
         saved = maintenance.invoke(cfg, "setup", "--change", kind)
         if kind == "workstream" and saved:
-            current = credentials.load(path, expected=hashlib.sha256(saved).hexdigest(), resume_read=True)
+            current = credentials.load(path, expected=hashlib.sha256(saved).hexdigest(),
+                                       resume_read=True, services=("jira",))
             if _today(current) is not False:
                 return
         return saved

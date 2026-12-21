@@ -72,7 +72,7 @@ def _infer_sections(cfg, prepared, names, section_roles):
     sections = []
     if not prepared or not section_roles:
         return [(ws, "") for ws, _row in prepared]
-    model.announce(cfg["model"], len(prepared), "pm warm report")
+    model.announce(cfg["model"], len(prepared), "Preparing report summaries")
     for ws, row in prepared:
         model.tick(cfg["model"], ws["abbrev"])
         body = model.infer_report_section(
@@ -131,7 +131,7 @@ def _warm_inbox(cfg):
     if not notes:
         print("Inbox is empty.")
         return
-    model.announce(cfg["model"], len(notes), "pm warm inbox")
+    model.announce(cfg["model"], len(notes), "Preparing note suggestions")
     for note in notes:
         model.tick(cfg["model"], f"note {note['n']}")
         inbox._suggest(cfg, note)
@@ -139,6 +139,9 @@ def _warm_inbox(cfg):
 
 def run(cfg, args):
     wanted = _wanted(args)
+    if wanted["pages"] or wanted["report"]:
+        from core import config
+        config.check_sources(cfg, report=wanted["report"])
     if wanted["review"]:
         print("Warming review (this also covers pm ready --deep) ...")
         review.evaluate(cfg, ["titles", "criteria"])

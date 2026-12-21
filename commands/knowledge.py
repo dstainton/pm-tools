@@ -30,6 +30,28 @@ def _targets(args):
     return [(key, getattr(args, key)) for key in names if getattr(args, key, None) is not None]
 
 
+def services(args):
+    """Use the same target selection as the read. Live links still require site verification."""
+    from core import config
+    from urllib.parse import urlsplit
+    required = ("jira", "model") if args.assist else ("jira",)
+    targets = _targets(args)
+    if targets:
+        kind, value = targets[0]
+        if kind == "url":
+            try:
+                kind = "issue" if urlsplit(value).path.startswith("/browse/") else "page"
+            except ValueError:
+                kind = "page"
+        return required + (("confluence",) if kind in ("page", "tree", "register") else ())
+    if args.source == "confluence":
+        return required + ("confluence",)
+    if args.source or args.folder or args.action in ("forget", "purge", "add-folder"):
+        return required
+    # Saved questions carry their own scope. Check it after opening the selection.
+    return config.SignIns(required, ("confluence",))
+
+
 def _mode(args):
     if getattr(args, "continue_only", False):
         return "continue"
@@ -129,6 +151,9 @@ def _run(db, cfg, args):
     configured = knowledge_sources.configured(cfg)
     all_sources = knowledge.available(db, cfg)
     selected = [args.source] if args.source else configured
+    if "confluence" in selected and action not in ("status", "purge") and not args.folder:
+        from core import config
+        config.require(cfg, "confluence")
     if args.source == "files":
         selected = [s for s in (all_sources if action in ("status", "purge") else configured)
                     if s.startswith("files:")]
@@ -431,7 +456,7 @@ def _print(data):
     if data.get("more"):
         print("More matches available. Increase --offset by the number shown.")
     if data.get("results"):
-        print("Inspect a revision with pm knowledge show REFERENCE.")
+        print("Use the reference to inspect the original revision.")
 
 
 def run(cfg, args):

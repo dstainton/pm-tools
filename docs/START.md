@@ -61,7 +61,7 @@ For Jira, Confluence and local AI, select the service. To move a secret already 
 
 For SharePoint client secrets and Teams publishing links, including older webhook settings, ask your administrator to put the current value in an approved environment variable first. Choose the matching entry and type only the variable name. Review the match before agreeing to replace the value in the file. This check stays on your computer. It cannot confirm access or delivery. Renew an existing variable through your approved secret manager.
 
-After confirmed removal the file marks the sign-in as removed. Replace it before using that service. You can still open Today without local AI. Removal on this device leaves the provider token active. If removal is uncertain, check the store before retrying. Protect old backups and ask the owner about rotation.
+After confirmed removal the file marks the sign-in as removed. Replace it before using that service. Without local AI you can still set up Jira, add a workstream, change the report audience, review settings, schedule a refresh or open Today. Guided drafts tell you when they use facts only. For a direct report, use `pm report --facts`. You still need access to the sources selected for that report. Removal on this device leaves the provider token active. If removal is uncertain, check the store before retrying. Protect old backups and ask the owner about rotation.
 
 With input, output and errors all connected to a private terminal, interactive reads such as `pm today` can restore a missing credential and continue in the selected scope. Writes need separate review. Setup also offers sign-in. The overview withholds findings when a required credential is missing. Guided Doctor can restore the reference separately.
 

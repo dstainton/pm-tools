@@ -12,6 +12,10 @@ Choose **Review my saved overview** for a read-only summary. For an interrupted 
 - Capture private text with `pm note` and review with `pm inbox`. Check sharing before writing.
 - Use `pm knowledge resume` to choose saved work in a private terminal. Reopening rechecks access. Clearing a follow-up keeps the note. Forgetting a bookmark keeps the evidence. After repair, reopen by name or select it again.
 
+Guided Doctor lists unavailable optional sign-ins. Press [S] to manage them, or choose a different task. For example, **Review automation** shows saved schedules even if local AI is unavailable. Checking live access can contact services. A missing key prevents that service check.
+
+A live Jira issue read uses your Jira sign-in. If Confluence is unavailable, you can still run `pm knowledge sync --issue APP-17` with a key from your approved project. This checks only the selected issue. It cannot confirm coverage of other sources.
+
 ## Something is missing
 
 For software use `pm update`. An already-current selection leaves settings unchanged. To migrate the intended profile separately use `pm --config FILE update --config-only`.

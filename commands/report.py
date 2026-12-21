@@ -1023,7 +1023,7 @@ def run(cfg, args):
     all_items = []
     section_roles = report_profiles.sections(who)
     if section_roles and not model.facts_only(cfg):
-        model.announce(cfg["model"], len(prepared), "pm report")
+        model.announce(cfg["model"], len(prepared), "Drafting the report")
 
     for ws, row in prepared:
         if not section_roles or model.facts_only(cfg):

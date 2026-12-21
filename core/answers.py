@@ -411,7 +411,10 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     subject = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "", question)
     if not _terms(subject):
         subject = context or ""
+    request = reasoning.name_question(subject)
     terms = _terms(subject)
+    if request:
+        terms = reasoning.name_terms(terms)
     if not terms:
         result["gaps"] = ["Which subject or issue do you mean?"]
         return result
@@ -522,13 +525,35 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         gaps.append("Selection or passage limit reached. Narrow the subject or inspect more evidence.")
     conclusions, issues = _decisions(rows, cites, day)
     findings, limits, clarify = reasoning.assess(question, terms, rows, cites)
-    if any(c["properties"].get("Supersedes") or c["properties"].get("Superseded by")
-           for c in cites):
+    history = any(c["properties"].get("Supersedes") or c["properties"].get("Superseded by")
+                  for c in cites)
+    if history:
         # Do not combine measures or infer gates across historical policies.
         findings = []
     if any((_day(c["properties"].get("Effective") or c["properties"].get("Effective date"))
-            or day) > day for c in cites) and not conclusions:
+            or day) > day for c in cites) and (request or not conclusions):
         issues.append("A future effective date cannot establish current applicability.")
+    if request:
+        # Qualify the actual predicate before the generic topical gap check.
+        # A second mention can never turn a search hit into a relationship.
+        gaps.extend(issues)
+        if clarify:
+            gaps.extend(limits)
+        if history:
+            gaps.append("Check which names applied on the requested date. The records show a replacement.")
+        if verified and not (clipped or history or issues or clarify):
+            result["conclusions"] = reasoning.relationship(request, cites)
+        if result["conclusions"]:
+            result.update(outcome="partial" if gaps else "answer", basis="comparison",
+                          next_action="Check the cited original for the current name and scope.")
+        else:
+            detail = {"expansion": "that abbreviation and its meaning",
+                      "usage": "identical scope or interchangeable use today",
+                      "comparison": "that these names refer to the same thing"}.get(
+                          request[0], "that name change in the requested direction")
+            gaps.append(f"The reviewed records do not establish {detail}.")
+            result["next_action"] = "Check an approved glossary or confirm the names with the owner."
+        return result
     if verified and not clipped and not issues and not clarify:
         result["conclusions"] = conclusions + findings
         if file_warning and result["conclusions"]:
@@ -580,20 +605,6 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         gaps.append("Search or relationship checks were bounded. Inspect direct matches and linked records.")
     if capped and len(cites) == limit and limit < 50:
         result["next_action"] = f"Inspect more with --limit {min(50, limit+5)} or use pm knowledge show REFERENCE."
-    links = reasoning.relationship(question, terms, cites)
-    if links is not None:
-        # Neither a separate decision nor two independent aliases answer this question.
-        if not links or not verified or clipped or issues or clarify or any(
-                c["properties"].get("Supersedes") or c["properties"].get("Superseded by") for c in cites):
-            result.update(outcome="insufficient", conclusions=[],
-                          next_action="Check an approved glossary or confirm the names with the owner.")
-            gaps.append("The reviewed records do not establish that these names refer to the same thing.")
-        else:
-            number, (first, second) = next(iter(links.items()))
-            result["conclusions"] = [
-                f"[{number}] connects {first} to {second}.",
-                "Check the date and scope before treating these names as interchangeable today.",
-            ]
     if result["outcome"] == "answer":
         result["basis"] = "comparison" if result["conclusions"] else "extracts"
         result["next_action"] = "Verify the cited record with pm knowledge show REFERENCE."

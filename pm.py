@@ -1021,12 +1021,12 @@ def _main(argv=None, *, journey=False, expected=None, selection=None):
         if command == "update":
             update.preflight(pin)
         elif not (command == "setup" and args.guided and not args.yes):
-            if command == "setup" and args.section == "model":
+            if command == "setup" and (args.section == "model" or args.review):
                 from pathlib import Path
                 from core import config
                 config.parse_config(Path(pin).read_bytes(), pin, local=True)
             else:
-                load_config(pin)
+                load_config(pin, services=("jira",) if command == "setup" else None)
         if getattr(args, "path", None) and os.path.abspath(os.path.expanduser(args.path)) != pin:
             sys.exit("The selected configuration conflicts with --path. Choose one file.")
         args.path = pin
@@ -1104,14 +1104,14 @@ def _configured(args, chosen, journey, expected):
                  or command == "knowledge" and args.action in ("ask", "search", "show"))
             and not any(getattr(args, option, False) for option in
                         ("json", "plain", "yes", "dry_run", "scheduled", "publish", "apply", "out", "save")))
-    local = private_read or command == "note" or command == "inbox" and args.action in ("list", "edit", "drop") and not args.suggest
+    local = private_read or command in ("note", "schedule") or command == "inbox" and args.action in ("list", "edit", "drop") and not args.suggest
     if local or command == "knowledge" and args.action == "resume" and not args.value:
         from pathlib import Path
         from core import config
         cfg = config.parse_config(Path(config_path).read_bytes(), config_path, local=True)
     else:
         from core import config
-        services = config.services(command, args)
+        services = knowledge.services(args) if command == "knowledge" else config.services(command, args)
         cfg = (credentials.load(config_path, resume_read=read, services=services)
                if recover or read else load_config(config_path, services=services))
     if cfg is None:
@@ -1173,6 +1173,10 @@ def _configured(args, chosen, journey, expected):
     if product_sel and not skip_product_filter:
         selected = filter_by_product(cfg, selected, product_sel)
     cfg["_workstreams"] = selected
+    if command in ("report", "changes") or command == "release-notes" and args.since:
+        config.check_sources(cfg, report=command == "report")
+    if command == "report" and args.publish and publish.settings(cfg)["confluence_enabled"]:
+        config.require(cfg, "confluence")
 
     scope_bits = []
     if product_sel and not skip_product_filter:
@@ -1213,7 +1217,7 @@ def _help(parser, topic, advanced, explicit, perspective=None):
     elif topic:
         if topic not in subs:
             sys.exit(f"Unknown command {topic}. Run: pm help all")
-        page = helptext_core.command_page(subs[topic], topic, advanced)
+        page = helptext_core.command_page(subs[topic], topic, advanced, prefix=prefix)
     else:
         page = helptext_core.discovery_page(perspective or _optional_role(explicit), subs, prefix)
     print(page, end="")

@@ -106,6 +106,77 @@ class HybridTests(unittest.TestCase):
                               limit=1, retrieval="lexical")
         self.assertFalse(limited["conclusions"])
 
+    def sync_pages(self):
+        with patch("core.sources.list_confluence_inventory", return_value=(list(self.f.pages.values()), False)):
+            self.assertEqual(self.f.sync("confluence")["status"], "complete")
+
+    def test_direction_and_meaning_survive_incidental_mentions(self):
+        from tests.test_knowledge import page
+        self.f.pages["900"] = page("900", "<p>SDX was renamed to P2P.</p>")
+        for extra in (False, True, False):
+            if extra:
+                self.f.pages["901"] = page("901", "<p>P2P launch preparations use an updated checklist.</p>")
+            else:
+                self.f.pages.pop("901", None)
+            self.sync_pages()
+            for question, supported in (
+                    ("Are P2P and SDX the same thing?", True),
+                    ("What was SDX renamed to?", True),
+                    ("Was SDX renamed to P2P?", True),
+                    ("Was P2P renamed to SDX?", False),
+                    ("Is SDX an abbreviation for P2P?", False),
+                    ("Can I use SDX and P2P interchangeably?", False),
+                    ("Do SDX and P2P have the same scope?", False)):
+                with self.subTest(extra=extra, question=question):
+                    result = answers.ask(self.f.db, self.f.cfg, question, retrieval="lexical")
+                    self.assertEqual(result["outcome"], "answer" if supported else "insufficient")
+                    source, = [c for c in result["citations"] if c["source_key"] == "900"]
+                    if supported:
+                        self.assertFalse(result["gaps"])
+                        self.assertIn("SDX was renamed to P2P.", result["conclusions"][0])
+                        self.assertIn(f"[{source['number']}]", result["conclusions"][0])
+                        self.assertIn("current", result["next_action"])
+                    else:
+                        self.assertFalse(result["conclusions"])
+                        self.assertIn("do not establish", str(result["gaps"]))
+
+    def test_name_roles_and_incomplete_or_replaced_records(self):
+        from tests.test_knowledge import page
+        for question, expected in (
+                ("What was Kestrel renamed to?", "Kestrel was renamed to Osprey"),
+                ("What is the new name for Kestrel?", "Kestrel was renamed to Osprey"),
+                ("What was Osprey previously called?", "Kestrel was renamed to Osprey"),
+                ("Was Albatross previously called Seabird?", "Albatross was formerly called Seabird"),
+                ("What does RTO stand for?", "RTO stands for Recovery Time Objective"),
+                ("What is the abbreviation for Recovery Time Objective?", "RTO stands for"),
+                ("Is rollback another name for undo a deployment?", "also called rollback"),
+                ("Is Recovery Time Objective abbreviated as RTO?", "RTO stands for"),
+                ("Does Recovery Time Objective stand for RTO?", None),
+                ("Does SLA stand for Service Level Agreement?", None),
+                ("Was Seabird previously called Kestrel?", None),
+                ("Did Kestrel become Seabird?", None),
+                ("Can I use Kestrel and Seabird interchangeably?", None),
+                ("Was Seabird previously called Albatross?", None),
+                ("Was RTO renamed to Recovery Time Objective?", None)):
+            with self.subTest(question=question):
+                result = answers.ask(self.f.db, self.f.cfg, question, retrieval="lexical")
+                self.assertEqual(result["outcome"], "answer" if expected else "insufficient")
+                if expected:
+                    self.assertIn(expected, result["conclusions"][0])
+                else:
+                    self.assertFalse(result["conclusions"])
+                    self.assertTrue(result["gaps"])
+        self.f.pages["900"] = page("900", "<p>Kestrel naming policy withdrawn.</p>"
+                                  "<table><tr><th>Supersedes</th><td>42</td></tr></table>")
+        self.sync_pages()
+        result = answers.ask(self.f.db, self.f.cfg, "What was Kestrel renamed to?", retrieval="lexical")
+        self.assertFalse(result["conclusions"])
+        self.assertIn("replacement", str(result["gaps"]))
+        knowledge.purge(self.f.db, ["jira"])
+        result = answers.ask(self.f.db, self.f.cfg, "What does RTO stand for?", retrieval="lexical")
+        self.assertFalse(result["conclusions"])
+        self.assertNotEqual(result["outcome"], "answer")
+
     def test_competing_rename_needs_clarification(self):
         from tests.test_knowledge import page
         self.f.pages["900"] = page("900", "<p>Kestrel was renamed to Petrel.</p>",
@@ -139,6 +210,19 @@ class HybridTests(unittest.TestCase):
             self.assertTrue(replay["fallback"])
             self.assertEqual(replay["outcome"], "insufficient")
             self.assertFalse(replay["conclusions"])
+        for question, outcome in (("What was Kestrel renamed to?", "answer"),
+                                  ("Was Osprey renamed to Kestrel?", "insufficient")):
+            with patch.object(vectors, "encode", side_effect=lambda cfg, batch: [[1, 0] for _ in batch]):
+                original = json.loads(run("ask", question, "--hybrid", "--save", outcome, "--json"))
+                self.assertEqual(original["outcome"], outcome)
+            with patch.object(vectors, "encode", side_effect=requests.Timeout):
+                resumed = json.loads(run("resume", outcome, "--json"))
+                self.assertTrue(resumed["fallback"])
+                self.assertEqual(resumed["outcome"], outcome)
+                self.assertEqual(resumed["conclusions"], original["conclusions"])
+            screen = run("ask", question, "--lexical")
+            self.assertIn("Kestrel was renamed to Osprey", screen)
+            self.assertEqual("connects Kestrel" in screen, outcome == "answer")
         shown = run("ask", "Was Kestrel renamed to Osprey?", "--lexical")
         for phrase in ("connects", "renamed", "Reference [1]", "Revision", "https://", "JSON"):
             self.assertIn(phrase, shown)

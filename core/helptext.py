@@ -437,7 +437,12 @@ def roles_page(prefix="pm"):
     return "\n".join(lines).rstrip() + "\n"
 
 
-def command_page(parser, name, advanced=False):
+def command_page(parser, name, advanced=False, prefix="pm"):
+    def example_for_profile(example):
+        if not prefix:
+            return "Use the selected profile. Its path cannot be shown safely."
+        return prefix + example[2:] if example.startswith("pm ") else example
+
     if parser is None:
         return f"pm {name} -h\n"
     entry = _entry(name)
@@ -450,7 +455,7 @@ def command_page(parser, name, advanced=False):
         common = [_option_label(a) for a in actions if _matches(a, set(entry["common"]))]
         if common:
             lines.extend(["Options"] + ["  " + flag for flag in common])
-        lines.append("Example  " + entry["examples"][0])
+        lines.append("Example  " + example_for_profile(entry["examples"][0]))
         effects = {
             "signin": "Check the service, account and destination before approving a change.",
             "maintenance": "Start with status. Check the current source before changing any local copies.",
@@ -510,7 +515,7 @@ def command_page(parser, name, advanced=False):
         lines.append("Examples")
         lines.append("")
         for example in examples:
-            lines.append(f"  {example}")
+            lines.append("  " + example_for_profile(example))
         lines.append("")
     flags = [action for action in actions if not _is_positional(action)]
     common = [action for action in flags if _matches(action, set(entry["common"]))]

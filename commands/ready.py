@@ -284,7 +284,7 @@ def _gather_deep(cfg, ws, issues):
     model_cfg = cfg["model"]
     batch = cfg.get("review", {}).get("batch_size", 8)
     total = review.call_count(("titles", "criteria"), issues, batch)
-    model.announce(model_cfg, total, f"pm ready --deep ({ws['abbrev']})")
+    model.announce(model_cfg, total, f"Checking readiness for {ws['abbrev']}")
     for aspect in ("titles", "criteria"):
         model_cfg["_progress_detail"] = f"{ws['abbrev']}, {aspect}"
         findings, _errors = review.review_aspect(

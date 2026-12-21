@@ -3,12 +3,13 @@
 Reads the YAML config and expands ${ENV:VAR} placeholders found in VALUES
 (not comments), so tokens can be kept in environment variables if you prefer.
 A placeholder inside a block with `enabled: false` may be unset. It expands
-to an empty string. Everywhere else, a missing variable stops the command.
+to an empty string. Operations select the credentials they need separately.
 """
 
 import os
 import re
 import sys
+from typing import NamedTuple
 
 import yaml
 
@@ -125,6 +126,10 @@ def apply_defaults(cfg):
     return cfg
 
 
+SERVICE_NAMES = {"jira": "Jira", "confluence": "Confluence", "model": "Local AI",
+                 "local_models": "Local AI server", "publish": "Teams", "sharepoint": "SharePoint"}
+
+
 class MissingCredential(SystemExit):
     """Only a recognized, complete credential reference can enter recovery."""
 
@@ -132,16 +137,17 @@ class MissingCredential(SystemExit):
         self.location = location
         self.variable = variable
         self.revision = revision
+        label = SERVICE_NAMES[location[0]]
         if removed:
-            super().__init__("This sign-in was removed. Choose Manage sign-ins to provide a replacement.")
+            super().__init__(f"{label} sign-in was removed. Choose Manage sign-ins to provide a replacement.")
             return
         if variable is None:
             from core.vault import HELP
-            super().__init__(HELP + " Open Manage sign-ins to try again.")
+            super().__init__(f"{label} sign-in unavailable. " + HELP + " Open Manage sign-ins to try again.")
             return
         reason = "empty" if variable in os.environ else "not set"
-        super().__init__(f"{location[0]} credential variable {variable} is {reason}. "
-                         "Use pm doctor --guided in a private terminal to restore access.")
+        super().__init__(f"{label} credential variable {variable} is {reason}. "
+                         "Open Manage sign-ins in a private terminal to restore access.")
 
 
 def credential_path(location):
@@ -158,29 +164,73 @@ ENV_ONLY = {
 REMOVED = "${REMOVED}"
 
 
+class SignIns(NamedTuple):
+    """Checked identities can inform local status without blocking unrelated work."""
+    required: tuple = ("jira",)
+    inspect: tuple = ()
+    registers: bool = False
+
+
+STATUS = SignIns(inspect=("confluence",))
+DIAGNOSTICS = SignIns(inspect=("confluence", "model", "local_models", "sharepoint", "publish"))
+
+
+def require(cfg, service):
+    """Fail before using a service selected after loading (e.g. a saved scope)."""
+    problem = cfg.get("_unavailable", {}).get(service)
+    if problem:
+        location, variable, removed = problem
+        raise MissingCredential(location, variable, cfg["_revision"], removed=removed)
+
+
 def services(command, args):
-    """Select sign-ins for the operation. Unknown commands keep strict loading."""
+    """Choose capabilities before expansion. Unclassified operations stay strict."""
     if command in ("today", "do", "saved"):
-        return ("jira", "confluence", "today")
-    if command in ("me", "daily", "show", "assess",
-                   "sprints", "coverage", "workstreams", "products", "triage") or (
-            command == "ready" and not getattr(args, "deep", False)):
+        return SignIns(inspect=("confluence",), registers=True)
+    if command == "release-notes":
+        return SignIns(("jira", "model"), ("confluence",))
+    if command in ("me", "daily", "show", "assess", "lint", "metrics",
+                   "sprints", "coverage", "workstreams", "products", "triage"):
         return ("jira",)
-    if command in ("changes", "maintenance"):
-        return ("jira", "confluence")
-    if command == "knowledge":
-        required = ("jira", "confluence") if getattr(args, "source", None) != "jira" else ("jira",)
-        return required + (("model",) if getattr(args, "assist", False) else ())
-    if command in ("brief", "report", "refine"):
-        required = ("jira",) if command == "refine" else ("jira", "confluence")
-        if command == "report":
-            required += ("sharepoint",)
+    if command == "ready":
+        return ("jira", "model") if args.deep else ("jira",)
+    if command in ("refine", "review") and getattr(args, "apply", False):
+        return ("jira",)
+    if command in ("review", "inbox"):
+        return ("jira", "model")
+    if command == "doctor":
+        return DIAGNOSTICS
+    if command in ("maintenance", "changes"):
+        return STATUS
+    if command in ("brief", "report", "refine", "warm"):
+        required = ("jira",)
+        if not (getattr(args, "facts", False) or getattr(args, "reopen", None)):
+            required += ("model",)
         if getattr(args, "publish", False):
             required += ("publish",)
-        return required if getattr(args, "facts", False) else required + ("model",)
+        if command == "refine" or getattr(args, "debrief", None):
+            return required
+        return SignIns(required, ("confluence", "sharepoint") if command in ("report", "warm")
+                       else ("confluence",))
     if command == "publish":
-        return ("jira", "confluence", "publish")
+        return SignIns(("jira", "publish"), ("confluence",))
     return None
+
+
+def check_sources(cfg, *, report=False):
+    """Require protected inputs only for selected streams, before any fetch."""
+    if not cfg.get("_unavailable"):
+        return
+    from core import confluence_tree
+    streams = cfg["_workstreams"]
+    if report and any(ws.get("sharepoint_query") for ws in streams):
+        require(cfg, "sharepoint")
+    if "confluence" in cfg["_unavailable"]:
+        docs = ("confluence_space", "confluence_page", "confluence_page_id", "confluence_cql")
+        groups = product_core.group_workstreams(cfg, streams)
+        if (cfg.get("registers") or confluence_tree.has_team_page(cfg)
+                or any(row.get(key) for row in streams + [p for p, _ in groups] for key in docs)):
+            require(cfg, "confluence")
 
 
 def load_config(path, *, services=None):
@@ -201,6 +251,13 @@ def parse_config(raw, path, *, local=False, services=None):
     except (OSError, UnicodeError, yaml.YAMLError):
         sys.exit(f"Cannot read configuration at {path}. Check access and YAML formatting.")
 
+    required, inspect = services, ()
+    if isinstance(services, SignIns):
+        required, inspect = services.required, services.inspect
+        if services.registers and isinstance(data, dict) and data.get("registers"):
+            required += ("confluence",)
+    unavailable = {}
+
     def walk(node, optional=False, location=()):
         if isinstance(node, dict):
             # A switched-off feature (Teams, SharePoint) can name a secret
@@ -211,19 +268,22 @@ def parse_config(raw, path, *, local=False, services=None):
             return [walk(v, optional, location + (i,)) for i, v in enumerate(node)]
         if isinstance(node, str):
             credential = credential_path(location) or location in ENV_ONLY
-            if credential and services is not None and location[0] not in services:
+            if credential and required is not None and location[0] not in required + inspect:
                 # Omitted credentials must never be supplied to a different service.
                 return ""
-            # Without registers Today only compares the knowledge boundary.
-            # Use the current identity when available, withhold stale evidence otherwise.
-            freshness_only = (credential and location[0] == "confluence" and services
-                              and "today" in services and not data.get("registers"))
+
+            def missing(variable=None, removed=False):
+                if location[0] in inspect and location[0] not in required:
+                    unavailable[location[0]] = (location, variable, removed)
+                    return ""
+                raise MissingCredential(location, variable, revision, removed=removed) from None
+
             if credential and node == REMOVED:
                 if local:
                     return node
-                if optional or freshness_only:
+                if optional:
                     return ""
-                raise MissingCredential(location, None, revision, removed=True)
+                return missing(removed=True)
             if "${STORE:" in node:
                 from core import vault
                 if not credential_path(location) or not vault.REFERENCE.fullmatch(node):
@@ -236,9 +296,7 @@ def parse_config(raw, path, *, local=False, services=None):
                 try:
                     return vault.fetch(path, location, block, node)
                 except vault.Unavailable:
-                    if freshness_only:
-                        return ""
-                    raise MissingCredential(location, None, revision) from None
+                    return missing()
             def sub(match):
                 var = match.group(1)
                 value = os.environ.get(var)
@@ -246,9 +304,7 @@ def parse_config(raw, path, *, local=False, services=None):
                         and not (value or "").strip()):
                     if local:
                         return node
-                    if freshness_only:
-                        return ""
-                    raise MissingCredential(location, var, revision)
+                    return missing(var)
                 if value is None:
                     if optional:
                         return ""
@@ -267,6 +323,9 @@ def parse_config(raw, path, *, local=False, services=None):
     material = [{k: v for k, v in settings.items() if k not in ("perspective", "acting_role", "learn_commands")}
                 for settings in (original, data)]
     data["_proposal_revision"] = hashlib.sha256(yaml.safe_dump(material).encode()).hexdigest()
+    data.pop("_unavailable", None)
+    if unavailable:
+        data["_unavailable"] = unavailable
     if services is not None:
         data["_credential_services"] = services
     data["_revision"] = revision

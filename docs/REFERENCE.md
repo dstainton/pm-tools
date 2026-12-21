@@ -262,6 +262,8 @@ pm knowledge show REFERENCE
 
 Ask quotes the selected records and flags gaps, proposals and possible conflicts. Match each numbered observation to its source below. Check the original before acting. Use a specific name or Jira key. Add `--context "Juniper"` to clarify a missing subject or flag a correction for this question. Context cannot override an approved decision. Your shell may keep command history.
 
+Suppose a record says “SDX was renamed to P2P.” Ask “What was SDX renamed to?” or “Are P2P and SDX the same thing?” to see the documented change. Check current product documentation before using the names interchangeably. The change alone cannot confirm a reverse rename or that SDX stands for P2P. A checklist that mentions P2P adds no proof of either claim.
+
 Ask uses the local snapshot without an automatic refresh. It follows explicit renames, abbreviations, Jira blockers and replacement decisions. It can compare a measured value with a matching target. Paraphrases, competing rules and indirect connections can still be missed. It shows up to five records by default. Narrow a broad question or use `--limit 10` for more. `--as-of` compares decision effective dates using retained evidence. It cannot reconstruct a past snapshot.
 
 **Choosing how to search**

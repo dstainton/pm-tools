@@ -154,7 +154,7 @@ def _unregister_windows(name):
 def _add(cfg, args):
     command = getattr(args, "target", None)
     if not command:
-        sys.exit("Which command? e.g.  pm schedule add today --at 08:30")
+        sys.exit("Choose a command to schedule and a start time.")
     name = command.lower()
     interval = getattr(args, "every_hours", None)
     if interval and name != "knowledge":
@@ -165,13 +165,13 @@ def _add(cfg, args):
     extra = []
     if name == "report" and getattr(args, "audience", None) == "partner":
         sys.exit("Read a partner report before it leaves. "
-                 "Publish it with: pm publish <file>")
+                 "Review the file and publish it separately.")
     if getattr(args, "audience", None) and name == "report":
         extra += ["--audience", args.audience]
     if name == "brief":
         audience = getattr(args, "for_audience", None)
         if not audience:
-            sys.exit("`pm schedule add brief` needs --for \"Audience\".")
+            sys.exit("Choose a meeting with --for when scheduling a brief.")
         extra = ["--for", audience]
     elif getattr(args, "for_audience", None):
         extra = ["--for", args.for_audience]
@@ -193,7 +193,7 @@ def _add(cfg, args):
         sys.exit("Use a 24-hour time such as 06:30.")
     if name == "knowledge":
         if extra or getattr(args, "weekly", None) or getattr(args, "audience", None):
-            sys.exit("Use pm schedule add knowledge --at HH:MM for all authorized sources.")
+            sys.exit("Choose a daily start time for knowledge refresh across all authorized sources.")
         if not os.path.isabs(paths.local_dir(cfg)):
             sys.exit("Use an absolute state.local_path so scheduled refresh reaches the same snapshot.")
         when.update(kind="daily", days=["daily"])
@@ -230,7 +230,7 @@ def _add(cfg, args):
         _save(cfg, store)
         if problem:
             print(f"Not registered with Task Scheduler: {problem}")
-            print("The job is saved. Run `pm schedule add` again to retry.")
+            print("The job is saved. Check Task Scheduler access before adding the schedule again.")
             if name == "knowledge":
                 sys.exit(1)
         else:
@@ -244,26 +244,21 @@ def _list(cfg, args):
     store = _store(cfg)
     jobs = store.get("jobs") or []
     if not jobs:
-        print("No scheduled commands. Add one with:")
-        print("  pm schedule add today --at 08:30")
-        print("  pm schedule add report --weekly fri@16:00")
+        print("No scheduled commands.")
         return
     print("SCHEDULE")
     print("")
     for job in jobs:
         days = f"every {job.get('interval', 12)} hours" if job["name"] == "knowledge" else ",".join(job.get("days") or [])
-        extra = " ".join(job.get("args") or [])
         print("  " + job.get("registration", "Check scheduler registration"))
-        print(f"  {job['name']:<12} {job['kind']:<8} {job['time']}  "
-              f"{days}   pm {job['command']}"
-              + (f" {extra}" if extra else ""))
+        print(f"  {job['name']:<12} {job['kind']:<8} {job['time']}  {days}")
 
 
 @resources.serialized(paths.schedule_path, "schedule")
 def _remove(cfg, args):
     name = getattr(args, "target", None)
     if not name:
-        sys.exit("Which job? e.g.  pm schedule remove today")
+        sys.exit("Choose the name of a saved job to remove.")
     store = _store(cfg)
     before = len(store["jobs"])
     store["jobs"] = [j for j in store["jobs"]

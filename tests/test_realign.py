@@ -1,5 +1,5 @@
 """Exercise the public parser and compare real command effects with the menu."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 import os
 from pathlib import Path
 import re
@@ -83,6 +83,70 @@ class Menu(Journey):
         self.assertIn("withheld", out)
         self.assertNotIn("Canary question", out)
         self.assertEqual(calls[-1][-1], "Canary question")
+
+    def test_schedule_teaching_tracks_dispatch_and_preserves_profile(self):
+        from commands import schedule
+        from core import paths
+        self.settings(state=dict(local_path=self.dir, shared_path=self.dir))
+        path = Path(paths.schedule_path(yaml.safe_load(self.file.read_bytes())))
+        with patch.object(schedule, "_register_windows", return_value=None), \
+                patch.dict(os.environ, COLUMNS="38", NO_COLOR="1"):
+            for mode in ("environment", "default", "explicit"):
+                if mode == "default":
+                    os.environ.pop("PM_CONFIG")
+                if mode == "explicit":
+                    self.file = self.file.rename("selected profile.yaml").absolute()
+                pin = ["--config", str(self.file)] if mode == "explicit" else []
+                for learn in (False, True):
+                    with self.subTest(mode=mode, learn=learn):
+                        self.settings(learn_commands=learn)
+                        before = self.file.read_bytes()
+                        if pin:
+                            help_page = self.visit(words=pin + ["schedule", "-h", "--advanced"])
+                            self.assertIn(f"pm --config '{self.file}' schedule add knowledge", help_page)
+                        direct = self.visit(words=pin + ["schedule"])
+                        self.assertIn("No scheduled commands", direct)
+                        self.assertNotIn("pm schedule", direct)
+                        shown, calls = self.trace("1", "06:30", "y", words=pin + ["task", "schedule"])
+                        self.assertNotIn("\x1b", shown)
+                        self.assertEqual(calls, [["schedule"], ["schedule", "add", "knowledge",
+                                                               "--at", "06:30", "--every-hours", "4"]])
+                        examples = [shlex.split(line) for line in shown.splitlines() if line.startswith("  pm ")]
+                        self.assertEqual(examples, [["pm", *pin, *c] for c in calls] if learn else [])
+                        self.assertNotIn("schedule add today", shown)
+                        self.assertNotIn("schedule add report", shown)
+                        saved = path.read_bytes()
+                        job, = schedule._store(yaml.safe_load(before))["jobs"]
+                        self.assertEqual(job["interval"], 4)
+                        self.assertIn(str(self.file), job["args"])
+                        for command, replies in ((["schedule"], ()), (["task", "schedule"], ("",)),
+                                                 (["doctor", "--guided"], ("Review automation", "2", "", "n"))):
+                            screen = self.visit(*replies, words=pin + command)
+                            self.assertIn("every 4 hours", screen)
+                            self.assertNotIn("schedule add", screen)
+                            if not learn:
+                                self.assertNotIn("  pm ", screen)
+                            self.assertEqual(path.read_bytes(), saved)
+                        self.assertEqual(self.file.read_bytes(), before)
+                        path.unlink()
+
+    def test_failed_registration_retains_job_and_explains_retry(self):
+        from commands import schedule
+        self.settings(state=dict(local_path=self.dir, shared_path=self.dir))
+        with patch.object(schedule, "os", wraps=os) as windows, \
+                patch.object(schedule, "_register_windows", return_value="denied") as register:
+            windows.name = "nt"
+            for learn in (True, False):
+                self.settings(learn_commands=learn)
+                output = recovery.Terminal()
+                with redirect_stdout(output), redirect_stderr(output), patch("builtins.input", side_effect=["1", "", "y"]), \
+                        self.assertRaises(SystemExit) as failure:
+                    pm._main(["task", "schedule"])
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn("Not registered", output.getvalue())
+                self.assertEqual("pm schedule add" in output.getvalue(), learn)
+                self.assertIn("failed", self.visit(words="schedule"))
+            self.assertEqual(register.call_count, 2)
 
     def test_teaching_a_settings_edit_keeps_the_working_folder_profile(self):
         os.environ.pop("PM_CONFIG")
@@ -423,6 +487,11 @@ class Review(Journey):
                 self.assertIn("Albatross", shown)
                 self.assertNotIn(question, shown)
                 self.assertNotIn("  pm knowledge ask", shown)
+                rename = self.visit("investigate", "", "What is the new name for Kestrel?", "")
+                self.assertIn("connects Kestrel to Osprey", rename)
+                reverse = self.visit("investigate", "", "Was Osprey renamed to Kestrel?", "")
+                self.assertIn("Insufficient evidence", reverse)
+                self.assertNotIn("connects Kestrel", reverse)
 
     def test_scope_without_global_project(self):
         data = yaml.safe_load(self.file.read_bytes())
@@ -524,3 +593,121 @@ class Review(Journey):
         with self.assertRaises(config.MissingCredential):
             self.visit(words="refine -w SDX")
         self.assertIn("Planning scope", self.visit("planning", "SDX"))
+
+    def test_optional_access_matrix_and_repair_cancellation(self):
+        import io
+        from commands import doctor
+        from core import model, sources
+        store = Store()
+        for state in ("missing", "removed", "locked", "valid"):
+            key = {"missing": "\x24{ENV:R2_MISSING_AI}", "removed": config.REMOVED}.get(state, vault.reference())
+            ai = dict(name="chat", endpoint="http://127.0.0.1:8090/v1", api_key=key)
+            self.settings(model=ai, sharepoint=dict(enabled=True, client_secret="\x24{ENV:R2_MISSING_CLIENT}"),
+                          publish=dict(teams=dict(enabled=True, webhook="\x24{ENV:R2_MISSING_WEBHOOK}")))
+            before = self.file.read_bytes()
+            with self.subTest(state=state), patch.object(vault, "backend", return_value=store), \
+                    patch.object(sources, "send", side_effect=AssertionError) as send, \
+                    patch.object(model, "ping", return_value=(True, "ok")) as ping:
+                if state in ("locked", "valid"):
+                    vault.put(self.file, ("model", "api_key"), ai, key, "private-r2")
+                with patch.object(store, "get_password", wraps=store.get_password,
+                                  side_effect=OSError if state == "locked" else None) as fetch:
+                    self.assertIn("No scheduled", self.visit(words="schedule"))
+                    self.assertIn("Refresh interval", self.visit("", words="task schedule"))
+                    self.assertIn("Jira scope", self.visit("", words="setup --guided"))
+                    self.visit("", words="setup --change role")
+                    self.visit("", words="setup --change workstream")
+                    fetch.assert_not_called()
+                    screen = self.visit("timer", "", words="doctor --guided")
+                    self.assertIn("Refresh interval", screen)
+                    self.assertIn("Teams sign-in unavailable", screen)
+                    self.assertIn("SharePoint sign-in unavailable", screen)
+                    self.assertNotIn("private-r2", screen)
+                    self.assertEqual("Local AI sign-in unavailable" in screen, state != "valid")
+                    self.assertNotIn("Reopen pm doctor", self.visit("s", "Local AI", "", words="doctor --guided"))
+                    cfg = config.load_config(self.file, services=config.DIAGNOSTICS)
+                    with redirect_stdout(io.StringIO()):
+                        doctor._check_model(cfg)
+                    self.assertEqual(ping.call_count, int(state == "valid"))
+                    if state == "valid":
+                        self.assertEqual(ping.call_args.args[0]["api_key"], "private-r2")
+                    else:
+                        with redirect_stdout(io.StringIO()), patch("builtins.input", side_effect=AssertionError), \
+                                self.assertRaisesRegex(config.MissingCredential, "Local AI"):
+                            pm._main(["refine", "-w", "SDX"])
+                    with self.assertRaisesRegex(config.MissingCredential, "Teams"):
+                        self.visit(words="report --facts --publish -w SDX")
+                send.assert_not_called()
+                self.assertEqual(self.file.read_bytes(), before)
+
+    def test_removed_key_allows_settings_saves_and_factual_drafts(self):
+        from core import model
+        ai = dict(name="chat", endpoint="http://127.0.0.1:8090/v1", api_key=vault.reference())
+        self.settings(model=ai, sharepoint=dict(enabled=True, client_secret="\x24{ENV:R2_MISSING_CLIENT}"))
+        with patch.object(vault, "backend", return_value=Store()):
+            vault.put(self.file, ("model", "api_key"), ai, ai["api_key"], "private-r2")
+            self.visit("Local AI", "4", "y", words="signin")
+        self.assertIn("Settings saved", self.visit("2", "New", "NEW", "1", "1", "y", "", words="setup --guided"))
+        self.assertIn("Settings saved", self.visit("2", "y", words="setup --change role"))
+        self.visit(words="preferences --learning off")
+        shown = self.visit("q", words="setup --review")
+        self.assertIn("Stopped the review", shown)
+        self.assertNotIn("Check the saved configuration", shown)
+        profile = yaml.safe_load(self.file.read_bytes())
+        self.assertEqual(profile["role"], "analyst")
+        self.assertEqual(profile["workstreams"][-1]["abbrev"], "NEW")
+        self.assertFalse(profile["learn_commands"])
+        self.assertEqual(profile["model"]["api_key"], config.REMOVED)
+        with patch.object(model, "call_model", side_effect=AssertionError) as chat:
+            self.assertIn("SDX", self.visit(words="report --facts -w SDX"))
+            self.assertIn("Using facts only", self.visit("SDX", words="task overview"))
+            chat.assert_not_called()
+        profile["workstreams"][0]["sharepoint_query"] = "delivery"
+        self.settings(workstreams=profile["workstreams"])
+        with self.assertRaisesRegex(config.MissingCredential, "SharePoint"):
+            self.visit(words="report --facts -w SDX")
+
+    def test_targeted_jira_reads_exclude_unrelated_sign_ins(self):
+        from tests import fake_jira
+        from core import sources
+        issue = dict(key="APS-123", project="APS", summary="New timeline", updated="2026-01-03")
+        for key in (config.REMOVED, "\x24{ENV:R2_MISSING_WIKI}", vault.reference()):
+            self.settings(confluence=dict(base_url="https://example.invalid/wiki", email="pm@example.org",
+                                          api_token=key), model=dict(api_key=config.REMOVED))
+            before = self.file.read_bytes()
+            with patch.object(fake_jira._Handler, "backlog", [issue]), \
+                    patch.object(vault, "backend", return_value=Store()) as backend, \
+                    patch.object(sources, "send", wraps=sources.send) as send:
+                screen = self.visit(words="knowledge sync --issue APS-123 --json")
+                self.assertIn("APS-123 New timeline", screen)
+                self.assertIn("Broader coverage unverified", screen)
+                backend.assert_not_called()
+                self.assertEqual(len(send.call_args_list), 3)
+                site = yaml.safe_load(before)["jira"]["base_url"]
+                self.assertTrue(all(c.args[1].startswith(site) for c in send.call_args_list))
+                for command in ("knowledge sync --page 123", "knowledge sync --source confluence",
+                                "report --facts -w SDX"):
+                    with self.assertRaisesRegex(config.MissingCredential, "Confluence"):
+                        self.visit(words=command)
+                self.assertEqual(send.call_count, 3)
+                guided = self.visit("live", "APS-123", "", words="task refresh")
+                self.assertIn("APS-123 New timeline", guided)
+                self.assertEqual(send.call_count, 6)
+                self.assertTrue(all(c.args[1].startswith(site) for c in send.call_args_list))
+                self.assertEqual(self.file.read_bytes(), before)
+
+    def test_unavailable_wiki_can_be_disconnected_without_a_probe(self):
+        from core import sources
+        self.settings(confluence=dict(base_url="https://example.invalid/wiki", email="pm@example.org",
+                                      api_token=config.REMOVED, team_page_id="123", space="DOC"))
+        with patch.object(sources, "send", side_effect=AssertionError) as send:
+            original = self.file.read_bytes()
+            with self.assertRaisesRegex(SystemExit, "whole space"):
+                self.visit("edit", "Team root", "remove", words="setup --change wiki")
+            self.assertEqual(self.file.read_bytes(), original)
+            self.settings(workstreams=[dict(name="Delivery", abbrev="DL", components=["Delivery"])])
+            shown = self.visit("edit", "Team root", "remove", "y", words="setup --change wiki")
+            self.assertIn("Binding saved", shown)
+            self.assertIn("Confluence sign-in unavailable", shown)
+            self.assertIsNone(yaml.safe_load(self.file.read_bytes())["confluence"]["team_page_id"])
+            send.assert_not_called()
