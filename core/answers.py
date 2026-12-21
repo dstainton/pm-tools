@@ -144,7 +144,7 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
                         include(other)
         if row["kind"] != "page":
             continue
-        for _, target in reasoning.aliases(text, terms):
+        for _, target in reasoning.aliases(text, terms, search=True):
             for other in read(target):
                 include(other)
         for field in ("Supersedes", "Superseded by"):
@@ -189,6 +189,20 @@ def _citations(rows, terms, hints):
     return cites
 
 
+def _name_context(blocks, first, last, quote, location):
+    """Retain nearby cautions before clipping. Citation block numbers start at one."""
+    heading = next((n for n in range(first - 1, 0, -1)
+                    if blocks[n-1][0].startswith("h")), None)
+    for n in dict.fromkeys((first - 1, heading)):
+        if n and reasoning.cautions(blocks[n-1][1]):
+            quote = blocks[n-1][1] + " / " + quote
+            location = f"block {n} and " + location
+    if last < len(blocks) and reasoning.cautions(blocks[last][1]):
+        quote += " / " + blocks[last][1]
+        location += f" and {last+1}"
+    return quote, location
+
+
 def _citation(row, terms, number, window=None, expansions=()):
     meta = row["metadata"]
     props = _props(row)
@@ -212,6 +226,7 @@ def _citation(row, terms, number, window=None, expansions=()):
                             any(phrase in text for phrase in expansions),
                             sum(t in text for t in terms), len(text) if window else 0)
                 i, quote = max(blocks, key=relevance)
+                first = i
                 location = f"block {i}"
                 structure = row["structure"]
                 if (structure[i-1][0].startswith("h") and i < len(structure)
@@ -231,6 +246,12 @@ def _citation(row, terms, number, window=None, expansions=()):
                             break
             else:
                 location, quote = "table", row["passage"]
+            if kind == "page" and len(quote) <= 360 and any(reasoning.name_links(quote)):
+                if blocks:
+                    quote, location = _name_context(structure, first, i, quote, location)
+                if reasoning.cautions(row["title"]):
+                    quote = row["title"] + " / " + quote
+                    location = "title and " + location
         elif kind == "issue":
             location, quote = "summary", meta["summary"]
             description = row["passage"].partition("Description: ")[2].split("\nStatus:")[0]

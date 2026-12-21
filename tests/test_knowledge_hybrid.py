@@ -177,6 +177,99 @@ class HybridTests(unittest.TestCase):
         self.assertFalse(result["conclusions"])
         self.assertNotEqual(result["outcome"], "answer")
 
+    def test_subject_and_complement_survive_equivalent_wording(self):
+        from tests.test_knowledge import page
+        pairs = [("SDX", "P2P"), ("Copper Grove", "Blue Harbour"), ("Lynx", "Heron")]
+        for n, (old, new) in enumerate(pairs, 900):
+            self.f.pages[str(n)] = page(str(n), f"<p>{old} was renamed to {new}.</p>")
+        self.sync_pages()
+        for old, new in pairs:
+            for a, b, supported in ((old, new, True), (new, old, False)):
+                for q in (f"Was {b} previously known as {a}?",
+                          f"Was {b} previously known by the name {a}?",
+                          f"Was {b} formerly known under the name {a}?",
+                          f"Has {a} been renamed to {b}?",
+                          f"Is {b} what {a} became?",
+                          f"Is {b} what {a} was renamed to?",
+                          f"Is {a} the former name of {b}?",
+                          f"Is {b} the new name for {a}?",
+                          f"Did {a} become {b}?"):
+                    with self.subTest(question=q):
+                        result = answers.ask(self.f.db, self.f.cfg, q, retrieval="lexical")
+                        self.assertEqual(result["outcome"], "answer" if supported else "insufficient")
+                        if supported:
+                            self.assertIn(f"{old} was renamed to {new}.", result["conclusions"][0])
+                            self.assertFalse(result["gaps"])
+                        else:
+                            self.assertFalse(result["conclusions"])
+                            self.assertTrue(result["gaps"])
+        for q in ("Was P2P previously known by the name SDX or Lynx?",
+                  "Is SDX what P2P became or vice versa?", "Was SDX previously known by P2P?",
+                  "Was SDX renamed from P2P to SDX?", "Is Copper Grove what Heron became?"):
+            result = answers.ask(self.f.db, self.f.cfg, q, retrieval="lexical")
+            self.assertEqual(result["outcome"], "insufficient", q)
+            self.assertFalse(result["conclusions"])
+
+    def test_rejected_source_is_neither_a_rename_nor_its_reverse(self):
+        from tests.test_knowledge import page
+        for n, (body, cue) in enumerate((
+                ("<p>Myth: SDX was renamed to P2P.</p>", "Myth"),
+                ("<p>Incorrect: SDX was renamed to P2P.</p>", "Incorrect"),
+                ("<p>SDX was renamed to P2P, but that claim is false.</p>", "false"),
+                ("<p>SDX was renamed to P2P. This is incorrect.</p>", "incorrect"),
+                ("<p>This assertion was rejected.</p><p>SDX was renamed to P2P.</p>", "rejected"),
+                ("<p>SDX was renamed to P2P.</p><p>The team denies this claim.</p>", "denies"),
+                ("<h2>Proposed names</h2><p>For discussion.</p><p>SDX was renamed to P2P.</p>", "Proposed"),
+                ("<p>Hypothetical scenario. SDX was renamed to P2P.</p>", "Hypothetical"),
+                ("<p>SDX was renamed to P2P.</p><p>Not true!</p>", "Not true"),
+                ("<p>SDX was renamed to P2P.</p>", "Misconceptions")), 1):
+            title = "Misconceptions" if cue == "Misconceptions" else "Guide"
+            self.f.pages["900"] = page("900", body, title=title, version={"number": n})
+            self.f.pages.pop("901", None)
+            for extra in (False, True):
+                if extra:
+                    self.f.pages["901"] = page("901", "<p>P2P preparations use a checklist.</p>")
+                self.sync_pages()
+                for q in ("What was SDX renamed to?", "Was SDX renamed to P2P?",
+                          "Was P2P renamed to SDX?", "Are P2P and SDX the same thing?"):
+                    with self.subTest(body=body, extra=extra, question=q):
+                        result = answers.ask(self.f.db, self.f.cfg, q, retrieval="lexical")
+                        self.assertEqual(result["outcome"], "insufficient")
+                        self.assertFalse(result["conclusions"])
+                        self.assertTrue(result["gaps"])
+                        source, = [c for c in result["citations"] if c["source_key"] == "900"]
+                        self.assertIn(cue, source["quote"])
+                        self.assertIn(cue, source["observation"])
+
+    def test_context_also_qualifies_history_glossaries_and_aliases(self):
+        from tests.test_knowledge import page
+        claims = [("Brook (formerly River) handles billing.", "Was Brook formerly called River?"),
+                  ("System Access Code (SAC)", "Does SAC stand for System Access Code?"),
+                  ("Front Door is also called Gateway.", "Is Gateway another name for Front Door?")]
+        for extra in ("", "<p>This is a proposal only.</p>"):
+            for n, (claim, _) in enumerate(claims, 900):
+                self.f.pages[str(n)] = page(str(n), f"<p>{claim}</p>" + extra,
+                                            version={"number": 2 if extra else 1})
+            self.sync_pages()
+            for _, q in claims:
+                result = answers.ask(self.f.db, self.f.cfg, q, retrieval="lexical")
+                self.assertEqual(result["outcome"], "insufficient" if extra else "answer", q)
+                self.assertEqual(bool(result["conclusions"]), not extra)
+        self.f.pages["903"] = page("903", "<p>River has a launch date.</p>")
+        self.sync_pages()
+        related = answers.ask(self.f.db, self.f.cfg, "What does Brook handle?", retrieval="lexical")
+        self.assertNotIn("connects", str(related["conclusions"]))
+
+    def test_opposing_claims_require_review(self):
+        from tests.test_knowledge import page
+        self.f.pages["900"] = page("900", "<p>SDX was renamed to P2P.</p>")
+        for i, other in enumerate(("P2P was renamed to SDX.", "Myth: SDX was renamed to P2P."), 1):
+            self.f.pages["901"] = page("901", f"<p>{other}</p>", version={"number": i})
+            self.sync_pages()
+            result = answers.ask(self.f.db, self.f.cfg, "What was SDX renamed to?", retrieval="lexical")
+            self.assertEqual(result["outcome"], "insufficient")
+            self.assertFalse(result["conclusions"])
+
     def test_competing_rename_needs_clarification(self):
         from tests.test_knowledge import page
         self.f.pages["900"] = page("900", "<p>Kestrel was renamed to Petrel.</p>",
@@ -188,17 +281,51 @@ class HybridTests(unittest.TestCase):
         self.assertFalse(result["conclusions"])
         self.assertIn("clarify", str(result["gaps"]))
 
-    def test_relationship_survives_hybrid_fallback_and_saved_replay(self):
+    def knowledge_output(self, *words):
         import pm
         from commands import knowledge as cli
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(io.StringIO()):
+            cli.run(self.f.cfg, pm.build_parser().parse_args(["knowledge", *words]))
+        return output.getvalue()
+
+    def test_saved_answer_rechecks_direction_and_new_disclaimer(self):
+        from tests.test_knowledge import page
+        run = self.knowledge_output
+        self.f.cfg["knowledge"] = {"allow_embeddings": True}
+        self.f.pages["900"] = page("900", "<p>SDX was renamed to P2P.</p>")
+        self.sync_pages()
+        for q, expected, label in (("Is P2P what SDX became?", "answer", "change"),
+                                   ("Was SDX previously known by the name P2P?", "insufficient", "reverse")):
+            with patch.object(vectors, "encode", side_effect=lambda cfg, batch: [[1, 0] for _ in batch]):
+                result = json.loads(run("ask", q, "--hybrid", "--save", label, "--json"))
+            self.assertEqual(result["retrieval"], "hybrid")
+            self.assertEqual(result["outcome"], expected)
+            shown = run("ask", q, "--lexical")
+            self.assertEqual("connects SDX to P2P" in shown, expected == "answer")
+            self.assertEqual("Insufficient evidence" in shown, expected == "insufficient")
+            with patch.object(vectors, "encode", side_effect=requests.Timeout):
+                replay = json.loads(run("resume", label, "--json"))
+            self.assertTrue(replay["fallback"])
+            self.assertEqual(replay["outcome"], expected)
+        self.f.pages["900"] = page("900", "<p>SDX was renamed to P2P.</p><p>This claim is false.</p>",
+                                   version={"number": 2})
+        self.sync_pages()
+        for encoding in (lambda cfg, batch: [[1, 0] for _ in batch], requests.Timeout):
+            with patch.object(vectors, "encode", side_effect=encoding):
+                replay = json.loads(run("resume", "change", "--json"))
+            self.assertEqual(replay["fallback"], encoding is requests.Timeout)
+            self.assertEqual(replay["outcome"], "insufficient")
+            self.assertFalse(replay["conclusions"])
+            self.assertIn("claim is false", replay["citations"][0]["quote"])
+        shown = run("ask", "What was SDX renamed to?", "--lexical")
+        self.assertIn("Insufficient evidence", shown)
+        self.assertIn("claim is false", shown)
+        self.assertNotIn("connects SDX", shown)
+
+    def test_relationship_survives_hybrid_fallback_and_saved_replay(self):
         question = "Is Seabird another name for Kestrel?"
-
-        def run(*words):
-            output = io.StringIO()
-            with redirect_stdout(output), redirect_stderr(io.StringIO()):
-                cli.run(self.f.cfg, pm.build_parser().parse_args(["knowledge", *words]))
-            return output.getvalue()
-
+        run = self.knowledge_output
         self.f.cfg["knowledge"] = {"allow_embeddings": True}
         with patch.object(vectors, "encode", side_effect=lambda cfg, batch: [[1, 0] for _ in batch]):
             result = json.loads(run("ask", question, "--hybrid", "--save", "pair", "--json"))

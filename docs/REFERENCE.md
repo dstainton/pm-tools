@@ -264,6 +264,10 @@ Ask quotes the selected records and flags gaps, proposals and possible conflicts
 
 Suppose a record says “SDX was renamed to P2P.” Ask “What was SDX renamed to?” or “Are P2P and SDX the same thing?” to see the documented change. Check current product documentation before using the names interchangeably. The change alone cannot confirm a reverse rename or that SDX stands for P2P. A checklist that mentions P2P adds no proof of either claim.
 
+“Was P2P previously known by the name SDX?” and “Is P2P what SDX became?” both ask about the same change. If the page calls that change a myth, rejects it or only proposes it, you may still see the passage. A rejected claim leaves both directions unconfirmed.
+
+The checks recognize common wording and nearby cautions. They can miss qualifications farther away. If the answer is unclear, ask “What was SDX renamed to?” and check the surrounding text in the original before relying on it.
+
 Ask uses the local snapshot without an automatic refresh. It follows explicit renames, abbreviations, Jira blockers and replacement decisions. It can compare a measured value with a matching target. Paraphrases, competing rules and indirect connections can still be missed. It shows up to five records by default. Narrow a broad question or use `--limit 10` for more. `--as-of` compares decision effective dates using retained evidence. It cannot reconstruct a past snapshot.
 
 **Choosing how to search**

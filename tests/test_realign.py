@@ -492,6 +492,20 @@ class Review(Journey):
                 reverse = self.visit("investigate", "", "Was Osprey renamed to Kestrel?", "")
                 self.assertIn("Insufficient evidence", reverse)
                 self.assertNotIn("connects Kestrel", reverse)
+                supported = self.visit("investigate", "", "Is Osprey what Kestrel became?", "")
+                self.assertIn("connects Kestrel to Osprey", supported)
+                reverse = self.visit("investigate", "", "Was Kestrel previously known by the name Osprey?", "")
+                self.assertIn("Insufficient evidence", reverse)
+                self.assertNotIn("connects Kestrel", reverse)
+                from tests.test_knowledge import page
+                fixture.pages["900"] = page("900", "<p>Myth:</p><p>SDX was renamed to P2P.</p>")
+                with patch("core.sources.list_confluence_inventory",
+                           return_value=(list(fixture.pages.values()), False)):
+                    self.assertEqual(fixture.sync("confluence")["status"], "complete")
+                rejected = self.visit("investigate", "", "Was SDX renamed to P2P?", "")
+                self.assertIn("Insufficient evidence", rejected)
+                self.assertIn("Myth:", rejected)
+                self.assertNotIn("connects SDX", rejected)
 
     def test_scope_without_global_project(self):
         data = yaml.safe_load(self.file.read_bytes())
