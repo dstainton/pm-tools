@@ -13,10 +13,10 @@ pm-tools helps delivery teams turn Jira work, project documents and personal rem
 
 ## Install
 
-**Choose a version first.** The menu and sign-in instructions below describe the unpublished **0.19.0rc1 review branch**. Other builds can have the same version number. Check the selected commit.
+**Choose a version first.** The menu and sign-in instructions below describe the unpublished **0.19.0rc1 candidate** on `main`. Other builds can have the same version number. Check the selected commit.
 
 - **Published 0.18.0**. Use the [standard installer](INSTALL.md#what-you-need). Start with `pm help`. This release predates the task menu.
-- **Try the menu**. Follow [install the review branch](INSTALL.md#try-the-task-menu) on Windows, macOS or Linux with permission to test development software.
+- **Try the menu**. With permission to test development software, [install from `main`](INSTALL.md#development-version-on-main) on Windows, macOS or Linux.
 - **Already installed?** [Protect your data and select an update](INSTALL.md#update-an-existing-installation). Check for a downgrade before approving.
 
 You need Python 3.9 or later, a private account and permission to install software. For project work, have your Jira Cloud project link and approved sign-in ready. You can capture a thought without Jira. Local artificial intelligence (AI) is optional.

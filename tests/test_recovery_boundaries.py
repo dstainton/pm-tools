@@ -89,7 +89,7 @@ class Installation(unittest.TestCase):
     def test_documented_installation_routes(self):
         import shlex
         guide = (Path(__file__).resolve().parents[1] / "INSTALL.md").read_text(encoding="utf8")
-        for target in ("release", "main", "branch feat/product-wide-usability-realignment"):
+        for target in ("release", "main", "branch main"):
             for existing in (False, True):
                 for preview in (False, True):
                     shell = "python3 pm_install.py --" + target

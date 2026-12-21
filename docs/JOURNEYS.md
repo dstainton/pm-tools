@@ -1,5 +1,7 @@
 # Choose an outcome
 
+The task menu is in the [unpublished candidate on `main`](../INSTALL.md#development-version-on-main). For published 0.18.0, start with `pm help`.
+
 In a private terminal, type `pm`. Choose by number or type the name shown. `pm task` and `pm today --guided` open the same menu. Opening it makes no service request. Complete the chosen outcome, then return to the shell. Examples use fictional Juniper (JUN), Routing (RT), and Jira project APP.
 
 ## Keep your place

@@ -1,6 +1,6 @@
 # Find a guide
 
-**Using the review branch?** Type `pm` and choose what you want to accomplish. For published 0.18.0, start with `pm help`. [Find a task](JOURNEYS.md) or [try a working role](JOURNEYS.md#choose-your-working-role).
+**Using the [unpublished candidate on `main`](../INSTALL.md#development-version-on-main)?** Type `pm` and choose what you want to accomplish. For published 0.18.0, start with `pm help`. [Find a task](JOURNEYS.md) or [try a working role](JOURNEYS.md#choose-your-working-role).
 
 [New to pm-tools? Install and connect Jira](../README.md#install) · [Already installed? Update safely](../INSTALL.md#update-an-existing-installation)
 

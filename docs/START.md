@@ -1,6 +1,6 @@
 # Your first working session
 
-[Install and connect Jira](../README.md#set-it-up) · [Guide index](README.md)
+[Install the candidate from `main`](../INSTALL.md#development-version-on-main) · [Connect Jira](../README.md#set-it-up) · [Guide index](README.md)
 
 Type `pm` in a private terminal. To try a task before connecting, choose **Capture a thought**. Use **Return to saved work** to find the note in the same account and folder.
 

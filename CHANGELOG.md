@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- In the review build, type `pm` to choose a task, save a note before setup or change settings. `pm overview` opens the earlier read-only summary. Command examples start on. [Choose a task or role](docs/JOURNEYS.md).
+- In the [unpublished candidate on `main`](INSTALL.md#development-version-on-main), type `pm` to choose a task, save a note before setup or change settings. `pm overview` opens the earlier read-only summary. Command examples start on. [Choose a task or role](docs/JOURNEYS.md).
 - [Move existing tokens out of settings](docs/START.md#restore-sign-in) with approval. Use protected input or an approved environment variable. Commands no longer accept literal secrets as setup flags.
 - Check source limitations near the beginning of a draft and see whether AI helped. The installer identifies known downgrades before confirmation.
 

@@ -128,8 +128,7 @@ with patch.object(pm_install, "resolve", side_effect=lambda name: (name or "v0.1
     pm_install.main()
 """, encoding="utf8")
             for target, name in ((["-Main"], "main"), (["-Release"], "v0.18.0"),
-                                 (["-Branch", "feat/product-wide-usability-realignment"],
-                                  "feat/product-wide-usability-realignment")):
+                                 (["-Branch", "example/review"], "example/review")):
                 preview = run("pwsh", "-NoProfile", "-File", home / "install.ps1", *target, "-Preview")
                 assert "Selected " + name + " at " in preview and "Preview only" in preview
                 assert not app.exists()

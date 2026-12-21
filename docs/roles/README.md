@@ -1,5 +1,7 @@
 # Choose a workflow
 
+The task menu is in the [unpublished candidate on `main`](../../INSTALL.md#development-version-on-main). For published 0.18.0, start with `pm help`.
+
 Type `pm` to see tasks for your role. Choose **Find another task** for anything off the first page. For a saved overview without live checks use `pm overview`. General works without a saved role. Choose **Try, change, or schedule a working role** for a one-time view, a usual role, or temporary cover. [Working roles and dates](../JOURNEYS.md#choose-your-working-role) explains `pm role back`. Use the original profile and folder on return.
 
 [Guide index](../README.md) · [Connect Jira and add a workstream](../../README.md#set-it-up)

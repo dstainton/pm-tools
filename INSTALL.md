@@ -1,6 +1,6 @@
 # Install or update pm-tools
 
-**For the published 0.18.0 release**, follow [Windows](#windows) or [macOS or Linux](#macos-or-linux). Start with `pm help`. For the new menu, use the [review branch](#try-the-task-menu). For an existing installation, [check the upgrade route](#update-an-existing-installation) first. Report recipients can use the reviewed file alone.
+**For the published 0.18.0 release**, follow [Windows](#windows) or [macOS or Linux](#macos-or-linux). Start with `pm help`. For the new menu, use the [unpublished candidate on `main`](#development-version-on-main). For an existing installation, [check the upgrade route](#update-an-existing-installation) first. Report recipients can use the reviewed file alone.
 
 ## What you need
 
@@ -18,27 +18,9 @@ If refused, keep the existing installation intact. Ask the environment owner for
 
 ## Try the task menu
 
-These commands select the unpublished 0.19.0rc1 branch described in the [first session guide](docs/START.md). Use a separate approved account and synthetic examples. Save the [installer files](#what-you-need) from the reviewed commit together. Open a terminal in that folder.
+The task menu is part of the unpublished 0.19.0rc1 candidate. With approval to test development software, follow [Development version on main](#development-version-on-main). Use a separate approved account and synthetic examples for your [first session](docs/START.md).
 
-[Back up your files](#protect-your-working-data) before replacement. Choose one line for your platform. A preview needs pipx already installed. It checks the target without installing it. For each install compare the displayed commit with the approved review copy before confirming. A branch can move. If the commit differs, cancel.
-
-**Windows PowerShell**
-
-- Preview a first install with `.\install.ps1 -Branch feat/product-wide-usability-realignment -Preview`.
-- Install for the first time with `.\install.ps1 -Branch feat/product-wide-usability-realignment`.
-- Preview a replacement with `.\install.ps1 -Branch feat/product-wide-usability-realignment -Replace -Preview`.
-- Replace the installed software with `.\install.ps1 -Branch feat/product-wide-usability-realignment -Replace`.
-
-**macOS or Linux**
-
-- Preview a first install with `python3 pm_install.py --branch feat/product-wide-usability-realignment --dry-run`.
-- Install for the first time with `python3 pm_install.py --branch feat/product-wide-usability-realignment`.
-- Preview a replacement with `python3 pm_install.py --branch feat/product-wide-usability-realignment --replace --dry-run`.
-- Replace the installed software with `python3 pm_install.py --branch feat/product-wide-usability-realignment --replace`.
-
-[Check both commands](#install-and-check) in your home folder. Type `pm` and press [Enter] to try **Capture a thought** offline.
-
-### Published release
+## Published release
 
 These commands select the latest stable release, currently 0.18.0. Use the [reviewed installer files](#what-you-need) in their folder. Replacing the candidate with this release is a downgrade. [Back up first](#protect-your-working-data). The replacement commands leave settings alone. The older program may be unable to read newer data or sign-in references.
 
@@ -56,9 +38,11 @@ These commands select the latest stable release, currently 0.18.0. Use the [revi
 - Preview a replacement with `python3 pm_install.py --release --replace --code-only --dry-run`.
 - Replace the installed software with `python3 pm_install.py --release --replace --code-only`.
 
-### Development version on main
+## Development version on main
 
-Use the [reviewed installer files](#what-you-need) in their folder. This unpublished development build can have the same version as the review branch. Check the displayed commit against the one you trust. Cancel if they differ. [Back up first](#protect-your-working-data).
+Open a terminal in the folder with the [reviewed installer files](#what-you-need). [Back up your files](#protect-your-working-data) before replacement. Choose one line for your platform. A preview requires pipx and checks the target without installing it.
+
+The unpublished 0.19.0rc1 candidate on `main` includes the task menu. Different builds can share that version number. Check the displayed commit against the one you trust each time. Cancel if they differ.
 
 **Windows PowerShell**
 
@@ -74,7 +58,7 @@ Use the [reviewed installer files](#what-you-need) in their folder. This unpubli
 - Preview a replacement with `python3 pm_install.py --main --replace --dry-run`.
 - Replace the installed software with `python3 pm_install.py --main --replace`.
 
-[Check both commands](#install-and-check) after installation. On the review branch, type `pm` and press [Enter]. Look for **What would you like to accomplish?**. Choose **Capture a thought** to try it offline.
+[Check both commands](#install-and-check) after installation. In your home folder, type `pm` and press [Enter]. Look for **What would you like to accomplish?**. Choose **Capture a thought** to try it offline.
 
 ## Windows
 
@@ -139,7 +123,7 @@ read -r hash
 
 ## Install and check
 
-In a new terminal outside the installer folder, run `pm help` and `pm-tools help`. For the candidate check `pm --version` and `pm-tools --version` for 0.19.0rc1. The older release lacks that flag. Running the same installer again checks both launchers. On the review branch, open `pm`.
+In a new terminal outside the installer folder, run `pm help` and `pm-tools help`. For the candidate check `pm --version` and `pm-tools --version` for 0.19.0rc1. The older release lacks that flag. Running the same installer again checks both launchers. For the candidate on `main`, open `pm`.
 
 If a different program answers, inspect `Get-Command pm,pm-tools -All` and `python -m pipx list` on Windows. On Unix use `type -a pm pm-tools` and `"$HOME/.pm-pipx/bin/python" -m pipx list`. Verify both full paths in the pipx application directory. Run the verified full path directly, or put that directory first for this terminal only. For example, in PowerShell use `$env:Path = "$(python -m pipx environment --value PIPX_BIN_DIR);$env:Path"`. On Unix use `export PATH="$("$HOME/.pm-pipx/bin/python" -m pipx environment --value PIPX_BIN_DIR):$PATH"`. Recheck both names. Never delete the other program. Ask its owner about aliases or persistent conflicts.
 
@@ -213,7 +197,7 @@ For Qwen4 and Qwen3.5, the default ports select these request fields.
 
 Stop other sessions and jobs. Check `pm schedule`, [protect your working data](#protect-your-working-data) and use the installation owner's account. A downgrade may leave newer settings or saved work unreadable.
 
-**From 0.18.0 or a wheel-only candidate**, use the new installer once. The old updater cannot choose targets. Follow the replacement and preview steps for the [review branch](#try-the-task-menu), [published release](#published-release) or [main](#development-version-on-main).
+**From 0.18.0 or a wheel-only candidate**, use the new installer once. The old updater cannot choose targets. Follow the replacement and preview steps for the [published release](#published-release) or the [candidate on `main`](#development-version-on-main).
 
 For a custom profile, first put the reviewed installer files in one folder and open a terminal there. These examples use an existing file named team.yaml in your home folder and the development version on main. Use your own settings file. Check the displayed commit before approving.
 
@@ -229,13 +213,21 @@ A preview checks the target without building it. Use one command at a time.
 | Published release, keep settings unchanged | `pm update --release --code-only --dry-run` | `pm update --release --code-only` |
 | Main with settings migration | `pm update --main --dry-run` | `pm update --main` |
 | Main without settings migration | `pm update --main --code-only --dry-run` | `pm update --main --code-only` |
-| Named review branch | `pm update --branch feat/product-wide-usability-realignment --dry-run` | `pm update --branch feat/product-wide-usability-realignment` |
 | Main with the existing team.yaml in this folder | `pm --config team.yaml update --main --dry-run` | `pm --config team.yaml update --main` |
 | Settings only for team.yaml | `pm --config team.yaml update --config-only --dry-run` | `pm --config team.yaml update --config-only` |
 
 A replacement uses the new software for settings migration. Use your own profile filename. An explicit path takes priority over `PM_CONFIG`, then home. Empty or unavailable selections stop the migration route before replacement. When the chosen commit is already installed, software and settings stay unchanged even with automatic approval.
 
 **Managed installations** need the owner's approval.
+
+If your installation procedure asks for a branch name, these commands select the same candidate as [the main instructions](#development-version-on-main). Check the commit before confirming.
+
+| Action | PowerShell | macOS or Linux |
+|---|---|---|
+| Preview a first install | `.\install.ps1 -Branch main -Preview` | `python3 pm_install.py --branch main --dry-run` |
+| Install | `.\install.ps1 -Branch main` | `python3 pm_install.py --branch main` |
+| Preview a replacement | `.\install.ps1 -Branch main -Replace -Preview` | `python3 pm_install.py --branch main --replace --dry-run` |
+| Replace | `.\install.ps1 -Branch main -Replace` | `python3 pm_install.py --branch main --replace` |
 
 - For approved automation, preinstall prerequisites. For example, `.\install.ps1 -Main -Replace -Yes` in PowerShell or `python3 pm_install.py --main --replace --yes` on macOS or Linux trusts the resolved commit, even if older, and approves migration. In an interactive installation you can cancel before approval to keep your current software.
 - For an independently verified wheel in the current folder, enter the trusted checksum when asked. The installation command itself grants approval. In PowerShell preview with `pm update --wheel .\pm_tools-0.19.0rc1-py3-none-any.whl --sha256 (Read-Host 'Trusted wheel SHA-256') --dry-run`. Install with `pm update --wheel .\pm_tools-0.19.0rc1-py3-none-any.whl --sha256 (Read-Host 'Trusted wheel SHA-256')`.
