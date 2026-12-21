@@ -49,7 +49,9 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
             return answer
         if not answer and default is not None:
             return default
-        if not answer or answer == "q":
+        if not answer:
+            raise Back("leave")
+        if answer == "q":
             raise Back
         if sign_in and answer == "s":
             return "signin"
@@ -175,6 +177,13 @@ def source_flag(source):
     return "--folder=" + source[6:] if source.startswith("files:") else "--source=" + source
 
 
+def finish_check(outcome):
+    """A skipped check returns None. An attempted, unresolved check returns False."""
+    if outcome is False:
+        raise SystemExit(1)
+    return outcome
+
+
 def verify(cfg, source):
     current = invoke(cfg, "maintenance", "status")[0].get(source)
     if current is None:
@@ -195,17 +204,23 @@ def verify(cfg, source):
     scope = "the approved folder and subfolders" if source.startswith("files:") else "up to 20 inventory pages"
     if not consent(f"{verb} for {cli._safe(source)}? Read {scope} and update local evidence."):
         print("Verification deferred. Doctor will show the current coverage when you return.")
-        return False
+        return
     if cfg.get("_revision"):
         resources.check(cfg["_config_path"], cfg["_revision"])
     mode = "--continue" if decision == "continue" and not current.get("finished") else "--full"
-    result = invoke(cfg, "knowledge", "sync", source_flag(source),
-                    "--restart" if restart else mode)["coverage"]
+    try:
+        result = invoke(cfg, "knowledge", "sync", source_flag(source),
+                        "--restart" if restart else mode)["coverage"]
+    except SystemExit as failure:
+        if failure.code != 1:
+            raise
+        print("Verification incomplete. Choose Repair access to check what remains.")
+        return False
     if not health.limitation(result[source]):
         print("Collection verified. Review any source limitations above.")
         return True
     else:
-        print("Coverage still limited. You can continue here.")
+        print("Coverage still limited. Check the source before relying on this information.")
 
 
 def recheck(cfg, source):
@@ -237,7 +252,13 @@ def recheck(cfg, source):
             details = True
             print("Recheck to see the identifiers of items confirmed available. Titles and contents stay hidden.")
             continue
-        result = invoke(cfg, "knowledge", "recover", source_flag(source), selection=checks if details else None)
+        try:
+            result = invoke(cfg, "knowledge", "recover", source_flag(source), selection=checks if details else None)
+        except SystemExit as failure:
+            if failure.code != 1:
+                raise
+            print("Recovery incomplete. Affected evidence stays unavailable. Choose Repair access to retry.")
+            return False
         after = result["coverage"][source]
         if after.get("held") and after["live_causes"].keys() & live_recovery.VERIFY:
             print("Source verification can check changed or missing items. Denied items stay protected.")
@@ -257,7 +278,7 @@ def after_save(cfg, revision, source):
     current = reloaded(cfg)
     if current["_revision"] != revision:
         sys.exit("Settings changed after saving. Review the source before verifying.")
-    return verify(current, source)
+    return finish_check(verify(current, source))
 
 
 def folders(cfg):
@@ -282,8 +303,11 @@ def purge(cfg):
 def describe(cfg):
     print(f"Settings selected by {cfg.get('_selection', 'path')} at {cli._safe(cfg['_config_path'])}")
     print("Selection order is --config, PM_CONFIG, current folder, home, installation.")
-    print("Projects " + ", ".join(knowledge_sources.projects(cfg)))
-    print("Sources " + ", ".join(map(cli._safe, knowledge_sources.configured(cfg))))
+    from core import paths
+    print("Personal files", cli._safe(paths.local_dir(cfg)))
+    print("Inbox", cli._safe(paths.shared_dir(cfg)))
+    print("Projects " + (", ".join(knowledge_sources.projects(cfg)) or "None configured"))
+    print("Sources " + (", ".join(map(cli._safe, knowledge_sources.configured(cfg))) or "None configured"))
     embeddings = (cfg.get("knowledge") or {}).get("allow_embeddings") is True
     print("Local embeddings " + ("authorized" if embeddings else "off"))
     for root in cfg.get("file_roots") or []:
@@ -325,12 +349,12 @@ def action(cfg, name, items, states):
         if current.get("decline") and current["status"] == "complete":
             if consent("Have you verified this change is expected? Accept these counts as the new baseline?"):
                 return invoke(cfg, "maintenance", "accept-counts", source, "--yes", selection=current["started"])
-        return verify(cfg, source)
+        return finish_check(verify(cfg, source))
     if name == "live":
-        return recheck(cfg, items[0].source)
+        return finish_check(recheck(cfg, items[0].source))
     if name == "refresh":
         from commands import intentions
-        return intentions.refresh(cfg)
+        return finish_check(intentions.refresh(cfg))
     if name == "review":
         invoke(cfg, "maintenance", "review")
         invoke(cfg, "setup", "--review")
@@ -358,16 +382,16 @@ def action(cfg, name, items, states):
     elif name == "setup":
         invoke(cfg, "setup", "--guided")
     elif name == "verify":
-        verify(cfg, choose("Verify one source", [(n, n) for n in states]))
+        return finish_check(verify(cfg, choose("Verify one source", [(n, n) for n in states])))
     elif name.startswith("sync "):
-        verify(cfg, name[5:])
+        return finish_check(verify(cfg, name[5:]))
 
 
 def run(cfg, args):
     if not setup._tty() or not sys.stdout.isatty() or getattr(args, "json", False) or getattr(args, "yes", False):
         sys.exit("Use guided maintenance in a private terminal without --json or --yes.")
     progress.finish()
-    print("Guided Doctor. [Enter] goes back. Only approved changes are saved.")
+    print("Guided Doctor. Only approved changes are saved.")
     try:
         cfg = reloaded(cfg)
         states, items, summary = invoke(cfg, "maintenance", "status")
@@ -391,7 +415,9 @@ def run(cfg, args):
                     ("Delete retained evidence", "delete")]
         name = choose("Choose an action", list(dict.fromkeys(options)), sign_in=True)
         return action(cfg, name, items, states)
-    except (Back, KeyboardInterrupt, EOFError):
-        print("Stopped. Return to Doctor to review outstanding checks.")
+    except Back:
+        return
+    except (KeyboardInterrupt, EOFError):
+        print("Stopped the current check.")
     except diagnostics.InputError as error:
         sys.exit(cli._safe(error))

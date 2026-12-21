@@ -25,6 +25,49 @@ def aliases(text, terms):
                     yield name, target
 
 
+# Identify the requested relationship independently of retrieval. A match must
+# account for both names in full, in either order, with no extra subject.
+_IDENTITY = {"same", "equivalent", "identical", "synonym", "synonyms", "alias", "aliases",
+             "renamed", "formerly", "related", "different", "equivalence", "equivalents", "interchangeable", "abbreviation", "acronym"}
+_LINK_WORDS = _IDENTITY | set("""a an the is are was were do does did as and or of for to
+    it thing things product products service project system team organization another
+    name names other new old by known called also refer referring mean means meaning stand
+    stands short now still these two one really just both what whether""".split())
+
+
+def relationship(question, terms, citations):
+    words = re.findall(r"\w+", question.casefold())
+    kinds = set(words)
+    # A request for a definition has one subject and no proposed second name.
+    if words[:2] in (["what", "does"], ["what", "did"]) and words[-2:] == ["stand", "for"]:
+        return None
+    if not (kinds & _IDENTITY or "=" in question or "name" in kinds and kinds & {"another", "other", "new", "old"}
+            or "for" in kinds and kinds & {"stands", "stand", "short"}
+            or kinds & {"called", "known"} and kinds & {"also", "as", "now"}
+            or "names" in kinds and "for" in kinds):
+        return None
+    matches = {}
+    for c in citations:
+        if (c["kind"] != "page" or c["body_empty"] or c["truncated"]
+                or (c["status"] or "").casefold() not in ("", "approved", "accepted")):
+            continue
+        for first, second in aliases(c["quote"], terms):
+            # Each complete name must appear separately. Never turn an
+            # ambiguous or additional subject into a positive comparison.
+            remaining = words[:]
+            for name in sorted((first, second), key=len, reverse=True):
+                parts = re.findall(r"\w+", name.casefold())
+                start = next((i for i in range(len(remaining))
+                              if remaining[i:i+len(parts)] == parts), None)
+                if start is None:
+                    break
+                remaining[start:start+len(parts)] = [None]
+            else:
+                if set(remaining) - {None} <= _LINK_WORDS:
+                    matches.setdefault(c["number"], (first, second))
+    return matches
+
+
 def dependencies(row, text):
     keys = [match[1] for match in _REQUIRE.finditer(text)
             if not re.search(r"\b(no|not|never|formerly|previously|if|unless)\b",

@@ -45,7 +45,7 @@ Use `pm doctor` to identify missing settings and next steps. Project-only checks
 
 ### Keeping your token out of the file
 
-Prefer **Manage sign-ins** under **Change or update settings**. `pm signin` offers verification, replacement, approved migration from a file and removal of stored entries. A `${STORE:…}` reference belongs to this settings path, service, account and destination. Moving a profile or changing those fields can require a new sign-in. Never copy a reference between services. Unlock the operating system store or use a variable. Secret flags `--token` and `--model-api-key` are refused. Use `--token-env` or `--model-api-key-env` with a name only. Keep environment references for approved automation and integrations without interactive sign-in. Protect the settings file itself against edits that change destinations.
+Use [the sign-in guide](START.md#restore-sign-in) for each service. SharePoint and Teams use a matching environment variable. They have no live sign-in test here. Prefer **Manage sign-ins** under **Change or update settings**. `pm signin` offers verification, replacement, approved migration from a file and removal of stored entries. A `${STORE:…}` reference belongs to this settings path, service, account and destination. Moving a profile or changing those fields can require a new sign-in. Never copy a reference between services. Unlock the operating system store or use a variable. Secret flags `--token` and `--model-api-key` are refused. Use `--token-env` or `--model-api-key-env` with a name only. Keep environment references for approved automation and integrations without interactive sign-in. Protect the settings file itself against edits that change destinations.
 
 Any setting can read its value from your computer's environment instead of
 the file. Write it like this:
@@ -310,6 +310,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm` or `pm task` | Choose a professional outcome and complete it in this invocation. |
 | `pm overview` | Read the saved summary. `pm task overview` prepares a new delivery report. |
 | `pm preferences --learning off` | Hide commands for this profile. Use `pm preferences --learning on` to show them again. The default is on. |
+| `pm maintenance settings` | Inspect the selected profile, personal files and inbox before or after Jira setup. |
 | `pm signin` | Check a sign-in or move it out of the file. |
 | `pm saved list` | Find saved work. Use `pm saved notes`, `pm saved actions` or `pm saved drafts` to list one kind. Check the current number before using `pm saved open 1` or `pm saved send 1`. Distribution requires separate review. |
 | `pm sprints` | Check active Sprints for the selected work. |

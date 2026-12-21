@@ -966,7 +966,7 @@ def _main(argv=None, *, journey=False, expected=None, selection=None):
     if command is None and not advanced and credentials.private():
         return _main(words + ["task"])
     if command == "overview":
-        return home.run(chosen, args.perspective)
+        return home.run(chosen, args.perspective, journey=journey)
     args.selection = selection
     args.journey = journey
     if command in (None, "help"):
@@ -991,8 +991,12 @@ def _main(argv=None, *, journey=False, expected=None, selection=None):
                     sys.exit("Use role NAME --once for one overview.")
                 return role.run(preferences.profile(chosen)["_config_path"], args)
             return tasks.run(chosen, args)
-        except (maintenance.Back, KeyboardInterrupt, EOFError):
-            print("Stopped. Any earlier saves are still available.")
+        except maintenance.Back as stop:
+            if not stop.args:
+                print("Stopped.")
+            return
+        except (KeyboardInterrupt, EOFError):
+            print("Stopped the current step.")
             return
     if args.perspective:
         sys.exit("Use pm --perspective for one overview or pm setup --perspective to save.")
@@ -1017,7 +1021,12 @@ def _main(argv=None, *, journey=False, expected=None, selection=None):
         if command == "update":
             update.preflight(pin)
         elif not (command == "setup" and args.guided and not args.yes):
-            load_config(pin)
+            if command == "setup" and args.section == "model":
+                from pathlib import Path
+                from core import config
+                config.parse_config(Path(pin).read_bytes(), pin, local=True)
+            else:
+                load_config(pin)
         if getattr(args, "path", None) and os.path.abspath(os.path.expanduser(args.path)) != pin:
             sys.exit("The selected configuration conflicts with --path. Choose one file.")
         args.path = pin
@@ -1068,6 +1077,12 @@ def _configured(args, chosen, journey, expected):
     command = args.command
     if command == "inbox" and args.action == "edit" and args.selection is not None:
         args.expected_note = args.selection
+    if command == "maintenance" and args.action == "settings":
+        from commands import preferences
+        profile = preferences.profile(chosen)
+        if expected and profile["_revision"] != expected:
+            sys.exit("Settings changed. Open settings again.")
+        return args.func(profile, args)
     private_read = command == "saved" and args.action != "actions"
     if private_read or command == "note" or command == "inbox" and args.action in ("list", "edit", "drop"):
         from commands import preferences
@@ -1095,7 +1110,10 @@ def _configured(args, chosen, journey, expected):
         from core import config
         cfg = config.parse_config(Path(config_path).read_bytes(), config_path, local=True)
     else:
-        cfg = credentials.load(config_path, resume_read=read) if recover or read else load_config(config_path)
+        from core import config
+        services = config.services(command, args)
+        cfg = (credentials.load(config_path, resume_read=read, services=services)
+               if recover or read else load_config(config_path, services=services))
     if cfg is None:
         return
     if expected and cfg.get("_revision") != expected:
@@ -1116,7 +1134,7 @@ def _configured(args, chosen, journey, expected):
         with progress.running():
             return knowledge.run(cfg, args)
     if daily_screen and not cfg["workstreams"]:
-        return home.run(chosen)
+        return home.run(chosen, journey=journey)
     if not cfg["workstreams"] and command not in (
             "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule", "show", "me", "saved", "maintenance"):
         sys.exit("This command needs a workstream. Use pm assess for the project "

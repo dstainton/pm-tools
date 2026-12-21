@@ -123,10 +123,16 @@ from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, {str(ROOT)!r})
 import pm_install
-with patch.object(pm_install, "resolve", return_value=("main", "a"*40)), patch.object(
+with patch.object(pm_install, "resolve", side_effect=lambda name: (name or "v0.18.0", "a"*40)), patch.object(
         pm_install, "prepare", return_value=(Path({str(first)!r}), {digest(first)!r})):
     pm_install.main()
 """, encoding="utf8")
+            for target, name in ((["-Main"], "main"), (["-Release"], "v0.18.0"),
+                                 (["-Branch", "feat/product-wide-usability-realignment"],
+                                  "feat/product-wide-usability-realignment")):
+                preview = run("pwsh", "-NoProfile", "-File", home / "install.ps1", *target, "-Preview")
+                assert "Selected " + name + " at " in preview and "Preview only" in preview
+                assert not app.exists()
             saved_path = env["PATH"]
             env["PATH"] = saved_path.split(os.pathsep, 1)[1]
             env["PM_CONFIG"] = str(home / "unselected.yaml")

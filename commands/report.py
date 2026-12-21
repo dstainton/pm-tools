@@ -918,7 +918,8 @@ def _source_advice(cfg, args, who, window):
             operation += " --json"
         if getattr(args, "plain", False):
             operation += " --plain"
-        shortcut = next_steps.command(cfg, next_steps.scoped(args, operation))
+        # Replaying a historical report in another folder must keep its profile.
+        shortcut = next_steps.command(cfg, next_steps.scoped(args, operation), portable=True)
     if shortcut:
         print("For a new factual draft with full source tables, check the period and use\n  " + shortcut)
     else:
@@ -1212,7 +1213,7 @@ def run(cfg, args):
         print("Report comparison saved for this audience.")
     elif window.get("explicit"):
         print("Explicit window. Report comparison unchanged.")
-    if not (cfg.get("_journey") and cfg.get("learn_commands") is False):
+    if cfg.get("learn_commands", True):
         _source_advice(cfg, args, who, window)
     if getattr(args, "publish", False):
         from commands import publish as pub

@@ -242,10 +242,12 @@ def render(actions, links=False, cfg=None, args=None):
         command = next_steps.command(cfg or {}, op)
         if not action.get("verified", True):
             lines.append("     Unverified target. Check access before acting.")
-        elif command and os.path.isabs(settings(cfg or {})["state_file"]):
+        elif (not (cfg or {}).get("_journey") and (cfg or {}).get("learn_commands", True)
+              and command and os.path.isabs(settings(cfg or {})["state_file"])):
             lines.append(f"     {command}")
-    if cfg and (not os.path.isabs(settings(cfg)["state_file"]) or not next_steps.command(cfg, "triage")):
-        lines.append("Return to this folder, profile, and scope. Syntax only: pm triage --apply NUMBER")
+    if (cfg and not cfg.get("_journey") and cfg.get("learn_commands", True)
+            and (not os.path.isabs(settings(cfg)["state_file"]) or not next_steps.command(cfg, "triage"))):
+        lines.append("Return to this folder, profile, and scope. For help with pm triage --apply, use pm help triage.")
     return "\n".join(lines)
 
 

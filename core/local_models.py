@@ -294,6 +294,32 @@ def local_base(url):
     return bool(re.fullmatch(r"https?://(?:127\.0\.0\.1|\[::1\]|localhost)(?::\d{1,5})?/(?:api/)?v1", url))
 
 
+class SignInUnavailable(ValueError):
+    pass
+
+
+def _access(provider):
+    """Resolve only for this request. Discovery never stores the expanded key."""
+    from core import config, sources, vault
+    key = provider.get("api_key") or ""
+    origin = provider.get("_origin")
+    if origin:
+        profile, location, endpoint, email = origin
+        if sources.models_url(endpoint) != provider["endpoint"] + "/models":
+            raise SignInUnavailable
+    if vault.REFERENCE.fullmatch(key):
+        if not origin or not profile:
+            raise SignInUnavailable
+        try:
+            return vault.fetch(profile, location, dict(endpoint=endpoint, email=email), key)
+        except vault.Unavailable:
+            raise SignInUnavailable from None
+    token = expand_secret(key)
+    if key and (not token.strip() or key == config.REMOVED or "${STORE:" in key):
+        raise SignInUnavailable
+    return token
+
+
 def _request(provider, path, payload=None, timeout=2):
     base = provider["endpoint"]
     if not local_base(base):
@@ -301,13 +327,18 @@ def _request(provider, path, payload=None, timeout=2):
     url = (base[:-3] if path.startswith("/api/") else base) + path
     with requests.Session() as client:
         client.trust_env = False
-        token = expand_secret(provider.get("api_key"))
+        token = _access(provider)
         headers = {"Authorization": "Bearer " + token} if token else {}
         reply = client.request("GET" if payload is None else "POST", url, headers=headers,
                                json=payload, timeout=timeout, allow_redirects=False)
+        if reply.status_code in (401, 403):
+            raise SignInUnavailable
         if reply.status_code != 200:
             raise ValueError("Local server could not complete the request")
-        return reply.json()
+        data = reply.json()
+        if token and token in str(data):
+            raise SignInUnavailable
+        return data
 
 
 def embedding(name):
@@ -331,6 +362,10 @@ def probe(endpoints, timeout=2):
             if not isinstance(rows, list):
                 return None
             result = dict(item, models=[], embeddings=[], available=[])
+            key = item.get("api_key")
+            if key and not (_ENV_RE.fullmatch(key) or key.startswith("${STORE:")):
+                # Legacy inline keys must never become catalogue values.
+                result["api_key"] = "${REMOVED}"
             if item["endpoint"].endswith(":11434/v1"):
                 # An installed Ollama tag can still point at a remote model.
                 tags = _request(item, "/api/tags", timeout=timeout)
@@ -373,6 +408,10 @@ def probe(endpoints, timeout=2):
                 except (requests.RequestException, ValueError, OSError, AttributeError, TypeError):
                     pass
             return result
+        except SignInUnavailable:
+            print("Cannot use a local AI sign-in. Unlock the credential store or check Manage sign-ins. "
+                  "No model was run.")
+            return None
         except (requests.RequestException, ValueError, OSError, TypeError):
             return None
 

@@ -19,7 +19,7 @@ def check(cfg):
         resources.check(cfg["_config_path"], cfg["_revision"])
         if cfg.get("_proposal_revision"):
             from core import config
-            current = config.load_config(cfg["_config_path"])
+            current = config.load_config(cfg["_config_path"], services=cfg.get("_credential_services"))
             if current["_proposal_revision"] != cfg["_proposal_revision"]:
                 sys.exit("Settings or credentials changed. Reopen this task.")
 

@@ -75,6 +75,20 @@ def put(path, location, block, ref, secret):
     raise SystemExit(HELP) from None
 
 
+def remove(path, location, block, ref):
+    """Confirm deletion before changing the profile. Never assume a failed read means absent."""
+    try:
+        store = backend()
+        service = identity(path, location, block, ref)
+        store.delete_password(service, "pm-tools")
+        if store.get_password(service, "pm-tools") is None:
+            return
+    except Exception:
+        pass
+    raise SystemExit("Could not confirm removal. Settings unchanged. Check the credential store "
+                     "and use Manage sign-ins to restore access if needed.") from None
+
+
 def discard(path, location, block, ref):
     try:
         backend().delete_password(identity(path, location, block, ref), "pm-tools")

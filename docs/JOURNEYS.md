@@ -11,9 +11,9 @@ In a private terminal, type `pm`. Choose by number or type the name shown. `pm t
 
 ## Change settings or get help
 
-**Change or update settings** opens roles, sign-ins, sources, workstreams, report preferences and local AI. Use **Show or hide commands** to control learning. It starts on. A line under **Running this for you** is already running. Private inputs and approvals can be withheld. **Get help with commands** always comes last.
+**Change or update settings** opens roles, sign-ins, sources, workstreams, report preferences and local AI. For storage details, type `/storage` there and choose **Check settings and storage locations**. This runs `pm maintenance settings` even before you connect Jira. Keep the displayed paths private. Use **Show or hide commands** to control learning. It starts on. A line under **Running this for you** is already running. Private inputs and approvals can be withheld. **Get help with commands** always comes last.
 
-Choose **Review my saved overview** to read saved information without contacting services (`pm overview`). Choose **Review product delivery and risks** for a new product report (`pm task overview`).
+Choose **Find another task**, type `/summary`, then choose **Review my saved overview** to read saved information without contacting services (`pm overview`). Choose **Review product delivery and risks** for a new product report (`pm task overview`).
 
 ## Choose your working role
 

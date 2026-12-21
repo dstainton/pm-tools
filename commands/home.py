@@ -211,7 +211,7 @@ def snapshot(cfg, view):
         return lines, actions
 
 
-def run(explicit, perspective=None):
+def run(explicit, perspective=None, *, journey=False):
     from core import working
     pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
     candidates = [Path(pin).expanduser()] if pin is not None else [
@@ -220,20 +220,16 @@ def run(explicit, perspective=None):
     if path is None:
         if pin is not None:
             sys.exit("Selected settings missing. Check --config or PM_CONFIG. No fallback used.")
+        if journey:
+            print("No project connected. Choose Connect a project for Jira work.")
+            return
         print("Find and complete a task with pm task.")
         print("No project connected. You can read a reviewed report without setup.\n"
               "To work with Jira, have your approved project link ready.\n"
               "Connect and review before saving\n  pm setup --guided\n"
               "Explore offline commands\n  pm help")
         return
-    profile = {"_config_path": str(path)}
-    route = command(profile, "task")
-    if pin is None:
-        print("Choose a task or change working role with pm task in this folder.")
-    elif route:
-        print("Choose a task or change role (pm task)\n" + route)
-    else:
-        print("Use pm task with the same selected profile and folder.")
+    profile = {"_config_path": str(path), "_journey": journey}
     try:
         if not path.is_file():
             raise ValueError
@@ -246,7 +242,7 @@ def run(explicit, perspective=None):
             else:
                 suggest(profile, "Connect a project", "setup --guided")
             return
-        cfg = config.parse_config(raw, str(path))
+        cfg = config.parse_config(raw, str(path), services=("jira", "confluence"))
         if cfg.get("local_only") and not cfg.get("jira"):
             print(working.NAMES[working.resolve(cfg, perspective).effective])
             print("No project connected. Choose Return to saved work for your notes.")
@@ -265,13 +261,24 @@ def run(explicit, perspective=None):
         if role.cover and not perspective:
             print(role.reminder(local))
         print("Connection saved. A credential is unavailable. No evidence shown.")
-        suggest(profile, "Restore sign-in privately", "doctor --guided")
+        if journey:
+            print("Choose Manage sign-ins under Change or update settings.")
+        else:
+            suggest(profile, "Restore sign-in privately", "doctor --guided")
         return
     except (Exception, SystemExit):
         sys.exit("Selected settings incomplete or invalid. Check the file or restore a backup. "
                  "No other settings used. Offline commands: pm help")
     if role.cover and not perspective:
         print(role.reminder(cfg))
+    if not journey and cfg.get("learn_commands", True):
+        route = command(profile, "task")
+        if pin is None:
+            print("Choose a task or change working role with pm task in this folder.")
+        elif route:
+            print("Choose a task or change role (pm task)\n" + route)
+        else:
+            print("Use pm task with the same selected profile and folder.")
     profile.update(cfg)
     profile["_config_path"] = str(path)
     streams = len(cfg["workstreams"])
@@ -315,6 +322,10 @@ def run(explicit, perspective=None):
     choices = {}
     for step in ordered:
         choices.setdefault(step.operation, []).append(step.purpose)
+    if not cfg.get("learn_commands", True):
+        for reasons in list(choices.values())[:2]:
+            print(". ".join(reasons) + ".")
+        return
     if not command(profile, "help"):
         if paths.depends_on_folder(profile):
             print("Storage is relative. Return to the original folder with this profile.")

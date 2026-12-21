@@ -83,6 +83,68 @@ class HybridTests(unittest.TestCase):
                 self.assertFalse(result["conclusions"])
                 self.assertIn("do not establish", str(result["gaps"]))
 
+    def test_relationship_is_about_the_requested_pair(self):
+        for question in ("Are Kestrel and Seabird the same product?",
+                         "Is Kestrel the same as Seabird?",
+                         "Is Seabird another name for Kestrel?",
+                         "Do Kestrel and Seabird mean the same thing?",
+                         "Are ‘Seabird’ & Kestrel synonyms?",
+                         "Is Kestrel also known as Seabird?",
+                         "Is RTO short for Seabird?",
+                         "Are Kestrel, Osprey and Seabird equivalent?"):
+            with self.subTest(question=question):
+                result = answers.ask(self.f.db, self.f.cfg, question, retrieval="lexical")
+                self.assertEqual(result["outcome"], "insufficient")
+                self.assertFalse(result["conclusions"])
+                self.assertTrue(result["citations"])
+        for question in ("Was Kestrel renamed to Osprey?", "Is Osprey another name for Kestrel?",
+                         "Are Seabird & Albatross equivalent?", "Does RTO stand for Recovery Time Objective?"):
+            result = answers.ask(self.f.db, self.f.cfg, question, retrieval="lexical")
+            self.assertIn("date and scope", str(result["conclusions"]), question)
+            self.assertIn("connects", str(result["conclusions"]))
+        limited = answers.ask(self.f.db, self.f.cfg, "Are Kestrel and Osprey equivalent?",
+                              limit=1, retrieval="lexical")
+        self.assertFalse(limited["conclusions"])
+
+    def test_competing_rename_needs_clarification(self):
+        from tests.test_knowledge import page
+        self.f.pages["900"] = page("900", "<p>Kestrel was renamed to Petrel.</p>",
+                                   title="Manual 900", ancestors=[{"id": "10"}])
+        with patch("core.sources.list_confluence_inventory", return_value=(list(self.f.pages.values()), False)):
+            self.assertEqual(self.f.sync("confluence")["status"], "complete")
+        result = answers.ask(self.f.db, self.f.cfg, "Are Kestrel and Osprey equivalent?", retrieval="lexical")
+        self.assertEqual(result["outcome"], "insufficient")
+        self.assertFalse(result["conclusions"])
+        self.assertIn("clarify", str(result["gaps"]))
+
+    def test_relationship_survives_hybrid_fallback_and_saved_replay(self):
+        import pm
+        from commands import knowledge as cli
+        question = "Is Seabird another name for Kestrel?"
+
+        def run(*words):
+            output = io.StringIO()
+            with redirect_stdout(output), redirect_stderr(io.StringIO()):
+                cli.run(self.f.cfg, pm.build_parser().parse_args(["knowledge", *words]))
+            return output.getvalue()
+
+        self.f.cfg["knowledge"] = {"allow_embeddings": True}
+        with patch.object(vectors, "encode", side_effect=lambda cfg, batch: [[1, 0] for _ in batch]):
+            result = json.loads(run("ask", question, "--hybrid", "--save", "pair", "--json"))
+            self.assertEqual(result["retrieval"], "hybrid")
+            self.assertEqual(result["outcome"], "insufficient")
+            self.assertFalse(result["conclusions"])
+        with patch.object(vectors, "encode", side_effect=requests.Timeout):
+            replay = json.loads(run("resume", "pair", "--json"))
+            self.assertTrue(replay["fallback"])
+            self.assertEqual(replay["outcome"], "insufficient")
+            self.assertFalse(replay["conclusions"])
+        shown = run("ask", "Was Kestrel renamed to Osprey?", "--lexical")
+        for phrase in ("connects", "renamed", "Reference [1]", "Revision", "https://", "JSON"):
+            self.assertIn(phrase, shown)
+        self.assertNotRegex(shown, r"[a-f0-9]{64}")
+        self.assertRegex(replay["citations"][0]["reference"], r"^[a-f0-9]{64}$")
+
     def test_auto_fallback_preserves_calculations_and_withholds_unverified_sources(self):
         self.f.cfg["knowledge"] = {"allow_embeddings": True}
         self.f.cfg["classification"] = dict(endpoint="https://outside.example/v1/embeddings", model="test")

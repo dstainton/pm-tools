@@ -272,7 +272,7 @@ def run(explicit, args):
     cfg = preferences.profile(explicit)
     override = args.view or args.perspective
     role = working.resolve(cfg, override)
-    connected = bool((cfg.get("jira") or {}).get("project"))
+    connected = preferences.has_project(cfg)
     if interactive and not args.intent:
         if not cfg.get("perspective") and not override and not role.active:
             print("General shows tasks for several roles. Choose a role in settings to put your work first.")
@@ -318,7 +318,7 @@ def run(explicit, args):
         print("This task needs Jira. Connect the project to continue.")
         invoke(cfg, "setup", "--guided", "--connect-only")
         cfg = preferences.profile(explicit)
-        if not cfg.get("jira", {}).get("project"):
+        if not preferences.has_project(cfg):
             return
     if key in ("saved", "notes", "commitments", "drafts", "signin", "investigate", "refresh",
                "schedule", "action", "model", "repair") and not interactive:
@@ -346,9 +346,11 @@ def run(explicit, args):
         cfg = preferences.profile(explicit)
         if not cfg["workstreams"]:
             return
-    cfg = credentials.load(cfg["_config_path"], expected=cfg["_revision"], resume_read=True)
+    # The selected command checks any further credentials it actually needs.
+    cfg = credentials.load(cfg["_config_path"], expected=cfg["_revision"], resume_read=True,
+                           services=("jira",))
     if key == "refresh":
-        return intentions.refresh(cfg)
+        return maintenance.finish_check(intentions.refresh(cfg))
     if key == "schedule":
         return maintenance.action(cfg, "timer", [], {})
     if key == "action":

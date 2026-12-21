@@ -11,6 +11,12 @@ from commands import credentials, maintenance
 from core import config, migrations, paths, resources
 
 
+def has_project(cfg):
+    """A saved scope is distinct from a successful live connection."""
+    from core import knowledge_sources
+    return bool(cfg.get("jira") and (knowledge_sources.projects(cfg) or cfg.get("workstreams")))
+
+
 def profile(explicit):
     """Resolve like the dispatcher. Never create settings to open a menu."""
     import pm
@@ -22,7 +28,10 @@ def profile(explicit):
     if raw is None or migrations.is_starter(raw):
         return {"_config_path": str(path), "_revision": resources.revision(path),
                 "_starter": True, "workstreams": []}
-    return config.parse_config(raw, path, local=True)
+    cfg = config.parse_config(raw, path, local=True)
+    cfg["_selection"] = ("--config" if explicit is not None else "PM_CONFIG" if pin is not None
+                         else "home" if path == home else "working folder")
+    return cfg
 
 
 def automatic_local(cfg):
@@ -103,7 +112,7 @@ def show(cfg, words):
 
 def settings(cfg):
     from commands.maintenance import choose, invoke
-    connected = bool(cfg.get("jira", {}).get("project"))
+    connected = has_project(cfg)
     rows = [("Choose my working role", "role"), ("Show or hide commands", "learning"),
             ("Connect Jira or change project settings", "setup"),
             ("Manage sign-ins and move passwords out of settings", "signin"),
@@ -116,10 +125,7 @@ def settings(cfg):
         enabled = learning(cfg.get("learn_commands", True))
         return invoke(cfg, "preferences", "--learning", "on" if enabled else "off")
     if choice == "details":
-        print("Settings file", cfg["_config_path"])
-        print("Personal files", paths.local_dir(cfg))
-        print("Inbox", paths.shared_dir(cfg))
-        return
+        return invoke(cfg, "maintenance", "settings")
     if choice == "role":
         return invoke(cfg, "role")
     if choice == "setup":
@@ -128,7 +134,7 @@ def settings(cfg):
         print("Connect your project to continue. You can cancel without saving.")
         invoke(cfg, "setup", "--guided", "--connect-only")
         cfg = profile(cfg["_config_path"] if cfg["_revision"] else None)
-        if not (cfg.get("jira") or {}).get("project"):
+        if not has_project(cfg):
             return
     if choice == "signin":
         return invoke(cfg, "signin")

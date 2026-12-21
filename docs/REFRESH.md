@@ -91,7 +91,7 @@ pm knowledge status
 
 Use `recover` for outstanding live checks on one source. The default is up to 200 items and 400 HTTP attempts, including retries. `--pages` from 1 to 100 allows ten items and twenty attempts per unit. A single large history must fit the request budget. Increase the budget only after reviewing the cost. Rerun to continue, or review outstanding checks in Doctor. Exit status is nonzero while checks remain.
 
-Use `--continue` alone or select one source or folder. A sync with incomplete verification, a pending full check or unresolved live checks returns a nonzero exit status. Structured coverage includes `activity`, `detail` and the actual scan mode when known.
+Use `--continue` alone or select one source or folder. **Refresh sources** and **Repair access** use the same result as a direct check. Declining a check leaves the earlier coverage in place. A sync with incomplete verification, a pending full check or unresolved live checks returns a nonzero exit status. Structured coverage includes `activity`, `detail` and the actual scan mode when known.
 
 Choose one target per request. Repeat only the issue option. Jira scopes follow configured workstream membership. Product reads combine the configured member streams. An epic read covers its direct children in the same project. A live Jira selection has a default budget of 20 batches of up to 100 issues. Adjust with `--pages` from 1 to 100. A larger selection stops before downloading issue bodies. A Confluence tree or register is limited to 1,000 pages and existing authorized ancestry. A page URL requires the configured HTTPS site, correct space and stable ID. A broken required root can still prevent a live page read.
 

@@ -284,14 +284,15 @@ def _print_answer(data):
     if scope or data["citations"]:
         print(_safe(f"Scope: {scope or 'configured sources'}. Decision date: {data['as_of']}"))
     for item in data["citations"]:
-        print(_safe(f"[{item['number']}] {item['source']} {item['kind']} {item['source_key']} "
+        print(_safe(f"Reference [{item['number']}] {item['source']} {item['kind']} {item['source_key']} "
                     f"at {item['location']}. Revision {item['revision'] or 'unknown'}"))
         if item["updated_at"]:
             print(_safe(f"Modified {_local_time(item['updated_at'])}"))
         if item["reused_content"]:
             print(_safe("Reused " + item["reused_content"]))
         print(_safe(item["url"]))
-        print("Reference " + item["reference"])
+    if data["citations"]:
+        print("For full records and technical references, use the JSON output for this question.")
     if any("alternate terms" in line for line in data["gaps"]):
         print("Local AI suggested related words. Confirm that they match your question.")
     if data.get("fallback"):
@@ -494,7 +495,7 @@ def run(cfg, args):
                 try:
                     source = maintenance.choose("Which outdated copy would you like to check?",
                                                 [(name, name) for name in stale])
-                    if maintenance.verify(cfg, source):
+                    if maintenance.finish_check(maintenance.verify(cfg, source)):
                         print("Ask the question again to check the new evidence.")
                 except (maintenance.Back, EOFError, KeyboardInterrupt):
                     print("Checks stopped. The answer above used the earlier information.")
@@ -510,6 +511,6 @@ def run(cfg, args):
                 suggest(cfg, "Review verification", "knowledge status --source " + args.source)
             else:
                 suggest(cfg, "Review verification", "knowledge status")
-    if code and not (getattr(args, "journey", False) and "coverage" in data and args.action in ("sync", "recover")):
+    if code:
         sys.exit(code)
     return data

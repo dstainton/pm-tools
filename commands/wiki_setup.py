@@ -105,7 +105,7 @@ def manage(cfg):
         choice = maintenance.choose("This binding", [("Verify current collection", "verify"),
                                                       ("Replace using a link", "replace"), ("Stop binding", "remove")])
         if choice == "verify":
-            return maintenance.verify(cfg, "confluence")
+            return maintenance.finish_check(maintenance.verify(cfg, "confluence"))
         remove = choice == "remove"
     updates = {k: None for k in keys if k in row}
     if remove:

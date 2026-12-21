@@ -8,6 +8,8 @@ For example, Juniper can describe an upcoming routing change without disclosing 
 
 ## Preparing this update for a partner
 
+In `pm`, if the task is missing choose **Find another task**. Type a slash and a word such as `/update`, then choose the number beside the task. Press [M] for another page when offered.
+
 Type `pm`. Choose **Prepare an update**, select the approved work and period, then choose **Partner** and Markdown. Check the disclosure settings, including visible Epics and page labels. Review the actual text and links against the sharing agreement. Keep internal drafts and private preparation separate.
 
 The shortcut is `pm report --facts --audience partner`. Later choose **Return to saved work** and match the partner filename, scope, and date. Approve distribution separately only if every destination is appropriate. A failure preserves the draft. Check delivery before any retry.

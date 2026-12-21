@@ -680,17 +680,18 @@ def _run_registers(args, dest, text):
         print(f"  {note}")
 
 
-def _catalog(text):
+def _catalog(text, path=None):
     from core import config_template as ct
     cfg = ct.load(text)
     settings = local_models.settings(cfg)
     current = cfg.get("model") or {}
     rows = []
     if current.get("endpoint"):
-        rows.append(dict(name="Current", endpoint=current["endpoint"], api_key=current.get("api_key")))
-    rows.extend(settings["endpoints"])
+        rows.append((("model", "api_key"), dict(current, name="Current")))
+    rows.extend((("local_models", "endpoints", i, "api_key"), row)
+                for i, row in enumerate(settings["endpoints"]))
     endpoints = {}
-    for row in rows:
+    for location, row in rows:
         if not isinstance(row, dict) or not row.get("endpoint"):
             continue
         base = sources.models_url(str(row["endpoint"])).removesuffix("/models")
@@ -699,8 +700,12 @@ def _catalog(text):
         if base == "http://127.0.0.1:13305/api/v1":
             # Old catalogues predate the shorter Lemonade base path.
             endpoints.setdefault(local_models.LEMONADE, dict(name="Lemonade", endpoint=local_models.LEMONADE))
-        endpoints.setdefault(base, dict(name=row.get("name") or base, endpoint=base,
-                                        api_key=row.get("api_key") or ""))
+        key = row.get("api_key") or ""
+        item = dict(name=row.get("name") or base, endpoint=base, api_key=key)
+        if key:
+            item["_origin"] = (path, location, row["endpoint"], row.get("email", ""))
+        if base not in endpoints or key and not endpoints[base].get("api_key"):
+            endpoints[base] = item
     return list(endpoints.values()), settings["recommendations"]
 
 
@@ -714,7 +719,7 @@ def _print_scan(found, hw, recommendations, current):
     if current.get("name"):
         print("Current chat model", current["name"], "(keep it if it works)")
     if not found:
-        print("No local server answered.")
+        print("No accessible local server found. Check that the server is running and review its sign-in.")
     else:
         print("Local servers and installed models. Listing does not test generation.")
     for number, provider in enumerate(found, 1):
@@ -838,9 +843,9 @@ def _model_settings(text, values):
     return text
 
 
-def _discover_models(text, interactive, guided=False):
+def _discover_models(text, interactive, guided=False, path=None):
     from core import config_template as ct
-    endpoints, recommendations = _catalog(text)
+    endpoints, recommendations = _catalog(text, path)
     current = ct.load(text).get("model") or {}
     print("Checking local servers and hardware. No model will run.", flush=True)
     found = local_models.probe(endpoints)
@@ -849,7 +854,7 @@ def _discover_models(text, interactive, guided=False):
     if not interactive:
         print("Did not install a local server. Run pm setup --section model in a terminal to choose.")
         return text
-    print("[Enter] keeps current settings. With no model, use pm report --facts and lexical search.")
+    print("[Enter] keeps current settings. Without a model, you can use factual reports and word search.")
     while True:
         retry = "R to scan again, " if guided else ""
         raw = _ask(f"Chat server number, E for embeddings, {retry}I to install a server, or OFF to disable inference: ").lower()
@@ -913,6 +918,15 @@ def _discover_models(text, interactive, guided=False):
             return text
         env = _ask("Retry the variable name or press [Enter] to cancel: ")
         if not env:
+            return text
+    if not env and key:
+        from core import vault
+        if vault.REFERENCE.fullmatch(key):
+            if endpoint != current.get("endpoint") or key != current.get("api_key"):
+                print("This key belongs to another server setting. Supply an approved variable for chat. Nothing saved.")
+                return text
+        elif not key.startswith("${ENV:"):
+            print("Use Manage sign-ins or an approved environment variable first. Nothing saved.")
             return text
     values = {"model.endpoint": endpoint, "model.name": name, "model.api_key": key}
     if "qwen4" in name.lower() or "qwen3.5" in name.lower():
@@ -993,7 +1007,7 @@ def run(args):
     discover = section == "model"
     if discover:
         text = _discover_models(text, interactive and not any(
-            getattr(args, k, None) for k in ("model_endpoint", "model_name", "model_api_key", "model_api_key_env")))
+            getattr(args, k, None) for k in ("model_endpoint", "model_name", "model_api_key", "model_api_key_env")), path=dest)
 
     if interactive and section == "confluence":
         _ask_confluence(text, args)
@@ -1044,7 +1058,8 @@ def run(args):
                 print(f"  Could not list models: {explain(exc)}")
 
     from core.next_steps import suggest
-    suggest({"_config_path": str(dest)}, "Check the selected settings and connections", "doctor")
+    suggest({"_config_path": str(dest), "learn_commands": _loaded(text).get("learn_commands", True)},
+            "Check the selected settings and connections", "doctor")
     if section:
         print(f"Section: {section}")
     if section == "confluence" and not interactive \

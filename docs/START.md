@@ -4,13 +4,23 @@
 
 Type `pm` in a private terminal. To try a task before connecting, choose **Capture a thought**. Use **Return to saved work** to find the note in the same account and folder.
 
-Choose **Connect a project** for Jira work. Paste the approved project URL, verify the destination, enter your email, press [Enter] for private token entry or type the name of a variable supplied by your organization, and review the settings before saving. Press [Enter] to see commands as they run or choose **No, keep them hidden**. You can change this under **Change or update settings**. Stop after connection or approve a local assessment. Choose **Add a product** if useful, then **Add a workstream**. Check membership and approve the daily list to reach Today without another command. [Enter] at the menu finishes setup. `pm setup` and `pm setup --guided` also start this journey.
+If a task is missing, choose **Find another task**. Type a slash and a word such as `/setup` and press [Enter]. Choose the number beside the task. Within a long list, press [M] and [Enter] for the next page. Each number applies only to the page you can see.
+
+## Connect Jira
+
+1. Choose **Connect a project or change scope and sources**. Paste the project link and check the destination before agreeing to connect.
+2. Enter your email. Press [Enter] for private token entry or type the name of the variable supplied by your organization. The program checks access.
+3. If asked whether to learn commands, press [Enter] to see them or choose **No, keep them hidden**. An earlier choice carries over. To change it later choose **Change or update settings**, then **Show or hide commands**.
+4. Review the connection. Approve saving only if the project and sign-in method are correct. A settings update before connection keeps your personal choices. Check locations even before connection under **Change or update settings**. Type `/storage` and choose **Check settings and storage locations**.
+5. Stop there or approve a local assessment. Choose **Add a product** if useful, then **Add a workstream**. Check membership and approve the daily list to open Today. At the setup menu [Enter] finishes setup.
+
+The shortcuts `pm setup` and `pm setup --guided` also start this journey.
 
 To personalize this profile, choose **Try, change, or schedule a working role** in `pm` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
 
 ## Continue from the last saved step
 
-Open `pm` in a private terminal outside the checkout. Choose **Review my saved overview** to check the saved scope and warnings. To change one setting use `pm setup`. [Enter] at a confirmation declines the change. Ctrl+C stops the current step. Check what was saved before repeating a write.
+Open `pm` in a private terminal outside the checkout. Choose **Find another task**, type `/summary`, then choose **Review my saved overview** to check the saved scope and warnings. To change one setting use `pm setup`. [Enter] at a confirmation declines the change. Ctrl+C stops the current step. Check what was saved before repeating a write.
 
 | Where I stopped | What to do now |
 |---|---|
@@ -37,17 +47,21 @@ After a change, run `pm lint --refresh` with a workstream to check the latest va
 
 ## Correct an answer
 
-Try the corrected link, email, short name, or menu number when prompted. If a label has no open matches, check the spelling or choose a component when offered. Setup keeps the workstream name and product while you try again. [Enter] at a numbered menu goes back. Leaving a step discards its unsaved answers.
+Try the corrected link, email, short name, or menu number when prompted. If a label has no open matches, check the spelling or choose a component when offered. Setup keeps the workstream name and product while you try again. At a menu, check the prompt. [Enter] takes the displayed default or leaves a step without a default. Leaving a step discards its unsaved answers.
 
 If no local AI server answers, start an approved server and choose **[R]** to scan again. To keep working without AI, return to setup. An approved download can remain installed if you cancel saving the selection.
 
 ## Restore sign-in
 
-In `pm` choose **Change or update settings**, then **Manage sign-ins**. The shortcut is `pm signin`. In guided Doctor you can also press [S].
+In `pm` choose **Change or update settings**, then **Manage sign-ins and move passwords out of settings**. The shortcut is `pm signin`. In guided Doctor you can also press [S].
 
 For a new secret, select private entry. Check the service, account and address before agreeing to a read. After a successful check approve saving the reference. Windows uses Credential Manager, macOS uses Keychain and Linux needs an unlocked Secret Service. If access fails, unlock the store or ask IT for an approved environment variable.
 
-For an old password or token in settings, choose **Move the existing secret out of the settings file**. Do this separately for each service. Check both Jira and Confluence even if they share a token. Protect old backups and ask the owner about rotation. Removing a stored entry leaves its reference in settings until you provide a replacement. It does not revoke the token at the provider.
+For Jira, Confluence and local AI, select the service. To move a secret already in the file, choose **Move the existing secret out of the settings file**. Check Jira and Confluence separately even if they share a token. A server with a public model list cannot verify a key. For an inline key on that server, choose **Move the same key to an approved variable without contacting the server**. This compares the values locally.
+
+For SharePoint client secrets and Teams publishing links, including older webhook settings, ask your administrator to put the current value in an approved environment variable first. Choose the matching entry and type only the variable name. Review the match before agreeing to replace the value in the file. This check stays on your computer. It cannot confirm access or delivery. Renew an existing variable through your approved secret manager.
+
+After confirmed removal the file marks the sign-in as removed. Replace it before using that service. You can still open Today without local AI. Removal on this device leaves the provider token active. If removal is uncertain, check the store before retrying. Protect old backups and ask the owner about rotation.
 
 With input, output and errors all connected to a private terminal, interactive reads such as `pm today` can restore a missing credential and continue in the selected scope. Writes need separate review. Setup also offers sign-in. The overview withholds findings when a required credential is missing. Guided Doctor can restore the reference separately.
 

@@ -38,7 +38,8 @@ def resume(cfg):
     if maintenance.choose(label, [("Reopen", True), ("Forget this selection", False)]):
         from commands import credentials
         if cfg.get("_config_path"):
-            cfg = credentials.load(cfg["_config_path"], expected=cfg["_revision"], resume_read=True)
+            cfg = credentials.load(cfg["_config_path"], expected=cfg["_revision"], resume_read=True,
+                                   services=("jira", "confluence"))
         if saved_kind == "meeting":
             return maintenance.invoke(cfg, "brief", "--reopen", name)
         return maintenance.invoke(cfg, "knowledge", "resume", name)
@@ -106,11 +107,13 @@ def refresh(cfg):
     print("Live read only. Older conflicting copies will be withheld. No changes to the source.")
     question = setup._ask("Question or words to find ([Enter] for all extracts, [Q] to cancel) ")
     if question.lower() != "q":
+        failed = False
         try:
             maintenance.invoke(cfg, "knowledge", "sync", *flags, "--question=" + question)
         except SystemExit as exc:
             if exc.code != 1:
                 raise
+            failed = True
             print("Live read incomplete. Checking what can be recovered.")
         source = ("files:" + name if kind == "folder" else
                   "confluence" if kind in ("register", "tree") or flags[0].startswith("--page=") else "jira")
@@ -121,3 +124,5 @@ def refresh(cfg):
         if state.get("held"):
             print("Saved investigations still exclude unverified records.")
             print("Review outstanding checks in this profile’s guided Doctor.")
+        if failed:
+            return False

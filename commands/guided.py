@@ -110,15 +110,15 @@ def _retry(message, choices):
     progress.finish()
     if not credentials.private():
         sys.exit(message)
-    return maintenance.choose(message + " [Enter] goes back.", choices)
+    return maintenance.choose(message, choices)
 
 
 def _correct(prompt, check, initial=None):
     """Keep valid answers in the caller. Only request the failing field again."""
     from commands import credentials, maintenance
     while True:
-        answer = initial if initial is not None else setup._ask(prompt + " ([Enter] goes back) ")
-        if not answer and initial is None:
+        answer = initial if initial is not None else setup._ask(prompt + " ([Enter] cancels this step) ")
+        if initial is None and (not answer or answer.casefold() == "q"):
             raise maintenance.Back
         try:
             return check(answer.strip())
@@ -182,7 +182,7 @@ def _start(args, path, original):
                 link = None
                 continue
             if answer not in ("y", "yes"):
-                print("Stopped before sign-in. Nothing saved. Run pm setup --guided to try another link.")
+                print("Stopped before sign-in. Nothing saved.")
                 return False
         email = (_correct("Atlassian email:", _email, email) if interactive else
                  _email(_answer(email, "Atlassian email: ")))
@@ -237,14 +237,28 @@ def _start(args, path, original):
         jira["api_token"] = vault.reference()
     from commands import preferences
     prior = yaml.safe_load(original) if original and not migrations.is_starter(original) else {}
-    profile = {key: prior[key] for key in ("perspective", "acting_role", "learn_commands") if key in prior}
-    if interactive and "learn_commands" not in profile:
-        profile["learn_commands"] = preferences.learning()
+    additions = {}
+    if interactive and "learn_commands" not in prior:
+        additions["learn_commands"] = preferences.learning()
 
     # Keep updates from supplying example field IDs for an unverified site.
     jira.update(story_points_field="", start_date_field="")
-    text = yaml.safe_dump(dict(config_version=migrations.template_version(), jira=jira, **profile),
-                          sort_keys=False) + "workstreams:\n"
+    if prior:
+        from core import config_template
+        # Retain personal folders, earlier approvals, comments and upgrade defaults.
+        text = config_template.remove_key(original.decode("utf-8"), ("local_only",))
+        if text is None:
+            sys.exit("Cannot update these personal settings safely. Nothing saved.")
+        if text and not text.endswith("\n"):
+            text += "\n"
+        text += yaml.safe_dump(dict(jira=jira, **additions), sort_keys=False)
+        expected = dict(prior, jira=jira, **additions)
+        del expected["local_only"]
+        if yaml.safe_load(text) != expected:
+            sys.exit("Cannot preserve the existing settings. Nothing saved.")
+    else:
+        text = yaml.safe_dump(dict(config_version=migrations.template_version(), jira=jira, **additions),
+                              sort_keys=False) + "workstreams:\n"
     preview = [f"Jira: {site}", f"Project: {project}", "Email: [hidden]",
                "Token: [environment variable]" if env else "Keep the token in the operating system credential store."]
     if original is not None and not prior:
@@ -400,6 +414,15 @@ def _portfolio(text, cfg, kind):
             entry["product"] = product
             preview.append(f"Product: {product}")
         project = membership.project_of(cfg, entry)
+        if not project:
+            from core import knowledge_sources
+            from commands import maintenance
+            projects = knowledge_sources.projects(cfg)
+            if not projects:
+                sys.exit("No project is available for this workstream. Check the Jira scope first.")
+            project = projects[0] if len(projects) == 1 else maintenance.choose(
+                "Which Jira project contains this workstream?", [(key, key) for key in projects])
+            entry["project"] = project
         mode, what, value = _group(cfg, entry, project, settings)
         if mode != settings["by"]:
             expected = yaml.safe_load(text)
@@ -557,7 +580,7 @@ def _points(text, cfg):
     from commands import doctor
     current = cfg["jira"].get("story_points_field")
     if current:
-        print("Story points already use", _safe(current), "Check access with pm doctor --guided. Nothing changed.")
+        print("Story points already use", _safe(current), "Choose Repair access to check it. Nothing changed.")
         return
     fields = _read_service(cfg, "Looking for numeric story point fields in Jira",
                            lambda: sources.fetch_fields(cfg["jira"]))
@@ -657,7 +680,8 @@ def _step(args, path, original, kind, onboarding):
     if args.yes or not setup._tty() or (args.project_url and not onboarding and kind is None):
         sys.exit("Settings already exist. Run pm setup --guided interactively to add a scope.")
     resources.editable(path)
-    cfg = credentials.load(path, expected=hashlib.sha256(original).hexdigest())
+    cfg = credentials.load(path, expected=hashlib.sha256(original).hexdigest(),
+                           services=("jira",) if kind == "model" else None)
     if cfg is None:
         return
     original = path.read_bytes()
@@ -665,7 +689,9 @@ def _step(args, path, original, kind, onboarding):
         sys.exit("Settings changed. Reopen guided setup before continuing.")
     if not (cfg.get("jira") or {}).get("base_url"):
         sys.exit("Set up Jira before adding a scope. Nothing saved.")
-    print(_safe(f"Jira project {cfg['jira'].get('project', '')}. "
+    from core import knowledge_sources
+    projects = ", ".join(knowledge_sources.projects(cfg)) or "saved queries"
+    print(_safe(f"Jira scope: {projects}. "
                 f"{len(cfg.get('products') or [])} products and {len(cfg['workstreams'])} workstreams."))
     if onboarding:
         _assessment(cfg)
@@ -734,12 +760,12 @@ def _step(args, path, original, kind, onboarding):
                 sys.exit("Cannot safely reuse this sign-in. Nothing saved.")
     elif kind == "model":
         text = text.replace("\r\n", "\n")
-        updated = setup._discover_models(text, True, guided=True)
+        updated = setup._discover_models(text, True, guided=True, path=path)
         if updated == text:
             return
         from core import vault
         vault.check_edit(yaml.safe_load(text), yaml.safe_load(updated))
-        config.parse_config(updated.encode(), path)
+        config.parse_config(updated.encode(), path, services=("jira", "model"))
         resources.save_settings(path, updated, text, expected=cfg["_revision"])
         print("Model settings saved.")
         return
@@ -748,11 +774,11 @@ def _step(args, path, original, kind, onboarding):
         source = maintenance.choose("Which source may be copied and indexed locally?",
                                     [(s, s) for s in knowledge_sources.configured(cfg)])
         resources.check(path, cfg["_revision"])
-        return maintenance.verify(cfg, source)
+        return maintenance.finish_check(maintenance.verify(cfg, source))
     else:
         return maintenance.action(cfg, kind, [], {})
     if _save(path, original, updated, args, preview, verified_env=verified_env, entry=entry):
-        print("Saved. Run pm to review the current scope.")
+        print("Settings saved.")
         revision = hashlib.sha256(updated.encode()).hexdigest()
         if kind in ("page", "register"):
             maintenance.after_save(cfg, revision, "confluence")
@@ -795,8 +821,7 @@ def run(args, dest):
                 return _perspective(path, original, args)
             existing = yaml.safe_load(original)
             if not (isinstance(existing, dict) and existing.get("local_only") is True
-                    and set(existing) <= {"config_version", "local_only", "workstreams", "perspective",
-                                         "acting_role", "learn_commands"} and not existing.get("workstreams")):
+                    and "jira" not in existing and not existing.get("workstreams")):
                 if getattr(args, "change", None):
                     return _step(args, path, original, args.change, False)
                 return _refine(args, path, original)
@@ -806,13 +831,17 @@ def run(args, dest):
         if saved and not getattr(args, "connect_only", False) and not getattr(args, "section_only", False) and setup._tty() and sys.stdout.isatty() and not args.yes:
             args.project_url = None
             return _refine(args, path, saved, onboarding=True)
-        if saved:
+        if saved and not getattr(args, "journey", False):
             from core.next_steps import suggest
-            suggest({"_config_path": str(path)}, "Assess Jira separately and save a local report", "assess")
-    except maintenance.Back:
-        print("Cancelled this step. Earlier approved settings are unchanged.")
+            suggest({"_config_path": str(path), "learn_commands": yaml.safe_load(saved).get("learn_commands", True)},
+                    "Assess Jira separately and save a local report", "assess")
+    except maintenance.Back as stop:
+        if not stop.args:
+            print("Cancelled this step. No further changes made.")
     except (EOFError, KeyboardInterrupt):
-        sys.exit("Setup stopped. Earlier approved steps remain saved. Resume with pm setup --guided.")
+        if path.exists():
+            sys.exit("Setup stopped. Earlier approved settings remain available.")
+        sys.exit("Setup stopped. No settings saved.")
     except diagnostics.InputError as error:
         sys.exit(str(error))
     except ValueError:

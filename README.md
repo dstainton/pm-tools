@@ -7,7 +7,7 @@
 
 pm-tools helps delivery teams turn Jira work, project documents and personal reminders into plans and updates. It runs in a terminal, the window where you type commands. You can use it to prepare a meeting, check what changed or find the evidence behind a decision.
 
-**Before Sprint Planning**, for example, you want to know which stories need attention. Type `pm`, choose **Prepare for Sprint Planning** and select your team. You get a plan grouped by Epic. One story might lack an estimate. Another might belong to two teams. Check missing information and discuss the risks before committing.
+**Before Sprint Planning**, for example, you want to know which stories need attention. With a project and workstream connected, type `pm`. If planning is missing, choose **Find another task** and type `/planning`. Choose **Prepare for Sprint Planning** and select your team. You get a plan grouped by Epic. One story might lack an estimate. Another might belong to two teams. Check missing information and discuss the risks before committing.
 
 **Reading a report?** You need only the reviewed file. Check its dates, scope and missing sources. If a register was unavailable, ask the author to confirm outstanding decisions. [Leadership guide](docs/roles/leadership.md) · [Partner guide](docs/roles/partner.md)
 
@@ -31,9 +31,9 @@ pm
 
 At **What would you like to accomplish?**, type a number and press **[Enter]**. To try a small task, choose **Capture a thought**. Check where the note will go and enter “Confirm the routing decision”. Run `pm` again and choose **Return to saved work** to find it or add a reminder.
 
-For project work, choose **Connect a project**. Check the site and project before signing in. You can keep the token in your operating system’s credential store or use a variable supplied by your organization. Never put a token in a command.
+For project work, choose **Connect a project or change scope and sources**. If you cannot see it, choose **Find another task** and type `/setup`. Check the site and project before signing in. You can keep the token in your operating system’s credential store or use a variable supplied by your organization. Never put a token in a command.
 
-Review the verified connection before saving. You can assess the project now or stop there. For team planning, add a workstream, a group of related issues. Check which issues match, then open Today to see your priorities. [First session and recovery](docs/START.md)
+After verification, choose whether to see commands if asked. Review the connection before saving. You can assess the project now or stop there. For team planning, add a workstream, a group of related issues. Check which issues match, then open Today to see your priorities. [First session and recovery](docs/START.md)
 
 ## Everyday work
 

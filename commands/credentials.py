@@ -92,7 +92,7 @@ def _probe_block(proposal, path, location):
     A second missing sign-in (often the same variable in Confluence) must
     neither block Jira repair nor receive the proposed Jira credential.
     Substitute inert markers for those other slots only in this local copy.
-    The unchanged strict loader gates entry into every operational command.
+    Operational reads still require the credentials for their selected services.
     """
     while True:
         try:
@@ -144,7 +144,7 @@ def _verify(service, block):
                 raise
         else:
             sys.exit("This model list is public. It cannot verify a key. Restore the existing "
-                     "variable with your approved tool and reopen Doctor. Nothing saved.")
+                     "variable or move the same inline key to an approved variable in Manage sign-ins. Nothing saved.")
         ids = sources.fetch_model_ids(block["endpoint"], block["api_key"], direct=True)
         if not ids or service == "model" and block.get("name") and block["name"] not in ids:
             raise diagnostics.Fault("missing")
@@ -159,22 +159,64 @@ def _verify(service, block):
             sys.exit("Jira returned a different project. Nothing saved. Confirm the project with its owner.")
 
 
+def _move_to_variable(path, original, location, current, start, end):
+    """Compare locally. Never call a webhook or request additional permissions."""
+    label = config.ENV_ONLY.get(location) or NAMES[location[0]]
+    print(f"{label}. Use an approved environment variable. "
+          "Ask your administrator to set it to the existing value. No service will be contacted.")
+    if REFERENCE.fullmatch(current):
+        print("Restore or renew the existing variable with your approved secret manager.")
+        return False
+    name = setup._ask("Enter the variable name only. Press [Enter] to cancel. ")
+    if not name:
+        return False
+    if (not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or not current.strip()
+            or "${" in current or os.getenv(name) != current):
+        sys.exit("The variable must contain the same value. Check with your administrator. Nothing saved.")
+    if not maintenance.consent(f"The values match. Replace only the {label} with a reference?"):
+        return False
+    ref = "${ENV:" + name + "}"
+    proposal = original.decode()[:start] + json.dumps(ref) + original.decode()[end:]
+    expected = yaml.safe_load(original)
+    _at(expected, location[:-1])[location[-1]] = ref
+    if yaml.safe_load(proposal) != expected:
+        sys.exit(STOP)
+    config.parse_config(proposal.encode(), path, local=True)
+    revision = hashlib.sha256(original).hexdigest()
+    with resources.guard(path):
+        resources.editable(path)
+        with resources.replacement(path, newline="") as output:
+            output.write(proposal)
+            resources.check(path, revision)
+            if os.getenv(name) != current:
+                sys.exit("Variable changed. Nothing saved.")
+    print("Reference saved. Service access was not tested.")
+    return hashlib.sha256(proposal.encode()).hexdigest()
+
+
 def _repair(path, original, location):
     service = location[0]
-    label = NAMES[service]
+    label = NAMES.get(service)
     text = original.decode("utf-8")
     data = yaml.safe_load(text)
     current = _at(data, location)
     start, end = _scalar(text, location)
     if not isinstance(current, str) or ("${ENV:" in current and not REFERENCE.fullmatch(current)):
         sys.exit(STOP)
+    if location in config.ENV_ONLY:
+        return _move_to_variable(path, original, location, current, start, end)
+    removed = current == config.REMOVED
     ref = REFERENCE.fullmatch(current)
     variable = ref[1] if ref else None
     stored = vault.REFERENCE.fullmatch(current)
     store = ("operating system credential store" if stored else
              f"environment variable {variable}" if ref else "private settings file")
     revision = hashlib.sha256(original).hexdigest()
-    print(f"{label} sign-in uses the {store}.")
+    if removed:
+        store = "removed sign-in"
+        print(f"{label} sign-in was removed. Choose a replacement.")
+    else:
+        print(f"{label} sign-in uses the {store}.")
     if variable:
         print("Restore or renew it under the same name using your approved secret manager. "
               "If it requires a new terminal, reopen this command there. Never type a secret into a command.")
@@ -187,20 +229,37 @@ def _repair(path, original, location):
         choices = [("Retry with the current credential", "retry"),
                    ("Use a replacement from an approved environment variable", "replace"),
                    ("Enter a new secret privately and keep it in the system credential store", "new")]
-        if not current:
+        if not current or removed:
             choices.pop(0)
-        if not ref and not stored and current:
+        if not ref and not stored and current and not removed:
             choices.append(("Move the existing secret out of the settings file", "move"))
+            if service in ("model", "local_models"):
+                choices.append(("Move the same key to an approved variable without contacting the server", "variable"))
         if stored:
             choices.append(("Remove this stored sign-in from this device", "remove"))
         action = maintenance.choose(f"{label} sign-in", choices)
+        if action == "variable":
+            return _move_to_variable(path, original, location, current, start, end)
         if action == "remove":
             if not maintenance.consent("Delete this entry? You will need to replace it before using this service."):
                 return False
+            proposal = text[:start] + json.dumps(config.REMOVED) + text[end:]
+            expected = yaml.safe_load(original)
+            _at(expected, location[:-1])[location[-1]] = config.REMOVED
+            if yaml.safe_load(proposal) != expected:
+                sys.exit(STOP)
+            config.parse_config(proposal.encode(), path, local=True)
             with resources.guard(path):
-                resources.check(path, revision)
-                vault.discard(path, location, _at(data, location[:-1]), current)
-            print("Use Manage sign-ins to provide a replacement. Other profiles are unchanged.")
+                resources.editable(path)
+                try:
+                    with resources.replacement(path, newline="") as output:
+                        output.write(proposal)
+                        resources.check(path, revision)
+                        vault.remove(path, location, _at(data, location[:-1]), current)
+                        resources.check(path, revision)
+                except OSError:
+                    sys.exit("Check the credential store before retrying. The profile could not be updated.")
+            print("Sign-in removed. Use Manage sign-ins to provide a replacement. Other profiles are unchanged.")
             return "removed"
         secret = None
         if action in ("new", "move"):
@@ -301,6 +360,13 @@ def run(path, revision, location=None):
             for index, endpoint in enumerate((data.get("local_models") or {}).get("endpoints") or []):
                 if endpoint.get("api_key"):
                     choices.append((f"Local AI server {index + 1}", ("local_models", "endpoints", index, "api_key")))
+            for location, label in config.ENV_ONLY.items():
+                try:
+                    value = _at(data, location)
+                except (KeyError, TypeError):
+                    continue
+                if isinstance(value, str) and value and not value.startswith("<YOUR_"):
+                    choices.append((label, location))
             if not choices:
                 print("No saved sign-ins. Connect Jira with pm setup --guided.")
                 return False
@@ -318,11 +384,11 @@ def run(path, revision, location=None):
     return False
 
 
-def load(path, expected=None, resume_read=False):
+def load(path, expected=None, resume_read=False, services=None):
     repaired = False
     while True:
         try:
-            cfg = config.load_config(path)
+            cfg = config.load_config(path, services=services)
         except config.MissingCredential as issue:
             if not private():
                 raise

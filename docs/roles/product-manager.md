@@ -18,6 +18,6 @@ Choose **Capture a commitment or follow-up** to capture a follow-up immediately.
 
 ## Explain a risk to leadership
 
-Choose **Prepare an update**, Routing, the period, Leadership, and Markdown. Review delivery risks, dates, decision requests, and omissions. An unavailable register leaves approval unresolved. Return to the draft through **Saved work**. Check the actual recipients and destinations before approving distribution. Check the dates first. A direct draft for the Sprint still open in Jira is `pm report --sprint --workstream RT --facts --audience leadership`.
+Choose **Prepare an update**, Routing, the period, Leadership, and Markdown. Review delivery risks, dates, decision requests, and omissions. An unavailable register leaves approval unresolved. Return to the draft through **Return to saved work**. Check the actual recipients and destinations before approving distribution. Check the dates first. A direct draft for the Sprint still open in Jira is `pm report --sprint --workstream RT --facts --audience leadership`.
 
 [Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

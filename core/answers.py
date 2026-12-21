@@ -580,19 +580,20 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         gaps.append("Search or relationship checks were bounded. Inspect direct matches and linked records.")
     if capped and len(cites) == limit and limit < 50:
         result["next_action"] = f"Inspect more with --limit {min(50, limit+5)} or use pm knowledge show REFERENCE."
-    # Two separate renames are not evidence that the requested names coincide.
-    # This can only withhold a conclusion, never promote a search match.
-    comparison = re.fullmatch(r"\s*are (.+?) and (.+?) (?:the same(?: thing)?|equivalent)\s*\??\s*",
-                              question, re.I)
-    if comparison:
-        requested = {name.strip().casefold() for name in comparison.groups()}
-        linked = any({a.casefold(), b.casefold()} == requested
-                     for c in cites if c["kind"] == "page" and not c["body_empty"]
-                     for a, b in reasoning.aliases(c["quote"], terms))
-        if not linked or not result["conclusions"]:
+    links = reasoning.relationship(question, terms, cites)
+    if links is not None:
+        # Neither a separate decision nor two independent aliases answer this question.
+        if not links or not verified or clipped or issues or clarify or any(
+                c["properties"].get("Supersedes") or c["properties"].get("Superseded by") for c in cites):
             result.update(outcome="insufficient", conclusions=[],
                           next_action="Check an approved glossary or confirm the names with the owner.")
             gaps.append("The reviewed records do not establish that these names refer to the same thing.")
+        else:
+            number, (first, second) = next(iter(links.items()))
+            result["conclusions"] = [
+                f"[{number}] connects {first} to {second}.",
+                "Check the date and scope before treating these names as interchangeable today.",
+            ]
     if result["outcome"] == "answer":
         result["basis"] = "comparison" if result["conclusions"] else "extracts"
         result["next_action"] = "Verify the cited record with pm knowledge show REFERENCE."

@@ -86,6 +86,42 @@ class Installation(unittest.TestCase):
                 call.assert_not_called()
                 self.assertEqual(self.before, self.snapshot())
 
+    def test_documented_installation_routes(self):
+        import shlex
+        guide = (Path(__file__).resolve().parents[1] / "INSTALL.md").read_text(encoding="utf8")
+        for target in ("release", "main", "branch feat/product-wide-usability-realignment"):
+            for existing in (False, True):
+                for preview in (False, True):
+                    shell = "python3 pm_install.py --" + target
+                    powershell = ".\\install.ps1 -" + target.split()[0].title() + target[len(target.split()[0]):]
+                    if existing:
+                        shell += " --replace"
+                        powershell += " -Replace"
+                        if target == "release":
+                            shell += " --code-only"
+                            powershell += " -CodeOnly"
+                    if preview:
+                        shell += " --dry-run"
+                        powershell += " -Preview"
+                    for command in (shell, powershell):
+                        self.assertIn("\x60" + command + "\x60", guide)
+                    name = None if target == "release" else target.split()[-1]
+                    current = {"package_version": "0.18.0"} if existing else {}
+                    with patch("sys.argv", shlex.split(shell)[1:]), patch("sys.stdin", Terminal()), \
+                            patch("pm_install.backend_args"), patch("pm_install.ownership", return_value=(self.root, current)), \
+                            patch("pm_install.resolve", return_value=(name or "v0.18.0", "a"*40)) as resolve, \
+                            patch("pm_install.prepare", return_value=(self.root / "wheel", "digest")), \
+                            patch("pm_install.install") as install, patch("pm_install.location", return_value=self.root), \
+                            patch("subprocess.call", return_value=0), patch("shutil.which", return_value="pipx"), \
+                            patch("builtins.input", return_value="y") as approve:
+                        pm_install.main()
+                        resolve.assert_called_once_with(name)
+                        self.assertEqual(approve.called, not preview)
+                        self.assertEqual(install.called, not preview)
+                        if not preview:
+                            self.assertEqual(install.call_args.kwargs["replace"], existing)
+        self.assertEqual(self.before, self.snapshot())
+
     def test_migration_uses_exact_file_and_recovers_with_same_profile(self):
         original = subprocess.call
 

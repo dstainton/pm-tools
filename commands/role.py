@@ -81,8 +81,8 @@ def run(path, args):
     if mode == "once":
         if raw is None:
             print("Your role for this visit is " + NAMES[name] + ".")
-            return home.run(None, name)
-        return home.run(str(path), name)
+            return home.run(None, name, journey=args.journey)
+        return home.run(str(path), name, journey=args.journey)
     if not interactive and not args.yes:
         sys.exit("Review the role change in a terminal or explicitly confirm with --yes.")
     def save(key, value, message):

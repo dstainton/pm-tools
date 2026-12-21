@@ -377,10 +377,12 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
         review.say(f"Added {len(fill[0])} missing setting"
                    f"{'s' if len(fill[0]) != 1 else ''} with the shipped default "
                    "first. Each one is in the list.")
+    learning = ct.load(text).get("learn_commands", True)
     if not queue:
         review.say("Nothing to review: the config has every setting this version "
                    "ships, and no shipped default has changed since your last review.")
-        review.say("Step through every setting:  pm setup --review --all")
+        if learning:
+            review.say("Step through every setting:  pm setup --review --all")
     else:
         review.say(f"Reviewing {path}. [Enter] keeps what the file has.")
     finished = True
@@ -389,7 +391,7 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
     except Stop:
         finished = False
         review.say("")
-        review.say("Stopped. Your answers so far are saved; the rest stay on the list.")
+        review.say("Stopped the review. Unreviewed settings stay on the list.")
     except KeyboardInterrupt:
         print("\nStopped. Nothing was written.", file=out)
         sys.exit(1)
@@ -421,6 +423,8 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
             health.remember(cfg, review=not finished)
     except (OSError, SystemExit, ValueError):
         review.say("Check the saved configuration before verification.")
+    if not learning:
+        return
     from core.next_steps import command
     follow = command({"_config_path": path}, "doctor --guided")
     review.say(f"Next: {follow}" if follow else "Use guided Doctor with this same profile.")

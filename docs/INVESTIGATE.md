@@ -84,6 +84,10 @@ In `pm task investigate`, approved search by meaning runs automatically when ava
 
 Try the question again without `--lexical`. Check which search method ran and any fallback.
 An authorized chat model can suggest alternate terms after a miss with `--assist`.
+For example, a record says Kestrel became Osprey. A second says Seabird became Albatross. Those records do not establish that Kestrel and Seabird are the same product. Check the numbered extracts, dates and sources. Even a documented rename may describe only a past relationship.
+
+To see full technical references, including the record identifier, use structured output in a private terminal. For example, `pm knowledge ask "Was Kestrel renamed to Osprey?" --lexical --json` uses the local word search. The result includes a `reference` field for each citation. Keep the output private.
+
 The answer still uses source extracts and [fixed comparison rules](decisions/0003-hybrid-knowledge.md).
 For drafting, try `pm refine` with a workstream, or `pm inbox --suggest` only if your notes may go to that model.
 Review suggestions before any changes. [Search controls and retention](REFERENCE.md#search-approved-evidence)
