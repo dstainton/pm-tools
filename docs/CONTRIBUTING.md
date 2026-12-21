@@ -1,5 +1,7 @@
 # Working on pm-tools
 
+Review every user-visible change against [our plain language standard](PLAIN-LANGUAGE.md) and the [command boundary](ARCHITECTURE.md#commands-and-guided-work). Check the README, online and role guides, help, installation examples, prompts, reports and recovery with the same version. Include before and after evidence for ordinary use and regression coverage for preserved outcomes. Test optional command learning both ways. Use only synthetic credentials and check stored and displayed output for leaks.
+
 For substantial changes reproduce the same task before and after. Record [effort and completion](ACCESSIBILITY.md), including recovery. Preserve established outcome tests. Explain any replacement, show equivalent protection and obtain owner approval for additional effort. A passing parser or test count alone cannot show usability.
 
 For journey changes, run `python -m unittest tests.test_journeys tests.test_task_safety tests.test_journey_corrections tests.test_outcomes` before the full suite. Verify the same outcomes from an installed wheel outside the checkout. Begin with `pm`, use disposable profiles and synthetic services, and inspect actual files, targets, and approvals. Record missing human or platform evidence separately.

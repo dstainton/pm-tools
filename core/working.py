@@ -36,6 +36,8 @@ class Role(NamedTuple):
         from core.next_steps import command
         route = command(cfg or {}, "role back")
         end = "Return or cancel with " + route if route else "Use pm role back in this profile and folder."
+        if cfg and cfg.get("learn_commands") is False:
+            end = "To end coverage early, choose your working role in settings."
         return (f"{label} {NAMES[self.cover]} from {self.start} {when}.\n"
                 f"Usual role: {NAMES[self.usual]}. {end}")
 

@@ -36,14 +36,14 @@ def configure(cfg, args, index=None, remove=False):
                 sys.exit("Cancelled. Nothing saved.")
             return answer or str(default)
 
-        print("Enter keeps the suggested value. Type q to cancel.")
+        print("[Enter] keeps the suggested value. Type [Q] to cancel.")
         folder = Path(os.path.expanduser(ask("Local or UNC folder", old.get("path", "")).strip('"')))
         name = old.get("name") or ask("Recognizable name", folder.name)
         if not old and "files:" + name in file_sources.roots(cfg):
             raise InputError("Choose a distinct source name.")
         root = dict(old or dict(product=None, workstream=None, project="", formats=list(file_sources.FORMATS),
                                 exclude=[], max_files=1000, max_mb=8), path=str(folder), name=name)
-        if ask("Change organizational scope or advanced limits? [y/N]").lower() in ("y", "yes"):
+        if ask("Change organizational scope or advanced limits? Press [Y] for yes or [Enter] for no.").lower() in ("y", "yes"):
             kind, code = guided._scope(cfg)
             root.update(product=code if kind == "product" else None,
                         workstream=code if kind == "workstream" else None)
@@ -60,7 +60,7 @@ def configure(cfg, args, index=None, remove=False):
                     value = ask(prompt, root[key])
                     if value.isdecimal() and len(value) <= 5 and 1 <= int(value) <= maximum:
                         return int(value)
-                    print(f"Choose a number from 1 to {maximum} or q to cancel. Nothing saved.")
+                    print(f"Choose a number from 1 to {maximum} or [Q] to cancel. Nothing saved.")
 
             root["max_files"] = limit("Maximum files", "max_files", 10000)
             root["max_mb"] = limit("Maximum MiB per file", "max_mb", 32)

@@ -39,6 +39,8 @@ class Overview(unittest.TestCase):
         with patch("commands.credentials.private", return_value=True), redirect_stdout(out), \
                 patch("builtins.input", side_effect=AssertionError("unexpected prompt")), \
                 patch.object(sys, "argv", ["pm-tools", "--advanced"]):
+            if not words or words[0] == "--perspective":
+                words = [*words, "overview"]
             pm._main(["--config", str(path or self.path), *words])
         return out.getvalue()
 
@@ -96,7 +98,7 @@ class Overview(unittest.TestCase):
         self.path.write_text(self.path.read_text() + "role: partner\n")
         for view in ("scrum-master", "analyst"):
             with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", return_value="y"):
-                self.cli("setup", "--perspective", view)
+                self.cli("setup", "--perspective", view, "--yes")
             self.assertIn(home.VIEWS[view][0], self.cli())
             self.assertIn("marked blocked", self.cli("--perspective", "developer"))
             cfg = config.load_config(self.path)
@@ -217,14 +219,14 @@ class Overview(unittest.TestCase):
                     os.environ.pop("PM_CONFIG", None)
                     out = io.StringIO()
                     with redirect_stdout(out):
-                        pm._main(["setup", "--perspective", "analyst"])
+                        pm._main(["setup", "--perspective", "analyst", "--yes"])
                     self.assertEqual(personal.read_bytes(), original)
                     self.assertEqual(config.load_config(working)["perspective"], "analyst")
                     self.assertIn("Business analyst", self.cli(path=working))
-                    self.assertIn(str(working), out.getvalue())
+                    self.assertNotIn(str(working), out.getvalue())
                     self.assertIn(str(self.path), self.cli("help", "roles"))
                     os.environ["PM_CONFIG"] = str(personal)
-                    pm._main(["setup", "--perspective", "developer"])
+                    pm._main(["setup", "--perspective", "developer", "--yes"])
                     self.assertEqual(config.load_config(personal)["perspective"], "developer")
                     self.assertEqual(config.load_config(working)["role"], "partner")
             finally:

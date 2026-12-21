@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import yaml
 
 from commands import guided, maintenance, setup
-from core import (config_patch, confluence_tree as tree, discovery_inventory, knowledge,
+from core import (config, config_patch, confluence_tree as tree, discovery_inventory, knowledge,
                   registers, resources, sources)
 
 
@@ -77,8 +77,9 @@ def manage(cfg):
                                              ("Add an independent collection tree", "scopes")])
     if not (cfg.get("confluence") or {}).get("base_url"):
         if mode in ("add", "registers"):
-            updated, preview = guided._documentation(text, cfg, "register" if mode == "registers" else "page")
-            return _commit(cfg, path, original, updated, preview)
+            # First connection must follow the same verified, service-specific
+            # credential save as initial setup. Never copy Jira's stored value.
+            return maintenance.invoke(cfg, "setup", "--change", "register" if mode == "registers" else "page")
         sys.exit("Add a team page first to confirm the Confluence connection.")
     if mode in ("add", "edit"):
         kind, index = _select(cfg)
@@ -104,7 +105,7 @@ def manage(cfg):
         choice = maintenance.choose("This binding", [("Verify current collection", "verify"),
                                                       ("Replace using a link", "replace"), ("Stop binding", "remove")])
         if choice == "verify":
-            return maintenance.verify(cfg, "confluence")
+            return maintenance.finish_check(maintenance.verify(cfg, "confluence"))
         remove = choice == "remove"
     updates = {k: None for k in keys if k in row}
     if remove:
@@ -115,6 +116,7 @@ def manage(cfg):
         if kind == "team":
             updates["space"] = None
     else:
+        config.require(cfg, "confluence")
         url = setup._ask("Paste the full page or folder URL ")
         space, pid, title = resolve(cfg, url, _parent(cfg, kind, row))
         preview.append(f"Collect {title} in {space}, stable ID {pid}, including authorized descendants.")

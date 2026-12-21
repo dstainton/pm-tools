@@ -199,7 +199,7 @@ def announce(model_cfg, count, what):
         minutes = max(1, int(round(count * seconds / 60.0)))
         when = f", {measured}" if measured else ""
         print(f"{what} — {count} {noun}. "
-              f"Last measured: {seconds:.0f}s per call (pm doctor{when}). "
+              f"Last measured: {seconds:.0f}s per call (Doctor{when}). "
               f"Estimate: ~{minutes} minute{'s' if minutes != 1 else ''}.")
     else:
         print(f"{what} — {count} {noun}. "
@@ -250,7 +250,7 @@ def optional_drafting(cfg, args):
     """Keep failure state local to one report or meeting preparation."""
     model_cfg = dict(cfg.get("model") or {})
     model_cfg["_optional"] = True
-    model_cfg["_facts"] = bool(getattr(args, "facts", False) or model_cfg.get("endpoint") == ""
+    model_cfg["_facts"] = bool(model_cfg.get("enabled") is False or getattr(args, "facts", False) or model_cfg.get("endpoint") == ""
                                or model_cfg.get("name") == "")
     model_cfg["_unavailable"] = False
     return dict(cfg, model=model_cfg)
@@ -270,6 +270,8 @@ def drafting_notice(cfg):
                 "Verify any earlier drafts against the records. Use --facts to skip drafting.")
     if settings.get("_missing_summaries"):
         return "Some generated page summaries are unavailable. Check the source documents."
+    if settings.get("_optional") and (settings.get("_calls") or settings.get("_cache_hits")):
+        return "AI helped prepare this draft. Check decisions and dates against the original sources."
     return ""
 
 
@@ -295,7 +297,7 @@ def call_model(model_cfg, system_prompt, user_content, temperature=None,
     `pm doctor` passes use_cache=False so a ping times the model itself.
     """
     optional = model_cfg.get("_optional")
-    if not model_cfg.get("endpoint") or not model_cfg.get("name"):
+    if model_cfg.get("enabled") is False or not model_cfg.get("endpoint") or not model_cfg.get("name"):
         return "" if optional else "_The model is off. Run pm setup --section model to enable local chat._"
     if optional and not all(k in model_cfg for k in ("name", "temperature", "max_tokens", "timeout", "endpoint")):
         model_cfg["_unavailable"] = True

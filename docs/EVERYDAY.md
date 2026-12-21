@@ -1,6 +1,6 @@
 # Everyday commands
 
-**Choose by intention.** Open `pm` for current concerns. In `pm task` choose **Review my day**, **Catch up on changes**, or **Triage issues**. Daily priorities and saved commitments can predate the comparison period. Triage has its own numbers. Select the proposal, check the exact payload, and decline or approve. A changed, ambiguous, or replaced action requires a fresh review.
+Type `pm` and choose **Review my day**, **Catch up on changes**, or **Triage issues**. Daily priorities and saved commitments can predate the comparison period. Triage has its own numbers. Select the proposal, check the exact payload, and decline or approve. A changed, ambiguous, or replaced action requires a fresh review.
 
 For a team meeting choose **Prepare for Sprint Planning**, **Prepare for refinement**, or **Prepare for Daily Scrum**. Each produces its own result. [Find the outcome you need](JOURNEYS.md) or use the direct commands below.
 
@@ -13,7 +13,7 @@ Start with `pm`. Use `pm changes` to catch up and `pm knowledge resume` to [reop
 - `pm report` and `pm changes` update memory only after required local files are written. If publishing stops, [check delivery](#check-delivery) before retrying. If saving memory fails, the next run can repeat items. Current register status is separate from period changes. Older open risks and decisions remain visible in internal reports and `pm changes`. Check unfamiliar or missing statuses in Confluence. Each register now checks up to 2,000 accessible pages across dates. At the limit, check Confluence directly. Narrow the register or raise `confluence.catalogue_limit` up to 10,000 and retry. Missing roots or detected limits leave comparison memory unchanged.
 - View stored notes with `pm inbox` without using a model. For drafts on active notes, request `pm inbox --suggest`. Filing with `pm inbox create` still requests a suggestion. Keep notes private. See [inbox recovery](#inbox-recovery) if saving or filing fails.
 
-Use `pm today --guided` to choose work directly. Use `pm task commitment` for a follow-up or `pm task note` for an ordinary thought.
+Choose **Capture a thought** or **Capture a commitment or follow-up** to save something without connecting Jira. Use `pm task commitment` for a follow-up or `pm task note` for an ordinary thought.
 
 After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` for a workstream or `pm assess` for a project.
 
@@ -101,6 +101,8 @@ With an existing snapshot, one flagged reminder and an open decision last edited
 The examples count commands, with mocked source reads. They do not measure elapsed time or human adoption.
 
 ## Director update
+
+Choose **Prepare an update for an audience**, the teams, dates and **Leadership**. Review the file before sending. Read the source warnings first. If the register could not be checked, ask its owner about outstanding decisions. A separate warning about local search tells you what investigations can use. It does not change the coverage of the draft.
 
 Start with `pm report --audience leadership --product JUN`. Replace JUN with your product. Add `--since YYYY-MM-DD` or `--sprint` to revisit a period without updating memory. Use `--refresh` for fresh operational reads.
 

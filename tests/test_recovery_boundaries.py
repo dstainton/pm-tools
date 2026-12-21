@@ -40,6 +40,12 @@ class Installation(unittest.TestCase):
         return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
 
     def test_current_target_never_runs_migrations(self):
+        from core.migrations import bundled_template_path
+        # The simulated pipx prefix must include the installed template too.
+        # A checkout also has a source copy, which can hide a missing fixture.
+        template = self.root / "share" / "pm-tools" / "config.yaml"
+        template.parent.mkdir(parents=True)
+        template.write_bytes(Path(bundled_template_path()).read_bytes())
         (self.root / "pipx_metadata.json").write_text("{}")
         before = self.snapshot()
         current = dict(package_version="0.19.0rc1", _commit="b"*40)
@@ -79,6 +85,42 @@ class Installation(unittest.TestCase):
                 remote.assert_not_called()
                 call.assert_not_called()
                 self.assertEqual(self.before, self.snapshot())
+
+    def test_documented_installation_routes(self):
+        import shlex
+        guide = (Path(__file__).resolve().parents[1] / "INSTALL.md").read_text(encoding="utf8")
+        for target in ("release", "main", "branch main"):
+            for existing in (False, True):
+                for preview in (False, True):
+                    shell = "python3 pm_install.py --" + target
+                    powershell = ".\\install.ps1 -" + target.split()[0].title() + target[len(target.split()[0]):]
+                    if existing:
+                        shell += " --replace"
+                        powershell += " -Replace"
+                        if target == "release":
+                            shell += " --code-only"
+                            powershell += " -CodeOnly"
+                    if preview:
+                        shell += " --dry-run"
+                        powershell += " -Preview"
+                    for command in (shell, powershell):
+                        self.assertIn("\x60" + command + "\x60", guide)
+                    name = None if target == "release" else target.split()[-1]
+                    current = {"package_version": "0.18.0"} if existing else {}
+                    with patch("sys.argv", shlex.split(shell)[1:]), patch("sys.stdin", Terminal()), \
+                            patch("pm_install.backend_args"), patch("pm_install.ownership", return_value=(self.root, current)), \
+                            patch("pm_install.resolve", return_value=(name or "v0.18.0", "a"*40)) as resolve, \
+                            patch("pm_install.prepare", return_value=(self.root / "wheel", "digest")), \
+                            patch("pm_install.install") as install, patch("pm_install.location", return_value=self.root), \
+                            patch("subprocess.call", return_value=0), patch("shutil.which", return_value="pipx"), \
+                            patch("builtins.input", return_value="y") as approve:
+                        pm_install.main()
+                        resolve.assert_called_once_with(name)
+                        self.assertEqual(approve.called, not preview)
+                        self.assertEqual(install.called, not preview)
+                        if not preview:
+                            self.assertEqual(install.call_args.kwargs["replace"], existing)
+        self.assertEqual(self.before, self.snapshot())
 
     def test_migration_uses_exact_file_and_recovers_with_same_profile(self):
         original = subprocess.call
@@ -202,6 +244,8 @@ class PrivateWork(Journey):
                 markdown = md.read_text(encoding="utf8")
                 raw = paired.read_text(encoding="utf8")
                 self.assertEqual("Source coverage incomplete." in markdown, limited)
+                if limited:
+                    self.assertLess(markdown.index("Source coverage incomplete."), markdown.index(marker))
                 self.assertEqual("Source coverage incomplete." in json.loads(raw).get("warnings", []), limited)
                 for document in (markdown, raw):
                     self.assertIn(marker, document)

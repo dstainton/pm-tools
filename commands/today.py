@@ -667,7 +667,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         lines.append("  Readiness unconfirmed." if limited else
                      "  Every in-scope item meets the team's ready agreement.")
     lines.append("")
-    lines.append("`pm do N` previews, then writes after one confirmation.")
+    lines.append("Choose Review a saved daily action to preview a change before approving it.")
     if dependencies is not None:
         lines.append("")
         lines.append("DEPENDENCIES")
@@ -749,12 +749,16 @@ def run_today(cfg, args):
     record["generation"] = artifacts.digest(record)
     save_actions(path, record)
     if not machine:
-        print(f"\nActions saved to {path}.")
+        print("\nActions saved." if cfg.get("_journey") else f"\nActions saved to {path}.")
         _next_actions(cfg, args, bundle, actions)
 
 
 def _next_actions(cfg, args, bundle, actions):
     from core.next_steps import scoped, suggest
+    if actions and not cfg.get("_journey") and cfg.get("learn_commands", True):
+        from core import paths
+        if paths.depends_on_folder(cfg):
+            print("For help with action previews, use pm do --help.")
     if actions and actions[0].get("verified", True) and not bundle.get("jira_limited") and bundle.get("actor", True):
         suggest(cfg, "Preview the first numbered action without sending",
                 f"do {actions[0]['n']} --dry-run")
@@ -875,6 +879,7 @@ def _verified_daily(cfg, saved, action):
 
 
 def run_do(cfg, args, *, expected=None):
+    expected = expected or getattr(args, "selection", None)
     path = settings(cfg)["state_file"]
     revision = resources.revision(path)
     if expected:

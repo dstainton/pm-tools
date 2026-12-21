@@ -163,11 +163,11 @@ class ProfessionalWork(Journey):
         alt.write_bytes(self.file.read_bytes())
         with patch.dict(os.environ, PM_CONFIG=str(alt)), patch("commands.refine._drafts") as model:
             for task in ("planning", "refinement"):
-                result = self.visit(words="task " + task + " -w SDX,ITK")
+                result = self.visit(words="task " + task + " -w SDX,ITK --facts")
                 self.assertNotIn("for a judgement", result)
-                command = next(l for l in result.splitlines() if l.startswith("  pm --config"))
+                command = next(l for l in result.splitlines() if l.startswith("  pm ") and "--workstream" in l)
                 args = pm.build_parser().parse_args(shlex.split(command)[1:])
-                self.assertEqual((args.config_global, args.workstream), (str(alt), "SDX,ITK"))
+                self.assertEqual((pm.resolve_config_path(pm.selected_config(args)), args.workstream), (str(alt), "SDX,ITK"))
                 if task == "refinement":
                     self.assertTrue(args.facts)
             model.assert_not_called()
@@ -191,7 +191,7 @@ class ProfessionalWork(Journey):
             self.assertNotIn("Every in-scope item meets", result)
 
     def test_role_changes_keep_edits_and_recheck_material_settings(self):
-        self.visit("2", "", "", "y", words="role analyst")
+        self.visit("2", "", "", words="role analyst")
         self.visit(words="task refinement -w SDX")
         self.visit(words="triage -w SDX")
         path = next(Path().glob("refine_SDX*.md"))
@@ -201,9 +201,9 @@ class ProfessionalWork(Journey):
         with patch("core.writes.execute") as writer:
             for change in (None, "back", "usual", "expired"):
                 if change == "back":
-                    self.visit("y", words="role back")
+                    self.visit(words="role back")
                 if change == "usual":
-                    self.visit("3", "y", words="role developer")
+                    self.visit("3", words="role developer")
                 if change == "expired":
                     self.settings(acting_role="analyst 2020-01-01 2020-01-02")
                 text = self.visit("1", "yes", "n", words="task drafts")

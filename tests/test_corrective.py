@@ -12,6 +12,14 @@ from core import answers, health, knowledge as k
 from tests import test_knowledge as fixtures, test_file_sources
 
 
+def selected_profile(cfg, folder):
+    from core import config
+    import yaml
+    path = folder / "config.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf8")
+    return config.load_config(path)
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         self.f = f = fixtures.EvidenceTests()
@@ -91,6 +99,9 @@ class Incidents(Case):
         lib = test_file_sources.Library()
         self.addCleanup(lib.doCleanups)
         lib.setUp()
+        lib.cfg["workstreams"][0].update(name="Routing", project="APP", components=["Routing"])
+        lib.cfg["products"][0].update(name="Product")
+        lib.cfg = selected_profile(lib.cfg, lib.folder.parent)
         for i in range(11):
             (lib.folder / f"{i}.txt").write_text("Orchid")
         lib.sync(pages=1)
@@ -233,7 +244,8 @@ class Everyday(Case):
         with patch("commands.setup._ask", side_effect=["1", "APP-1", "meeting"]), \
                 patch("commands.maintenance.invoke") as invoke:
             intentions.refresh(self.cfg)
-        invoke.assert_called_once_with(self.cfg, "knowledge", "sync", "--issue=APP-1", "--question=meeting")
+        self.assertEqual([call.args[1:] for call in invoke.call_args_list], [
+            ("knowledge", "sync", "--issue=APP-1", "--question=meeting"), ("maintenance", "status")])
 
 
 class Diagnostic(Case):
@@ -285,10 +297,11 @@ class Integration(Case):
         private_context.save(self.cfg, "saved", "question", question="Orchid")
         choice, = private_context.catalogue(self.cfg)
         with patch("commands.maintenance.choose", side_effect=["saved", choice, True]), \
-                patch("commands.maintenance.consent", return_value=True), patch("commands.maintenance.invoke") as call:
+                patch("commands.maintenance.consent", return_value=True), patch("commands.maintenance.invoke", side_effect=[
+                    ([choice], [], [], ""), None]) as call:
             intentions.resume(self.cfg)
         self.assertEqual([r.args[1:] for r in call.call_args_list], [
-            ("knowledge", "resume", "saved")])
+            ("saved", "list"), ("knowledge", "resume", "saved")])
 
     def test_inventory_faults_and_sibling_access(self):
         self.f.sync()

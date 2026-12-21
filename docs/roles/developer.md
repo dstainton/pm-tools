@@ -1,14 +1,14 @@
 # Developer
 
-Open `pm` and check coverage. In `pm task` choose **Review my assignments** for the work list, or **Inspect an issue** when you want to follow one item. Use **Find another task** to see additional choices.
+Type `pm` and choose **Review my assignments** for the work list, or **Inspect an issue** when you want to follow one item. Use **Find another task** to see additional choices.
 
 ## Understand an assignment
 
-Choose Routing, then **My assignments** in the inspection task. Select a displayed title. You can finish without copying an issue key. If you choose manual entry, correct a typo, an unknown project, or a key outside the selected scope at the same prompt. Press **q** to leave. Read the status, parent, direct component matches, and blocker marker. APP-17 might have no Routing component but belong through its parent. Check membership rules before moving it. Stop at the detail view. The shortcut with a known key is `pm show APP-17 --workstream RT`.
+Choose Routing, then **My assignments** in the inspection task. Select a displayed title. You can finish without copying an issue key. If you choose manual entry, correct a typo, an unknown project, or a key outside the selected scope at the same prompt. Press **[Q]** to leave. Read the status, parent, direct component matches, and blocker marker. APP-17 might have no Routing component but belong through its parent. Check membership rules before moving it. Stop at the detail view. The shortcut with a known key is `pm show APP-17 --workstream RT`.
 
 ## Account for recent work
 
-Choose **Review my assignments**. Enter accepts open work now. Select a Sprint or a calendar date for completed work and recent comments. Check limits and unreadable dates. For example, two returned assignments can be only the retrieved subset. Keep the saved personal view. Shortcuts include `pm me` and `pm me --days 7`.
+Choose **Review my assignments**. [Enter] accepts open work now. Select a Sprint or a calendar date for completed work and recent comments. Check limits and unreadable dates. For example, two returned assignments can be only the retrieved subset. Keep the saved personal view. Shortcuts include `pm me` and `pm me --days 7`.
 
 ## Bring an impediment to the team
 

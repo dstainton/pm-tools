@@ -13,6 +13,8 @@ from tests.test_corrective import Case, expanded, fixtures, test_file_sources
 
 class Recovery(Case):
     def seed(self, count):
+        from tests.test_corrective import selected_profile
+        self.f.cfg = self.cfg = selected_profile(self.cfg, self.f.path)
         self.keys = [f"APP-{i+1}" for i in range(count)]
         self.f.issues = [fixtures.issue(name) for name in self.keys]
         self.f.keys.return_value = self.keys
@@ -287,8 +289,15 @@ class Recovery(Case):
         self.assertEqual(self.state()["live_causes"], {"denied": 1})
         self.assertTrue(self.f.hits("revision"))
         self.assertNotIn("APP-1", str(self.run_cli("resume", "daily")["citations"]))
+        invoke = maintenance.invoke
+
+        def fail_first_read(cfg, *words, **kwargs):
+            if words[:2] == ("knowledge", "sync"):
+                raise SystemExit(1)
+            return invoke(cfg, *words, **kwargs)
+
         with patch("commands.setup._ask", side_effect=["1", "APP-1", "", "1"]), patch(
-                "commands.maintenance.invoke", side_effect=SystemExit(1)), patch("core.sources.send", self.service):
+                "commands.maintenance.invoke", side_effect=fail_first_read), patch("core.sources.send", self.service):
             intentions.refresh(self.cfg)
             maintenance.recheck(self.cfg, "jira")
         self.assertFalse(self.state().get("held"))

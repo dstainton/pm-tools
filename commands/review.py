@@ -213,7 +213,7 @@ def evaluate(cfg, aspects, batch_size=None):
             prepared.append((ws, sources.fetch_jira_detailed(cfg["jira"], jql)))
         total = sum(call_count([asp], issues, batch_size)
                     for _ws, issues in prepared)
-        model.announce(cfg["model"], total, f"pm review {asp}")
+        model.announce(cfg["model"], total, f"Reviewing {asp}")
         results = []
         for ws, issues in prepared:
             lookup = {i["key"]: i for i in issues}

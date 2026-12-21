@@ -21,7 +21,7 @@ def failure(code, expired=False):
     return requests.HTTPError("secret-response-body", response=response)
 
 
-class SignIn(TestCase):
+class SignInFixture(TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -70,6 +70,8 @@ class SignIn(TestCase):
                 self.assertNotIn(b"secret-accepted", file.read_bytes())
                 self.assertNotIn(b"secret-rejected", file.read_bytes())
 
+
+class SignIn(SignInFixture):
     def test_missing_and_empty_at_all_entry_points(self):
         for command in ("doctor --guided", "setup --guided", "today"):
             for value in (None, "", " "):
@@ -88,7 +90,7 @@ class SignIn(TestCase):
                 self.assertEqual(config.load_config(self.path)["jira"]["api_token"], "secret-accepted")
 
     def test_overview_does_not_start_recovery(self):
-        self.assertIn("doctor --guided", self.session(command=""))
+        self.assertIn("doctor --guided", self.session(command="overview"))
         self.assertIn("What would you like", self.session("", command="today --guided"))
         self.login.assert_not_called()
 
@@ -207,7 +209,7 @@ class SignIn(TestCase):
         def reply(prompt):
             if "Save only" in prompt:
                 self.path.write_bytes(self.before + b"# concurrent\n")
-            if "Number" in prompt:
+            if "Enter a number" in prompt:
                 return "2"
             return "NEW_KEY" if "Variable name" in prompt else "y"
         with patch("commands.setup._ask", side_effect=reply), self.assertRaisesRegex(SystemExit, "changed"):

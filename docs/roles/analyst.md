@@ -1,12 +1,12 @@
 # Business Analyst
 
-Open `pm` to check which sources and criteria were visible. In `pm task` choose **Prepare for refinement**, then Routing. Use **Find another task** if needed.
+To find gaps before the team estimates work, type `pm` and choose **Prepare for refinement**, then Routing. Use **Find another task** if needed.
 
 ## Prepare for refinement
 
 Read the failed agreement beside each issue. For example, a two-point APP-17 exceeds a configured one-point maximum even if lint found nothing. An unreadable field needs verification. A suppressed lint recommendation can still leave a blocking criterion unmet. Check dependencies and estimates with the team.
 
-Stop with the dated worksheet. `pm refine --workstream RT --facts` gives the same factual preparation. With approved local drafting, `pm refine --workstream RT` can supply suggestions. A past median is context for estimation.
+Stop with the dated worksheet. `pm refine --workstream RT --facts` skips optional AI assistance. With approved local drafting, `pm refine --workstream RT` can supply suggestions. A past median is context for estimation.
 
 ## Reconcile a proposed edit
 

@@ -565,7 +565,8 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
         lines.append(f"Confluence collection limit reached for {streams}. Earlier changes may be missing. "
                      f"Review Confluence changes {period}, sorted by last modified.")
     if cfg and (cfg.get("_register_incomplete") or cfg.get("_brief_incomplete")):
-        lines.append("Coverage incomplete. Check Jira and Confluence before relying on this comparison.")
+        lines.insert(2, "Coverage incomplete. Decisions or changes may be missing. "
+                        "Check Jira and Confluence before relying on this comparison.")
     text = "\n".join(lines)
     if level == "partner":
         return text
@@ -627,7 +628,8 @@ def _private_prep(cfg, args, sections, privacy, evidence):
 
 
 def run_prep(cfg, args):
-    from core import health
+    from core import config, health
+    config.check_sources(cfg)
     if health.limited(cfg, args):
         print("Local knowledge may be incomplete. Check originals before relying on absence.", file=sys.stderr)
     audience = getattr(args, "for_audience", None) or getattr(args, "for", None)

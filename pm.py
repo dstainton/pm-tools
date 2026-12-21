@@ -142,7 +142,7 @@ def build_parser():
     except PackageNotFoundError:
         installed = "source checkout"
     parser.add_argument("--version", action="version", version="pm-tools " + installed)
-    parser.add_argument("--perspective", type=working.normalize, choices=VIEWS, help="Change the overview for this visit")
+    parser.add_argument("--perspective", type=working.normalize, choices=VIEWS, help="Change the working role for this visit")
 
     # Options shared by the config-driven subcommands (not init or update).
     common = argparse.ArgumentParser(add_help=False)
@@ -180,6 +180,31 @@ def build_parser():
         dest="command", required=False,
         metavar="{today,do,note,daily,report,brief,doctor,...}")
 
+    for name, purpose in (("overview", "Review the saved overview without collecting information"),
+                          ("preferences", "Show or hide commands during guided tasks"),
+                          ("signin", "Verify, replace or move a saved sign-in")):
+        item = sub.add_parser(name, parents=[help_opts], help=purpose)
+        item.add_argument("--config", help="Personal settings file")
+        if name == "preferences":
+            item.add_argument("--learning", choices=("on", "off"), required=True)
+            item.add_argument("--yes", action="store_true", help="Approve a non-interactive preference change")
+    from commands import saved
+    saved_cmd = sub.add_parser("saved", parents=[help_opts, common], help="Find notes, drafts and saved work")
+    saved_cmd.add_argument("action", nargs="?", default="list",
+                           choices=["list", "notes", "drafts", "actions", "open", "send"])
+    saved_cmd.add_argument("number", nargs="?", type=int, help="Draft number for open or send")
+    saved_cmd.set_defaults(func=saved.run)
+    sprint_cmd = sub.add_parser("sprints", parents=[help_opts, common], help="Check available Sprint dates")
+    sprint_cmd.set_defaults(func=saved.sprints)
+    from commands import maintenance
+    maintain = sub.add_parser("maintenance", parents=[help_opts], help="Check sources and manage local reminders")
+    maintain.add_argument("--config")
+    maintain.add_argument("action", choices=("status", "settings", "pending", "sources", "purge",
+        "remind", "accept-counts", "folder", "stop-folder", "review"))
+    maintain.add_argument("item", nargs="?", help="Source, folder name or reminder number")
+    maintain.add_argument("--until", help="Local date or clear")
+    maintain.add_argument("--yes", action="store_true", help="Confirm deletion or new counts")
+    maintain.set_defaults(func=maintenance.command)
     p_role = sub.add_parser("role", parents=[help_opts], help="Try, save, schedule, or end a working role")
     p_role.add_argument("name", nargs="*", help="Working role or back")
     p_role.add_argument("--config", help="Personal settings file")
@@ -309,7 +334,7 @@ def build_parser():
                     "through settings an update added or changed.")
     p_setup.add_argument("--config", help="Existing personal settings file")
     p_setup.add_argument("--perspective", dest="save_view", choices=VIEWS,
-                         help="Review and save a working perspective without changing reports")
+                         help="Review and save a working role without changing reports")
     p_setup.add_argument("--guided", action="store_true",
                          help="Verify a Jira project or change one setting")
     p_setup.add_argument("--project-url", help="Jira Cloud project URL for guided setup")
@@ -323,7 +348,7 @@ def build_parser():
     p_setup.add_argument("--token-env", default=None,
                          help="Write the token as ${ENV:NAME}")
     p_setup.add_argument("--token", default=None,
-                         help="Paste a token (prefer --token-env)")
+                         help=argparse.SUPPRESS)
     p_setup.add_argument("--project", default=None, help="Jira project key")
     p_setup.add_argument(
         "--model-endpoint", default=None,
@@ -333,7 +358,7 @@ def build_parser():
         help="Installed local chat model ID. Use interactive setup to switch providers")
     p_setup.add_argument(
         "--model-api-key", default=None,
-        help="Bearer token for the local server, written when blank")
+        help=argparse.SUPPRESS)
     p_setup.add_argument(
         "--model-api-key-env", default=None,
         help="Write the model API key as ${ENV:NAME}")
@@ -856,6 +881,9 @@ def build_parser():
                         help="all, roles, or a command name")
     p_help.set_defaults(needs_config=False)
 
+    sub.choices["setup"].add_argument("--connect-only", action="store_true", help="Stop after verifying and saving Jira")
+    sub.choices["setup"].add_argument("--change", choices=("product", "workstream", "page", "register",
+        "model", "role", "folder", "points", "wiki"), help="Review one setting")
     children = {}
     for action in sub._choices_actions:
         child = sub.choices.get(action.dest)
@@ -901,7 +929,7 @@ def main():
         sys.exit(explain(error))
 
 
-def _main(argv=None, *, journey=False, expected=None):
+def _main(argv=None, *, journey=False, expected=None, selection=None):
     configure_stdio()
     parser = build_parser()
     words = list(sys.argv[1:] if argv is None else argv)
@@ -936,7 +964,11 @@ def _main(argv=None, *, journey=False, expected=None):
     if args.help_requested:
         return _help(parser, command, advanced, chosen)
     if command is None and not advanced and credentials.private():
-        return home.run(chosen, args.perspective)
+        return _main(words + ["task"])
+    if command == "overview":
+        return home.run(chosen, args.perspective, journey=journey)
+    args.selection = selection
+    args.journey = journey
     if command in (None, "help"):
         return _help(parser, getattr(args, "topic", None), advanced, chosen, args.perspective)
     if advanced or args.advanced:
@@ -944,20 +976,33 @@ def _main(argv=None, *, journey=False, expected=None):
     if expected:
         from core import resources
         resources.check(chosen, expected)
-    if command in ("task", "role"):
+    if command in ("task", "role", "preferences", "signin"):
+        from commands import preferences
+        from core import resources
         from commands import maintenance, role, tasks
         try:
+            if command == "preferences":
+                return preferences.run(preferences.profile(chosen), args)
+            if command == "signin":
+                path = resolve_config_path(chosen)
+                return credentials.run(path, resources.revision(path), selection)
             if command == "role":
                 if args.perspective:
                     sys.exit("Use role NAME --once for one overview.")
-                return role.run(resolve_config_path(chosen), args)
+                return role.run(preferences.profile(chosen)["_config_path"], args)
             return tasks.run(chosen, args)
-        except (maintenance.Back, KeyboardInterrupt, EOFError):
-            print("Stopped. Completed saves remain. Return through Saved work in this profile.")
+        except maintenance.Back as stop:
+            if not stop.args:
+                print("Stopped.")
+            return
+        except (KeyboardInterrupt, EOFError):
+            print("Stopped the current step.")
             return
     if args.perspective:
         sys.exit("Use pm --perspective for one overview or pm setup --perspective to save.")
     if command == "setup":
+        if args.change:
+            args.guided = True
         setup.select_flow(args)
         if args.save_view and not args.path and chosen is None and "PM_CONFIG" not in os.environ:
             chosen = resolve_config_path(None)
@@ -976,7 +1021,12 @@ def _main(argv=None, *, journey=False, expected=None):
         if command == "update":
             update.preflight(pin)
         elif not (command == "setup" and args.guided and not args.yes):
-            load_config(pin)
+            if command == "setup" and (args.section == "model" or args.review):
+                from pathlib import Path
+                from core import config
+                config.parse_config(Path(pin).read_bytes(), pin, local=True)
+            else:
+                load_config(pin, services=("jira",) if command == "setup" else None)
         if getattr(args, "path", None) and os.path.abspath(os.path.expanduser(args.path)) != pin:
             sys.exit("The selected configuration conflicts with --path. Choose one file.")
         args.path = pin
@@ -985,8 +1035,7 @@ def _main(argv=None, *, journey=False, expected=None):
 
     # init runs before any config discovery — it's what creates the config.
     if not getattr(args, "needs_config", True):
-        args.func(args)
-        return
+        return args.func(args)
 
     if getattr(args, "result_json", False):
         return _file_result(args, chosen, journey, expected)
@@ -1026,6 +1075,24 @@ def _file_result(args, chosen, journey, expected):
 def _configured(args, chosen, journey, expected):
     from commands import credentials, home
     command = args.command
+    if command == "inbox" and args.action == "edit" and args.selection is not None:
+        args.expected_note = args.selection
+    if command == "maintenance" and args.action == "settings":
+        from commands import preferences
+        profile = preferences.profile(chosen)
+        if expected and profile["_revision"] != expected:
+            sys.exit("Settings changed. Open settings again.")
+        return args.func(profile, args)
+    private_read = command == "saved" and args.action != "actions"
+    if private_read or command == "note" or command == "inbox" and args.action in ("list", "edit", "drop"):
+        from commands import preferences
+        local_cfg = preferences.profile(chosen)
+        if local_cfg.get("_starter"):
+            if args.workstream or args.product:
+                sys.exit("Connect the project before choosing a workstream.")
+            if not preferences.automatic_local(local_cfg):
+                sys.exit("Connect this custom profile first. No other inbox was selected.")
+            return args.func(dict(local_cfg, _workstreams=[]), args)
     config_path = resolve_config_path(chosen)
     daily_screen = (command == "today" and not any((args.json, args.plain, args.product, args.workstream,
             args.cached, args.refresh, args.all, args.out)) and credentials.private())
@@ -1037,17 +1104,21 @@ def _configured(args, chosen, journey, expected):
                  or command == "knowledge" and args.action in ("ask", "search", "show"))
             and not any(getattr(args, option, False) for option in
                         ("json", "plain", "yes", "dry_run", "scheduled", "publish", "apply", "out", "save")))
-    local = command == "note" or command == "inbox" and args.action in ("list", "edit", "drop") and not args.suggest
+    local = private_read or command in ("note", "schedule") or command == "inbox" and args.action in ("list", "edit", "drop") and not args.suggest
     if local or command == "knowledge" and args.action == "resume" and not args.value:
         from pathlib import Path
         from core import config
         cfg = config.parse_config(Path(config_path).read_bytes(), config_path, local=True)
     else:
-        cfg = credentials.load(config_path, resume_read=read) if recover or read else load_config(config_path)
+        from core import config
+        services = knowledge.services(args) if command == "knowledge" else config.services(command, args)
+        cfg = (credentials.load(config_path, resume_read=read, services=services)
+               if recover or read else load_config(config_path, services=services))
     if cfg is None:
         return
     if expected and cfg.get("_revision") != expected:
         sys.exit("Settings changed during selection. Review the task again.")
+    cfg["_journey"] = journey
     cfg["_selection"] = ("--config" if chosen else "PM_CONFIG" if "PM_CONFIG" in os.environ
                          else "working folder" if config_path == os.path.abspath("config.yaml")
                          else "home" if config_path == os.path.expanduser(config_file()) else "installation")
@@ -1057,14 +1128,15 @@ def _configured(args, chosen, journey, expected):
         if role.active:
             print(role.reminder(cfg))
     # Knowledge verifies source permissions without the operational fetch/model caches.
+    if cfg.get("local_only") and not cfg.get("jira") and not local:
+        sys.exit("This task needs a project. Open pm and choose Connect a project.")
     if command == "knowledge":
         with progress.running():
-            knowledge.run(cfg, args)
-        return
+            return knowledge.run(cfg, args)
     if daily_screen and not cfg["workstreams"]:
-        return home.run(chosen)
+        return home.run(chosen, journey=journey)
     if not cfg["workstreams"] and command not in (
-            "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule", "show", "me"):
+            "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule", "show", "me", "saved", "maintenance"):
         sys.exit("This command needs a workstream. Use pm assess for the project "
                  "or pm setup --guided to add a workstream.")
     # `pm workstreams add/remove` edits this file, and every command mentions it
@@ -1101,6 +1173,10 @@ def _configured(args, chosen, journey, expected):
     if product_sel and not skip_product_filter:
         selected = filter_by_product(cfg, selected, product_sel)
     cfg["_workstreams"] = selected
+    if command in ("report", "changes") or command == "release-notes" and args.since:
+        config.check_sources(cfg, report=command == "report")
+    if command == "report" and args.publish and publish.settings(cfg)["confluence_enabled"]:
+        config.require(cfg, "confluence")
 
     scope_bits = []
     if product_sel and not skip_product_filter:
@@ -1141,7 +1217,7 @@ def _help(parser, topic, advanced, explicit, perspective=None):
     elif topic:
         if topic not in subs:
             sys.exit(f"Unknown command {topic}. Run: pm help all")
-        page = helptext_core.command_page(subs[topic], topic, advanced)
+        page = helptext_core.command_page(subs[topic], topic, advanced, prefix=prefix)
     else:
         page = helptext_core.discovery_page(perspective or _optional_role(explicit), subs, prefix)
     print(page, end="")

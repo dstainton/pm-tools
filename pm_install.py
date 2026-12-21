@@ -113,6 +113,19 @@ def ownership(pipx, expected=None):
     return bin_dir, package
 
 
+def warn_downgrade(installed, target):
+    """Installer has only the standard library. Compare supported release forms."""
+    def order(version):
+        match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?", version)
+        if match:
+            return (*map(int, match.groups()[:3]), ("a", "b", "rc", None).index(match[4]), int(match[5] or 0))
+    before, after = order(installed), order(target)
+    if before and after and before > after:
+        print(f"Downgrade from {installed} to {target}. Older software may be unable to read newer settings or data.")
+        return True
+    return False
+
+
 def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None, reviewed=None):
     wheel, version = check_wheel(wheel, digest)
     backend = backend_args(pipx)
@@ -126,6 +139,7 @@ def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None,
         print(f"Installed {current['package_version']} from {safe}")
         if re.fullmatch("[0-9a-f]{64}", current.get("_digest") or ""):
             print("Installed SHA-256 " + current["_digest"])
+        warn_downgrade(current["package_version"], version)
         if not replace and (current["package_version"] != version or current.get("_digest") != digest.lower()):
             sys.exit("Review the installed version first. Use --replace for upgrade or rollback.")
     print("Installation backend: pip")
@@ -137,7 +151,8 @@ def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None,
         print("Installing in an isolated pipx environment. Existing working data stays in place.", flush=True)
         with free_launcher(bin_dir, expected):
             subprocess.run([*pipx, "install", *backend, *(["--force"] if current else []), str(wheel)],
-                           check=True, stdin=subprocess.DEVNULL)
+                           check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
     else:
         print("Version already installed. Nothing installed or removed.")
     _, after = ownership(pipx)
@@ -320,13 +335,17 @@ def prepare(pipx, sha, version):
 
 def choose_branch():
     print("1. Latest release\n2. Main branch\n3. Named branch")
-    choice = input("Choose a number or Enter to cancel: ").strip()
+    while True:
+        choice = input("Choose 1, 2 or 3. Press [Enter] to cancel. ").strip()
+        if choice in ("", "1", "2", "3", "q", "Q"):
+            break
+        print("Choose one of the three numbers shown.")
     if choice == "1":
         return None
     if choice == "2":
         return "main"
     if choice == "3":
-        name = input("Branch name, ? to list or Enter to cancel: ").strip()
+        name = input("Branch name, [?] to list or [Enter] to cancel. ").strip()
         if name == "?":
             names = [row["name"] for row in api("/branches?per_page=100")]
             for i, value in enumerate(names, 1):
@@ -367,14 +386,15 @@ def remote(pipx, args, *, expected=None, guard=None):
     if current:
         if not expected and not args.replace and not args.dry_run:
             sys.exit("Already installed. Use pm update or review --replace for this installation.")
-        print("Replacing software can install an older version that cannot read newer settings or data.")
+        if branch is not None or not warn_downgrade(current["package_version"], name[1:]):
+            print("Replacing software can install an older version that cannot read newer settings or data.")
     print("Build and install from GitHub using your configured package index. Working files stay in place.")
     if (expected or current) and not args.code_only:
         print("The selected software will migrate your settings if present.")
     if args.dry_run:
         print("Preview only. Nothing changed.")
         return "preview"
-    if not args.yes and input("Continue? [y/N] ").strip().casefold() not in ("y", "yes"):
+    if not args.yes and input("Continue? Press [Y] for yes or [Enter] for no. ").strip().casefold() not in ("y", "yes"):
         raise SystemExit("Cancelled. Nothing changed.")
     with guard if guard is not None else nullcontext():
         wheel, digest = prepare(pipx, sha, name[1:] if branch is None else None)
@@ -445,9 +465,9 @@ def main():
             elif subprocess.call([*pipx, "--version"], stderr=subprocess.DEVNULL):
                 if args.dry_run or not (sys.stdin.isatty() and sys.stdout.isatty()) or args.yes:
                     sys.exit("Ask IT for Python 3.9+ with pip and pipx for this account.")
-                if input("Install pipx for this account using pip? [y/N] ").strip().lower() not in ("y", "yes"):
+                if input("Install pipx for this account using pip? Press [Y] for yes or [Enter] for no. ").strip().lower() not in ("y", "yes"):
                     sys.exit("Cancelled.")
-                subprocess.run([sys.executable, "-m", "pip", "--no-input", "install", "--user", "pipx"], check=True)
+                subprocess.run([sys.executable, "-m", "pip", "--no-input", "install", "--quiet", "--user", "pipx"], check=True)
             status = remote(pipx, args)
             if status == "replaced" and config is not None:
                 try:

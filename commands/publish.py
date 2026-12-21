@@ -367,6 +367,8 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     if opts["teams_enabled"]:
         _validate_destination(opts["webhook"], teams=True)
     if opts["confluence_enabled"]:
+        from core import config
+        config.require(cfg, "confluence")
         if not isinstance(cfg.get("confluence"), dict) or not isinstance(opts["parent_page"], str):
             sys.exit("Check Confluence settings. Nothing sent.")
         _validate_destination(_confluence_base(cfg))
@@ -405,7 +407,7 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
                 operations.append(step)
                 writes.preview(step)
         print("")
-    prompt = "Send this file to " + " and ".join(destinations) + "? [y/N] "
+    prompt = "Send this file to " + " and ".join(destinations) + "? Press [Y] for yes or [Enter] for no. "
     if not writes.should_write(args, prompt=prompt):
         return []
     if cfg.get("_config_path") and cfg.get("_revision"):

@@ -1,16 +1,20 @@
 # Returning to work and keeping evidence current
 
-In `pm task`, **Return to saved work** covers notes, commitments, private investigations, meetings, and indexed draft locations. **Repair access** opens guided Doctor. **Restore a sign-in** verifies one service. When a missing variable blocks a selected read, approve its replacement to continue that read. For a failed write, inspect the original system and audit first. A credential repair never resends it.
+In `pm`, **Return to saved work** covers notes, commitments, private investigations, meetings, and indexed draft locations. **Repair access** opens guided Doctor. **Restore a sign-in** verifies one service. When a missing variable blocks a selected read, approve its replacement to continue that read. For a failed write, inspect the original system and audit first. A credential repair never resends it.
 
 ## Start with the task
 
-Run `pm` for a read-only overview. Use `pm doctor --guided` to choose one repair. Press **m** for more options. Enter cancels an unfinished choice. Review the outcome and retry only the operation that still needs work.
+Choose **Review my saved overview** for a read-only summary. For an interrupted task, check what was saved before starting again. Use `pm doctor --guided` to choose one repair. Press **[M]** for more options. [Enter] cancels an unfinished choice. Review the outcome and retry only the operation that still needs work.
 
 - Run `pm changes` to compare against the last successful catch-up for this scope.
 - Use `pm brief --for "Juniper" --facts` for private preparation. Use `pm report --facts --audience leadership` for a director draft.
 - Try `pm knowledge ask "outstanding risks" --lexical` for leads in eligible evidence. Check the register separately before drawing conclusions.
 - Capture private text with `pm note` and review with `pm inbox`. Check sharing before writing.
 - Use `pm knowledge resume` to choose saved work in a private terminal. Reopening rechecks access. Clearing a follow-up keeps the note. Forgetting a bookmark keeps the evidence. After repair, reopen by name or select it again.
+
+Guided Doctor lists unavailable optional sign-ins. Press [S] to manage them, or choose a different task. For example, **Review automation** shows saved schedules even if local AI is unavailable. Checking live access can contact services. A missing key prevents that service check.
+
+A live Jira issue read uses your Jira sign-in. If Confluence is unavailable, you can still run `pm knowledge sync --issue APP-17` with a key from your approved project. This checks only the selected issue. It cannot confirm coverage of other sources.
 
 ## Something is missing
 
@@ -32,7 +36,7 @@ For an interrupted live read, [recheck affected items together](REFRESH.md#recov
 
 ## What changes when you edit
 
-**Show active settings** displays the path, selection reason, projects, folders and embedding consent without printing credentials. A missing or invalid explicit file stops the command. Check the location and permissions or correct the override. An explicit command-line file takes priority over `PM_CONFIG`. With neither override, normal reads check the working folder, home, then the installation. Setup and init default to home and can create a new file with `--path`. Update targets an explicit file or home. Use `pm --config FILE doctor --guided` to keep work on a specific existing file. The installation template is protected.
+In **Change or update settings**, type `/storage` and select **Check settings and storage locations**. You can do this before Jira setup. The same command, `pm maintenance settings`, also runs from **Show active settings** in Doctor. It displays the path, selection reason, projects, folders and embedding consent without printing credentials. A missing or invalid explicit file stops the command. Check the location and permissions or correct the override. An explicit command-line file takes priority over `PM_CONFIG`. With neither override, normal reads check the working folder, home, then the installation. Setup and init default to home and can create a new file with `--path`. Update targets an explicit file or home. Use `pm --config FILE doctor --guided` to keep work on a specific existing file. The installation template is protected.
 
 Use **Add or change a folder** to select the location and name, optionally set scope or advanced settings, and approve the preview. Blank scope permits general organizational search, subject to authorization. See [file safeguards](FILES.md). No content is sent to remote sources by collection.
 
@@ -46,4 +50,4 @@ The local knowledge database holds a current scan, trusted and last completed co
 
 ## After an accepted upgrade
 
-Follow [installation and backup instructions](../INSTALL.md). Keep schedules paused until you have checked the active settings and reverified the authorized sources. Existing remote evidence from before M6 needs one fresh verification. Older file evidence with a different signature also needs a fresh check. There is no automatic change to embedding consent. Review optional settings in guided Doctor, use Enter to keep current values and `q` to save completed review answers and stop. Return to Doctor to resume. See [automation](AUTOMATION.md) before renewing any schedule.
+Follow [installation and backup instructions](../INSTALL.md). Keep schedules paused until you have checked the active settings and reverified the authorized sources. Existing remote evidence from before M6 needs one fresh verification. Older file evidence with a different signature also needs a fresh check. There is no automatic change to embedding consent. Review optional settings in guided Doctor, use [Enter] to keep current values and `q` to save completed review answers and stop. Return to Doctor to resume. See [automation](AUTOMATION.md) before renewing any schedule.

@@ -144,7 +144,7 @@ def _select(db, cfg, terms, names, scope, limit, *, alternatives=False, dense=()
                         include(other)
         if row["kind"] != "page":
             continue
-        for _, target in reasoning.aliases(text, terms):
+        for _, target in reasoning.aliases(text, terms, search=True):
             for other in read(target):
                 include(other)
         for field in ("Supersedes", "Superseded by"):
@@ -189,6 +189,20 @@ def _citations(rows, terms, hints):
     return cites
 
 
+def _name_context(blocks, first, last, quote, location):
+    """Retain nearby cautions before clipping. Citation block numbers start at one."""
+    heading = next((n for n in range(first - 1, 0, -1)
+                    if blocks[n-1][0].startswith("h")), None)
+    for n in dict.fromkeys((first - 1, heading)):
+        if n and reasoning.cautions(blocks[n-1][1]):
+            quote = blocks[n-1][1] + " / " + quote
+            location = f"block {n} and " + location
+    if last < len(blocks) and reasoning.cautions(blocks[last][1]):
+        quote += " / " + blocks[last][1]
+        location += f" and {last+1}"
+    return quote, location
+
+
 def _citation(row, terms, number, window=None, expansions=()):
     meta = row["metadata"]
     props = _props(row)
@@ -212,6 +226,7 @@ def _citation(row, terms, number, window=None, expansions=()):
                             any(phrase in text for phrase in expansions),
                             sum(t in text for t in terms), len(text) if window else 0)
                 i, quote = max(blocks, key=relevance)
+                first = i
                 location = f"block {i}"
                 structure = row["structure"]
                 if (structure[i-1][0].startswith("h") and i < len(structure)
@@ -231,6 +246,12 @@ def _citation(row, terms, number, window=None, expansions=()):
                             break
             else:
                 location, quote = "table", row["passage"]
+            if kind == "page" and len(quote) <= 360 and any(reasoning.name_links(quote)):
+                if blocks:
+                    quote, location = _name_context(structure, first, i, quote, location)
+                if reasoning.cautions(row["title"]):
+                    quote = row["title"] + " / " + quote
+                    location = "title and " + location
         elif kind == "issue":
             location, quote = "summary", meta["summary"]
             description = row["passage"].partition("Description: ")[2].split("\nStatus:")[0]
@@ -395,7 +416,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
 
     def coverage_state():
         return {source: {key: value for key, value in state.items()
-                         if key in ("status", "started", "finished", "limitations", "reason", "decline", "held", "files", "unindexed", "indexed")}
+                         if key in ("status", "started", "finished", "last_complete", "cause", "limitations", "reason", "decline", "held", "files", "unindexed", "indexed")}
                 for source, state in knowledge.status(db, cfg, sources).items()}
 
     coverage = coverage_state()
@@ -411,7 +432,10 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     subject = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "", question)
     if not _terms(subject):
         subject = context or ""
+    request = reasoning.name_question(subject)
     terms = _terms(subject)
+    if request:
+        terms = reasoning.name_terms(terms)
     if not terms:
         result["gaps"] = ["Which subject or issue do you mean?"]
         return result
@@ -423,7 +447,7 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     dense = []
     if retrieval in ("hybrid", "semantic"):
         from core import knowledge_vectors
-        note("Checking scoped local embedding candidates")
+        note("Checking whether local AI can help find matches")
         if coverage and all(state["status"] == "complete" for state in coverage.values()):
             dense = knowledge_vectors.candidates(db, cfg, question, scope, note)
         else:
@@ -522,13 +546,35 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
         gaps.append("Selection or passage limit reached. Narrow the subject or inspect more evidence.")
     conclusions, issues = _decisions(rows, cites, day)
     findings, limits, clarify = reasoning.assess(question, terms, rows, cites)
-    if any(c["properties"].get("Supersedes") or c["properties"].get("Superseded by")
-           for c in cites):
+    history = any(c["properties"].get("Supersedes") or c["properties"].get("Superseded by")
+                  for c in cites)
+    if history:
         # Do not combine measures or infer gates across historical policies.
         findings = []
     if any((_day(c["properties"].get("Effective") or c["properties"].get("Effective date"))
-            or day) > day for c in cites) and not conclusions:
+            or day) > day for c in cites) and (request or not conclusions):
         issues.append("A future effective date cannot establish current applicability.")
+    if request:
+        # Qualify the actual predicate before the generic topical gap check.
+        # A second mention can never turn a search hit into a relationship.
+        gaps.extend(issues)
+        if clarify:
+            gaps.extend(limits)
+        if history:
+            gaps.append("Check which names applied on the requested date. The records show a replacement.")
+        if verified and not (clipped or history or issues or clarify):
+            result["conclusions"] = reasoning.relationship(request, cites)
+        if result["conclusions"]:
+            result.update(outcome="partial" if gaps else "answer", basis="comparison",
+                          next_action="Check the cited original for the current name and scope.")
+        else:
+            detail = {"expansion": "that abbreviation and its meaning",
+                      "usage": "identical scope or interchangeable use today",
+                      "comparison": "that these names refer to the same thing"}.get(
+                          request[0], "that name change in the requested direction")
+            gaps.append(f"The reviewed records do not establish {detail}.")
+            result["next_action"] = "Check an approved glossary or confirm the names with the owner."
+        return result
     if verified and not clipped and not issues and not clarify:
         result["conclusions"] = conclusions + findings
         if file_warning and result["conclusions"]:

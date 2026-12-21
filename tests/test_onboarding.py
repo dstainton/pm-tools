@@ -17,7 +17,7 @@ class Terminal(StringIO):
 
 
 class FirstSession(CliTestCase):
-    login = ["https://example.atlassian.net/browse/APS-10", "y", "pm@example.com", "APP_TOKEN", "y"]
+    login = ["https://example.atlassian.net/browse/APS-10", "y", "pm@example.com", "APP_TOKEN", "", "y"]
 
     def setUp(self):
         super().setUp()
@@ -128,7 +128,7 @@ class FirstSession(CliTestCase):
             self.guide(self.login[0], "c", *self.login[:-1])
         project.assert_not_called()
         with patch("core.sources.fetch_myself", return_value={"accountId": "u", "active": False}):
-            self.guide(*self.login[:-1], "")
+            self.guide(*self.login[:-2], "")
         self.assertIn("Sign-in failed", self.output.getvalue())
         self.assertFalse(self.path.exists())
 
@@ -198,7 +198,7 @@ class FirstSession(CliTestCase):
                       side_effect=[requests.ConnectionError(), ["Secure Data Exchange"]]):
             self.guide("not-a-link", "https://example.atlassian.net/boards/1", self.login[0], "y",
                        "typo", self.login[2], "UNKNOWN_TEST_KEY", "APP_TOKEN", "1", "1", "APP_TOKEN",
-                       "y", "", "")
+                       "", "y", "", "")
             pm._main(["--config", str(self.path), "assess"])
             self.guide("unknown", "1", "Juniper", "7", "jun", "y", "")
             self.guide("1", "Second", "jun", "sec", "y", "")
@@ -236,6 +236,7 @@ class FirstSession(CliTestCase):
                 "9", "2", "Approvals", "1", "y", ""]), \
                 patch.object(sources, "fetch_myself", return_value={"accountId": "u"}), \
                 patch.object(sources, "fetch_project", return_value={"key": "APS"}), \
+                patch.object(sources, "fetch_confluence_myself", return_value={"accountId": "u"}), \
                 patch.object(sources, "fetch_confluence_page", side_effect=[PermissionError(), page]) as read, \
                 patch("core.registers.list_entries", side_effect=[TimeoutError(), []]):
             pm._main(["setup", "--guided"])
@@ -263,7 +264,7 @@ class FirstSession(CliTestCase):
         answers = iter(self.login)
 
         def reply(prompt):
-            if "Write this" in prompt:
+            if "Save changes" in prompt:
                 os.environ["APP_TOKEN"] = "rotated"
             return next(answers)
 
@@ -279,7 +280,7 @@ class FirstSession(CliTestCase):
         answers = iter(["1", "Juniper", "jun", "y"])
 
         def choose(prompt):
-            if "Write this" in prompt:
+            if "Save changes" in prompt:
                 self.path.write_bytes(self.path.read_bytes() + b"# other edit\n")
             return next(answers)
 
@@ -308,14 +309,21 @@ class FirstSession(CliTestCase):
         self.assertEqual(before, self.path.read_bytes())
 
     def test_jira_section_verifies_before_save_and_hides_paste(self):
-        with patch("webbrowser.open") as browser, patch("getpass.getpass", return_value="private-fixture") as paste, \
-                patch("commands.setup._ask", side_effect=[*self.login[:3], "", "y"]), \
+        from unittest.mock import Mock
+        secrets = {}
+        store = Mock()
+        store.set_password.side_effect = lambda key, account, value: secrets.update({key: value})
+        store.get_password.side_effect = lambda key, account: secrets.get(key)
+        with patch("core.vault.backend", return_value=store), patch("webbrowser.open") as browser, patch("getpass.getpass", return_value="private-fixture") as paste, \
+                patch("commands.setup._ask", side_effect=[*self.login[:3], "", "", "y"]), \
                 patch("core.sources.fetch_project", return_value={"key": "APS"}), \
                 patch("core.sources.fetch_myself", return_value={"accountId": "test"}):
             pm._main(["setup", "--section", "jira"])
             self.assertEqual(config.load_config(self.path)["jira"]["base_url"], "https://example.atlassian.net")
             browser.assert_not_called()
             paste.assert_called_once()
+            self.assertNotIn("private-fixture", self.path.read_text())
+            self.assertEqual(config.load_config(self.path)["jira"]["api_token"], "private-fixture")
         self.assertNotIn("private-fixture", self.output.getvalue())
 
     def test_optional_cancel_and_timeout_preserves_credentials(self):

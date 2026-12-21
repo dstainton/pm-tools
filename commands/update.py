@@ -216,7 +216,8 @@ def upgrade_config(path, dry_run=False, migrations=None, target=None,
                                      ("Changed defaults", [item["path"] for item in report.changed])):
                     if items:
                         print(label + ": " + ", ".join(map(config_template.dotted, items)))
-                next_steps.suggest({"_config_path": path}, "Values and comments hidden. Review after updating",
+                next_steps.suggest({"_config_path": path, "learn_commands": config_template.load(original).get("learn_commands", True)},
+                                   "Values and comments hidden. Review after updating",
                                    "setup --review")
             else:
                 print(f"Would not change {path}.")
@@ -243,10 +244,12 @@ def _tell(report, template_text, text, path, args):
         print("It has every setting this version ships, and no shipped "
               "default has changed since your last review.")
         return
-    body = config_template.summary(report, template_text, config_template.load(text))
+    settings = config_template.load(text)
+    body = config_template.summary(report, template_text, settings)
     terminal.show(body, args)
     if config_template.pending(report):
-        next_steps.suggest({"_config_path": path}, "Keep or change one setting at a time", "setup --review")
+        next_steps.suggest({"_config_path": path, "learn_commands": settings.get("learn_commands", True)},
+                           "Keep or change one setting at a time", "setup --review")
 
 
 def _valid(text):
@@ -319,7 +322,7 @@ def run(args):
         from core import health
         if not os.path.isfile(path):
             return
-        current = config_core.load_config(path)
+        current = config_core.load_config(path, services=config_core.STATUS)
         print("Configuration migrated." if changed else "Configuration unchanged.")
         print("Existing settings retained. Optional local inference and embeddings require your choice.")
         next_steps.suggest(current, "Review optional settings and verification", "doctor --guided")

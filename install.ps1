@@ -42,9 +42,9 @@ if ($Wheel) {
 }
 if ($Wheel -and $LASTEXITCODE) {
     if ($Preview -or $Yes -or [Console]::IsInputRedirected) { throw $handoff }
-    if ((Read-Host "Install pipx for this account? [y/N]") -notin @("y", "yes")) { return }
+    if ((Read-Host "Install pipx for this account? Press [Y] for yes or [Enter] for no.") -notin @("y", "yes")) { return }
     Write-Host "Installing pipx for your account using pip. Dependencies come from your configured package index."
-    & $exe -m pip install --user pipx
+    & $exe -m pip install --quiet --user pipx
     if ($LASTEXITCODE) { throw $handoff }
 }
 # Only this wrapper may change PATH. Python must leave it alone in both modes.

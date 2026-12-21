@@ -5,96 +5,60 @@
 
 # Start with pm
 
-**The Juniper routing change still needs a decision.** In this fictional example, Jira issue APP-17 says ready. The design note proposes an exception. The approval register is unavailable. Keep the decision open and ask its owner before promising a date.
+pm-tools helps delivery teams turn Jira work, project documents and personal reminders into plans and updates. It runs in a terminal, the window where you type commands. You can use it to prepare a meeting, check what changed or find the evidence behind a decision.
 
-pm-tools helps you check the sources behind an update like this one. It runs in a terminal. If you only need the reviewed report, ask its author for the file. You need no installation.
+**Before Sprint Planning**, for example, you want to know which stories need attention. With a project and workstream connected, type `pm`. If planning is missing, choose **Find another task** and type `/planning`. Choose **Prepare for Sprint Planning** and select your team. You get a plan grouped by Epic. One story might lack an estimate. Another might belong to two teams. Check missing information and discuss the risks before committing.
 
-[Get started](#install) · [Return tomorrow](#everyday-work) · [Find a guide](docs/README.md)
-
-## What you can do
-
-Remember **`pm`**. It shows the current working role, scope, eligible evidence, and gaps, then returns to the shell. It starts no collection and leaves your action numbers alone.
-
-**Preparing for Sprint Planning?** Open **`pm task`**. Choose **Prepare for Sprint Planning**, then **Routing**. If the choice is off screen, choose **Find another task** and type `/planning`. Read the candidates together by Epic. For example, APP-17 needs an estimate, APP-21 belongs to two teams, and a restricted search leaves the total uncertain. The saved plan keeps the reasons. You can stop there.
-
-- **`pm role`** lets you try a role once, save a usual role, or cover a colleague. Scope and audience stay separate.
-- **`pm ready --workstream RT --plan`** goes directly to the same planning operation. Scripts can keep their existing commands.
-- **`pm help`** works offline. [Choose another task](docs/JOURNEYS.md) for meetings, reports, investigations, notes, or repairs.
-
-The guided routes use fixed rules. Optional, separately authorized local AI can help with writing and search. Choosing a task requires no model.
+**Reading a report?** You need only the reviewed file. Check its dates, scope and missing sources. If a register was unavailable, ask the author to confirm outstanding decisions. [Leadership guide](docs/roles/leadership.md) · [Partner guide](docs/roles/partner.md)
 
 ## Install
 
-To install the published release, use the [reviewed installer scripts](INSTALL.md#what-you-need). This branch contains **unpublished 0.19.0rc1**. For development builds, isolated evaluation or an upgrade from 0.18.0, [choose your target first](INSTALL.md#update-an-existing-installation). The examples below the installation steps describe the candidate.
+**Choose a version first.** The menu and sign-in instructions below describe the unpublished **0.19.0rc1 candidate** on `main`. Other builds can have the same version number. Check the selected commit.
 
-### Windows
+- **Published 0.18.0**. Use the [standard installer](INSTALL.md#what-you-need). Start with `pm help`. This release predates the task menu.
+- **Try the menu**. With permission to test development software, [install from `main`](INSTALL.md#development-version-on-main) on Windows, macOS or Linux.
+- **Already installed?** [Protect your data and select an update](INSTALL.md#update-an-existing-installation). Check for a downgrade before approving.
 
-In PowerShell in the installer folder, run `.\install.ps1`. [Windows help](INSTALL.md#windows)
-
-### macOS
-
-Run `python3 pm_install.py` in the installer folder. [Mac installation](INSTALL.md#macos-or-linux)
-
-### Linux
-
-Run `python3 pm_install.py` in the installer folder. [Linux installation](INSTALL.md#macos-or-linux)
+You need Python 3.9 or later, a private account and permission to install software. For project work, have your Jira Cloud project link and approved sign-in ready. You can capture a thought without Jira. Local artificial intelligence (AI) is optional.
 
 ## Set it up
 
-Open a fresh terminal in your home folder and type `pm`. A new installation says **No project connected**. You can stop here.
+Open a private terminal in your home folder. Type the following and press **[Enter]**.
 
-1. In a private terminal, open `pm task` and choose **Connect a project**. Paste your authorized Jira Cloud project link, such as `https://example.atlassian.net/projects/APP`. Check the destination before entering your email.
-2. Prefer an approved [token variable](docs/REFERENCE.md#keeping-your-token-out-of-the-file). Never type a token into a command. Private paste stores a plain-text token in settings if you approve. Check access, encryption and retention first.
-3. Review the verified project and approve saving. Cancel to discard unfinished answers. Continue in setup or stop at this checkpoint.
-4. Accept the offer to assess Jira now or run `pm assess` later. Check coverage, omissions and the detailed report path. Project-only use is supported.
+```text
+pm
+```
 
-### Get your daily view
+At **What would you like to accomplish?**, type a number and press **[Enter]**. To try a small task, choose **Capture a thought**. Check where the note will go and enter “Confirm the routing decision”. Run `pm` again and choose **Return to saved work** to find it or add a reminder.
 
-To group issues, continue in setup and add a workstream such as Routing (RT). Optionally add a product such as Juniper (JUN) first. Check the matching count before saving and approve opening Today. Use `pm workstreams check` to review scope. [Check estimates](docs/START.md#check-story-points) separately.
+For project work, choose **Connect a project or change scope and sources**. If you cannot see it, choose **Find another task** and type `/setup`. Check the site and project before signing in. You can keep the token in your operating system’s credential store or use a variable supplied by your organization. Never put a token in a command.
+
+After verification, choose whether to see commands if asked. Review the connection before saving. You can assess the project now or stop there. For team planning, add a workstream, a group of related issues. Check which issues match, then open Today to see your priorities. [First session and recovery](docs/START.md)
 
 ## Everyday work
 
-Use `pm today --guided` to choose and complete a task. Try `pm task commitment` to save a follow-up. To update the software itself, use `pm update`.
+Your role puts likely tasks first. General shows a mix. Choose **Find another task** to see more. Each task returns you to the terminal. Open `pm` again whenever you need it.
 
-Open `pm` again tomorrow. It reads eligible local evidence without replacing your action list. `pm today` explicitly gathers daily work and saves new numbers. Use only numbers from the latest successful list.
-
-### Try a task for your role
-
-Choose by number or name in `pm task`. The order follows your working role. Press Enter to leave a menu without a default.
-
-| Responsibility | Choose | Result |
+| Your work | Try this task | What to check |
 |---|---|---|
-| [Product Manager](docs/roles/product-manager.md) | Review my day | Commitments and numbered priorities |
-| [Business Analyst](docs/roles/analyst.md) | Prepare for refinement | Failed criteria and an editable worksheet |
-| [Scrum Master](docs/roles/scrum-master.md) | Prepare for Daily Scrum | Movement, impediments, and discussion points |
-| [Developer](docs/roles/developer.md) | Inspect an issue | Choose an assignment and see its parent and blockers |
-| [Service Designer](docs/roles/service-designer.md) | Investigate a decision | Evidence, contradictions, and outstanding questions |
-| General | Return to saved work | Reopen a note, meeting, investigation, or draft |
+| [Product Manager](docs/roles/product-manager.md) | Review my day | Commitments and numbered actions |
+| [Business Analyst](docs/roles/analyst.md) | Prepare for refinement | Missing criteria and proposed edits |
+| [Scrum Master](docs/roles/scrum-master.md) | Prepare for Daily Scrum | Recent movement and blockers |
+| [Developer](docs/roles/developer.md) | Inspect an issue | Your assignment, its parent and dependencies |
+| [Service Designer](docs/roles/service-designer.md) | Investigate a decision | Citations, conflicting accounts and unanswered questions |
 
-Prepare distinct [leadership](docs/roles/leadership.md) and [partner](docs/roles/partner.md) drafts. Check coverage and permission before sharing either file.
+Choose **Change or update settings** to set your role, cover a colleague or manage sign-ins. By default you see the commands pm-tools runs for you. You can try them later or choose **Show or hide commands** to turn them off. For example, `pm overview` shows saved information without collecting new data. `pm today` checks the day’s work and replaces earlier action numbers.
 
 ## Find answers and use AI
 
-In a meeting, choose **Refresh sources**, then a live issue or page. A live check leaves the search index unchanged.
+Choose **Refresh sources** for a live check of an issue or page. Get separate approval before keeping searchable local copies of Jira, Confluence or [documents](docs/FILES.md). [Investigate a decision](docs/INVESTIGATE.md) and follow the citations. A proposal alone cannot prove approval.
 
-With permission to keep organizational evidence locally, choose **Refresh sources** and review the proposed collection before approving. Check coverage. Choose **Investigate a decision** and ask “Who approved Juniper routing?” Enter a private bookmark name if you want to revisit the question.
-
-Open the citations and check dates and authority. If coverage is incomplete or sources disagree,
-leave approval open. [Add Confluence and approved folders](docs/INVESTIGATE.md) to look for the decision.
-Search can include local, network, and synchronized files. Direct SharePoint access supports reports.
-
-Word and link search works without AI. For [local AI](INSTALL.md#local-model), choose **Configure optional local AI**
-in `pm task`. Choose chat to draft and summarize, or **E** to enable search by meaning.
-See [search options](docs/INVESTIGATE.md) for meaning-based search. Fixed rules compare evidence. Review drafts before sharing.
+Search works by matching words and links. You can separately authorize local AI to find related passages or help draft text. Check server routing and retention first. Review dates, gaps and sensitive details before sharing. Sending a draft requires a separate decision.
 
 ## Help and next steps
 
-For sign-in problems, choose **s** in setup or guided Doctor.
-A missing credential opens [sign-in recovery](docs/START.md#restore-sign-in) directly. For skipped files, use `pm doctor --guided`.
-Use `pm help` to rediscover commands. [First session](docs/START.md) · [All guides](docs/README.md) · [Installation and uninstall](INSTALL.md#uninstall)
+Choose **Get help with commands** for offline help. For missing access choose **Repair access**. After an interrupted change, check the original before retrying.
 
-Your working data stays local by default. Check [storage and permissions](docs/REFERENCE.md#where-your-files-are)
-and your model server’s routing and retention policies before sending information.
+[All guides](docs/README.md) · [Choose a task](docs/JOURNEYS.md) · [Commands and storage](docs/REFERENCE.md) · [Local AI](INSTALL.md#local-model) · [Uninstall](INSTALL.md#uninstall)
 
-[Sixern Software](https://sixern.ca) intends to release pm-tools as open source.
-[Licence selection is pending](docs/LICENSING.md).
+[Sixern Software](https://sixern.ca) intends to release pm-tools as open source. [Licence selection is pending](docs/LICENSING.md).

@@ -1,6 +1,6 @@
 # Product Manager
 
-Open `pm` for evidence freshness and current concerns. In `pm task`, choose by number or name. Use **Find another task** for anything outside the first list. Each result returns you to the shell.
+To decide what needs attention before planning, type `pm` and choose **Review my day** or **Prepare for Sprint Planning**. Use **Find another task** for anything outside the first list. Each result returns you to the shell.
 
 ## Prepare for Sprint Planning
 
@@ -14,10 +14,10 @@ Choose **Inspect an issue** and select an assignment or enter APP-17. Check its 
 
 ## Start the day or catch up
 
-Use `pm task commitment` to capture a follow-up immediately. **Review my day** shows existing commitments alongside action numbers. A new list replaces earlier daily numbers. Choose **Review a saved daily action** to preview one. **Catch up on changes** compares the selected scope to its own earlier review. A continuing blocker can appear without a new transition. Use `pm today` or `pm changes --workstream RT`.
+Choose **Capture a commitment or follow-up** to capture a follow-up immediately. **Review my day** shows existing commitments alongside action numbers. A new list replaces earlier daily numbers. Choose **Review a saved daily action** to preview one. **Catch up on changes** compares the selected scope to its own earlier review. A continuing blocker can appear without a new transition. Use `pm today` or `pm changes --workstream RT`.
 
 ## Explain a risk to leadership
 
-Choose **Prepare an update**, Routing, the period, Leadership, and Markdown. Review delivery risks, dates, decision requests, and omissions. An unavailable register leaves approval unresolved. Return to the draft through **Saved work**. Check the actual recipients and destinations before approving distribution. Check the dates first. A direct draft for the Sprint still open in Jira is `pm report --sprint --workstream RT --facts --audience leadership`.
+Choose **Prepare an update**, Routing, the period, Leadership, and Markdown. Review delivery risks, dates, decision requests, and omissions. An unavailable register leaves approval unresolved. Return to the draft through **Return to saved work**. Check the actual recipients and destinations before approving distribution. Check the dates first. A direct draft for the Sprint still open in Jira is `pm report --sprint --workstream RT --facts --audience leadership`.
 
 [Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

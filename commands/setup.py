@@ -248,7 +248,9 @@ def _confluence_login(text, args):
     elif getattr(args, "token", None):
         token = args.token
     elif _real(jira.get("api_token")):
-        token = jira.get("api_token")
+        saved = jira.get("api_token")
+        if re.fullmatch(r"\$\{ENV:[A-Za-z_][A-Za-z0-9_]*\}", str(saved)):
+            token = saved
     return wiki, email, token
 
 
@@ -419,7 +421,7 @@ def _confirm_write(args, preview):
     if not preview:
         print("Nothing to write.")
         return False
-    print("Would write:")
+    print("Review these changes")
     for line in preview:
         print(f"  {line}")
     if getattr(args, "yes", False):
@@ -427,7 +429,7 @@ def _confirm_write(args, preview):
     if not _tty():
         print("Re-run with --yes to write this.")
         return False
-    reply = _ask("Write this? [y/N] ")
+    reply = _ask("Save changes? Press [Y] for yes or [Enter] for no. ")
     if reply.lower() in ("y", "yes"):
         return True
     print("Cancelled. Nothing was written.")
@@ -678,17 +680,18 @@ def _run_registers(args, dest, text):
         print(f"  {note}")
 
 
-def _catalog(text):
+def _catalog(text, path=None):
     from core import config_template as ct
     cfg = ct.load(text)
     settings = local_models.settings(cfg)
     current = cfg.get("model") or {}
     rows = []
     if current.get("endpoint"):
-        rows.append(dict(name="Current", endpoint=current["endpoint"], api_key=current.get("api_key")))
-    rows.extend(settings["endpoints"])
+        rows.append((("model", "api_key"), dict(current, name="Current")))
+    rows.extend((("local_models", "endpoints", i, "api_key"), row)
+                for i, row in enumerate(settings["endpoints"]))
     endpoints = {}
-    for row in rows:
+    for location, row in rows:
         if not isinstance(row, dict) or not row.get("endpoint"):
             continue
         base = sources.models_url(str(row["endpoint"])).removesuffix("/models")
@@ -697,8 +700,12 @@ def _catalog(text):
         if base == "http://127.0.0.1:13305/api/v1":
             # Old catalogues predate the shorter Lemonade base path.
             endpoints.setdefault(local_models.LEMONADE, dict(name="Lemonade", endpoint=local_models.LEMONADE))
-        endpoints.setdefault(base, dict(name=row.get("name") or base, endpoint=base,
-                                        api_key=row.get("api_key") or ""))
+        key = row.get("api_key") or ""
+        item = dict(name=row.get("name") or base, endpoint=base, api_key=key)
+        if key:
+            item["_origin"] = (path, location, row["endpoint"], row.get("email", ""))
+        if base not in endpoints or key and not endpoints[base].get("api_key"):
+            endpoints[base] = item
     return list(endpoints.values()), settings["recommendations"]
 
 
@@ -712,7 +719,7 @@ def _print_scan(found, hw, recommendations, current):
     if current.get("name"):
         print("Current chat model", current["name"], "(keep it if it works)")
     if not found:
-        print("No local server answered.")
+        print("No accessible local server found. Check that the server is running and review its sign-in.")
     else:
         print("Local servers and installed models. Listing does not test generation.")
     for number, provider in enumerate(found, 1):
@@ -745,13 +752,13 @@ def _number(raw, options):
         print("That number is not in the list. Nothing saved.")
         if not options or not (_tty() and sys.stdout.isatty()):
             break
-        raw = _ask("Choose a listed number or press Enter to go back: ")
+        raw = _ask("Choose a listed number or press [Enter] to go back: ")
     return None
 
 
 def _offer_install():
     print("1  Ollama\n2  Lemonade Server")
-    kind = _number(_ask("Server to install (Enter cancels): "), ["ollama", "lemonade"])
+    kind = _number(_ask("Server to install ([Enter] cancels): "), ["ollama", "lemonade"])
     if not kind:
         return False
     plan = local_models.installer(kind)
@@ -790,7 +797,7 @@ def _select_model(provider, hw, embeddings):
         if i == 1 and not installed:
             detail += " (suggested download)"
         print(f"  {i}  {name}  {detail}")
-    chosen = _number(_ask("Model number (Enter cancels): "), choices)
+    chosen = _number(_ask("Model number ([Enter] cancels): "), choices)
     if not chosen:
         return
     name, size = chosen
@@ -836,9 +843,9 @@ def _model_settings(text, values):
     return text
 
 
-def _discover_models(text, interactive, guided=False):
+def _discover_models(text, interactive, guided=False, path=None):
     from core import config_template as ct
-    endpoints, recommendations = _catalog(text)
+    endpoints, recommendations = _catalog(text, path)
     current = ct.load(text).get("model") or {}
     print("Checking local servers and hardware. No model will run.", flush=True)
     found = local_models.probe(endpoints)
@@ -847,7 +854,7 @@ def _discover_models(text, interactive, guided=False):
     if not interactive:
         print("Did not install a local server. Run pm setup --section model in a terminal to choose.")
         return text
-    print("Enter keeps current settings. With no model, use pm report --facts and lexical search.")
+    print("[Enter] keeps current settings. Without a model, you can use factual reports and word search.")
     while True:
         retry = "R to scan again, " if guided else ""
         raw = _ask(f"Chat server number, E for embeddings, {retry}I to install a server, or OFF to disable inference: ").lower()
@@ -857,7 +864,7 @@ def _discover_models(text, interactive, guided=False):
             _print_scan(found, hw, recommendations, current)
             continue
         if guided and raw and not found and raw not in ("off", "i"):
-            print("Start an approved server and choose R. Enter goes back. Settings unchanged.")
+            print("Start an approved server and choose [R]. [Enter] goes back. Settings unchanged.")
             continue
         break
     if raw == "off":
@@ -872,13 +879,13 @@ def _discover_models(text, interactive, guided=False):
         _print_scan(found, hw, recommendations, current)
         if not found:
             return text
-        raw = _ask("Chat server number or E for embeddings (Enter cancels): ").lower()
+        raw = _ask("Chat server number or E for embeddings ([Enter] cancels): ").lower()
     embeddings = raw == "e"
     if embeddings and not found:
         print("Start an approved local embedding server and repeat setup.")
         return text
     if embeddings:
-        raw = _ask("Embedding server number (Enter cancels): ")
+        raw = _ask("Embedding server number ([Enter] cancels): ")
     provider = _number(raw, found)
     if not provider:
         return text
@@ -891,7 +898,7 @@ def _discover_models(text, interactive, guided=False):
         return text
     if embeddings:
         print("Hybrid search sends questions and authorized evidence to this local model.")
-        print("It stores passage vectors locally. Enter keeps retrieval lexical.")
+        print("It stores passage vectors locally. [Enter] keeps retrieval lexical.")
         enabled = _ask("Type yes only if authorized to enable evidence embeddings: ").lower() == "yes"
         return _model_settings(text, {"classification.endpoint": base + "/embeddings",
                                       "classification.model": name, "knowledge.allow_embeddings": enabled})
@@ -901,7 +908,7 @@ def _discover_models(text, interactive, guided=False):
         return text
     key = provider.get("api_key") or ""
     print("A provider switch uses only the selected server's key.")
-    env = _ask("Optional key environment variable name (Enter uses the server's configured key): ")
+    env = _ask("Optional key environment variable name ([Enter] uses the server's configured key): ")
     while env:
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) and os.getenv(env, "").strip():
             key = "${ENV:" + env + "}"
@@ -909,8 +916,17 @@ def _discover_models(text, interactive, guided=False):
         print("Use an existing non-empty environment variable for the key. Settings unchanged.")
         if not guided:
             return text
-        env = _ask("Retry the variable name or press Enter to cancel: ")
+        env = _ask("Retry the variable name or press [Enter] to cancel: ")
         if not env:
+            return text
+    if not env and key:
+        from core import vault
+        if vault.REFERENCE.fullmatch(key):
+            if endpoint != current.get("endpoint") or key != current.get("api_key"):
+                print("This key belongs to another server setting. Supply an approved variable for chat. Nothing saved.")
+                return text
+        elif not key.startswith("${ENV:"):
+            print("Use Manage sign-ins or an approved environment variable first. Nothing saved.")
             return text
     values = {"model.endpoint": endpoint, "model.name": name, "model.api_key": key}
     if "qwen4" in name.lower() or "qwen3.5" in name.lower():
@@ -927,7 +943,7 @@ def select_flow(args):
         "model_api_key_env", "confluence_space", "confluence_team_page", "drop_content_type"))
     if args.save_view:
         if supplied or args.project_url or args.email or args.token_env or args.section or args.review:
-            sys.exit("Save a perspective separately from other setup changes.")
+            sys.exit("Save a role separately from other setup changes.")
         args.guided = True
     if (_tty() and not args.yes and not supplied and not args.review and not args.all
             and args.section in (None, "jira", "workstreams")):
@@ -937,11 +953,16 @@ def select_flow(args):
 
 
 def run(args):
+    if getattr(args, "token", None) or getattr(args, "model_api_key", None):
+        sys.exit("Do not put secrets in commands. Use guided sign-in, --token-env or --model-api-key-env.")
+    for field in ("token_env", "model_api_key_env"):
+        if getattr(args, field, None) and not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", getattr(args, field)):
+            sys.exit("Supply a variable name only. No changes saved.")
     if getattr(args, "guided", False) or getattr(args, "project_url", None) is not None:
         from commands import guided
         from core import progress
         with progress.running():
-            guided.run(args, _dest(args))
+            return guided.run(args, _dest(args))
         return
     section = getattr(args, "section", None)
     interactive = _tty() and not getattr(args, "yes", False)
@@ -986,7 +1007,7 @@ def run(args):
     discover = section == "model"
     if discover:
         text = _discover_models(text, interactive and not any(
-            getattr(args, k, None) for k in ("model_endpoint", "model_name", "model_api_key", "model_api_key_env")))
+            getattr(args, k, None) for k in ("model_endpoint", "model_name", "model_api_key", "model_api_key_env")), path=dest)
 
     if interactive and section == "confluence":
         _ask_confluence(text, args)
@@ -1001,6 +1022,9 @@ def run(args):
         if os.path.exists(dest):
             sys.exit("A config appeared during setup. Check it and repeat setup.")
         init_cmd.run(type("A", (), {"path": dest, "force": False})())
+    from core import vault
+    import yaml
+    vault.check_edit(yaml.safe_load(original), yaml.safe_load(text))
     resources.save_settings(dest, text, original)
     print(f"Updated {dest}")
     for note in notes:
@@ -1034,7 +1058,8 @@ def run(args):
                 print(f"  Could not list models: {explain(exc)}")
 
     from core.next_steps import suggest
-    suggest({"_config_path": str(dest)}, "Check the selected settings and connections", "doctor")
+    suggest({"_config_path": str(dest), "learn_commands": _loaded(text).get("learn_commands", True)},
+            "Check the selected settings and connections", "doctor")
     if section:
         print(f"Section: {section}")
     if section == "confluence" and not interactive \

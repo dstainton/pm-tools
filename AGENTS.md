@@ -1,5 +1,7 @@
 # Agent guidance for pm-tools
 
+Apply the [plain language standard](docs/PLAIN-LANGUAGE.md) to every audience. Review the README, installation, task and role guides, help, prompts and report wording together. Preserve independent professional outcomes and compare actual use. Guided work must dispatch supported CLI operations with real selections and the same safety checks. Derive optional learning displays from those invocations, enabled by default. Never echo protected inputs or persist new plaintext credentials. See [command boundaries](docs/ARCHITECTURE.md#commands-and-guided-work).
+
 Preserve established outcomes with equal or lower effort unless the owner approves a trade-off. Compare complete journeys, including interruption and recovery. Never remove or weaken an outcome test merely to match changed behaviour. Identify the old outcome, demonstrate its replacement and disclose differences and extra effort.
 
 ## Authority and scope

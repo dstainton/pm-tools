@@ -57,7 +57,7 @@ class Intentions(Journey):
     def test_open_choose_work_and_return(self):
         for width in ("60", "80"):
             with patch.dict(os.environ, COLUMNS=width, NO_COLOR="1"):
-                self.assertIn("pm task", self.visit(words=""))
+                self.assertIn("What would you like to accomplish?", self.visit("", words=""))
                 self.assertIn("Sprint Planning", self.visit("q"))
         self.assertIn("Planning scope", self.visit("unknown", "2", "1"))
         self.assertIn("Backlog assessment", self.visit("more", "/assess", "1"))
@@ -71,7 +71,7 @@ class Intentions(Journey):
         with patch.dict(os.environ, COLUMNS="60", NO_COLOR="1"):
             self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
         self.assertIn("Nothing was sent", self.visit("triage", "APS", "1", "n"))
-        self.assertIn("Local factual", self.visit("overview", "1"))
+        self.assertIn("Local AI draft", self.visit("overview", "1"))
         self.assertIn("Indexed leads", self.visit("more", "risks", "1"))
         self.assertIn("Refresh information", self.visit("more", "refresh", "q"))
         self.assertIn("APS-40", self.visit("more", "refresh", "1", "APS-40", ""))
@@ -111,7 +111,7 @@ class Intentions(Journey):
         with patch("core.sources.send") as network:
             self.assertIn("Captured #1", self.visit("more", "note", "Personal subject"))
             self.assertIn("Updated #1", self.visit("saved", "all notes", "1", "y"))
-            self.assertNotIn("Personal subject", self.visit(words=""))
+            self.assertNotIn("Personal subject", self.visit("", words=""))
             self.assertIn("Personal subject", self.visit("saved", "follow", "1", "y"))
             item, = json.loads(Path("inbox.json").read_text(encoding="utf8"))["notes"]
             self.assertFalse(item["follow_up"])
@@ -158,14 +158,14 @@ class Intentions(Journey):
                       today=dict(state_file=str(folder / "today.json")))
         for task in ("planning", "refinement", "scrum"):
             result = self.visit("SDX", words="task " + task)
-            command = next(line for line in result.splitlines() if line.startswith("  pm --config"))
+            command = next(line for line in result.splitlines() if line.startswith("  pm ") and "--workstream" in line)
             words = shlex.split(command)[1:]
             args = pm.build_parser().parse_args(words)
-            self.assertEqual(args.config_global, str(self.file))
+            self.assertEqual(pm.resolve_config_path(pm.selected_config(args)), str(self.file))
             self.assertEqual(args.workstream, "SDX")
             self.assertIn("scope: SDX", self.visit(words=words))
         self.assertIn("Local factual", self.visit("date", "invalid", "2026-12-01",
-                      words="task report -w SDX --audience analyst --format markdown"))
+                      words="task report -w SDX --audience analyst --format markdown --facts"))
         self.assertIn("Stopped", self.visit("report", "SDX", EOFError()))
         self.assertIn("Stopped", self.visit("planning", KeyboardInterrupt()))
         self.assertIn("Stopped", self.visit("more", "/no such task", "q"))
@@ -185,8 +185,8 @@ class Roles(Journey):
         old = self.file.read_bytes()
         self.assertIn("Scrum Master", self.visit("role", "3", "1"))
         self.assertEqual(old, self.file.read_bytes())
-        self.assertIn("Saved", self.visit("2", "bad", "", "", "y", words="role Scrum Master"))
-        self.assertIn("Acting as Scrum Master", self.visit(words=""))
+        self.assertIn("Acting as Scrum Master", self.visit("2", "bad", "", "", words="role Scrum Master"))
+        self.assertIn("Acting as Scrum Master", self.visit("", words=""))
         self.assertIn("no end date", self.visit(""))
         self.assertIn("Daily Scrum", self.visit(""))
         self.assertNotIn("Acting as", self.visit("", words="--perspective analyst task"))
@@ -196,11 +196,11 @@ class Roles(Journey):
         self.assertNotIn(b"Acting as", next(Path().glob("weekly*.md")).read_bytes())
         with self.assertRaisesRegex(SystemExit, "already exists"):
             self.visit(words="role analyst --starts 2099-01-04")
-        self.visit("y", words="role back")
+        self.visit(words="role back")
         self.assertIn("Nothing changed", self.visit(words="role back"))
-        self.assertIn("Scheduled", self.visit("y", words="role analyst --starts 2099-01-04"))
-        self.assertIn("Cancel scheduled", self.visit("1", "y", words="role"))
-        self.visit("3", "y", words="role business analyst")
+        self.assertIn("Scheduled", self.visit(words="role analyst --starts 2099-01-04"))
+        self.assertIn("Cancel scheduled", self.visit("1", words="role"))
+        self.visit("3", words="role business analyst")
         self.assertEqual(yaml.safe_load(self.file.read_bytes()),
                          dict(yaml.safe_load(old), perspective="analyst", acting_role="none"))
 
@@ -212,13 +212,18 @@ class Roles(Journey):
         self.visit("2", "", KeyboardInterrupt(), words="role sm")
         self.assertEqual(before, self.file.read_bytes())
         second = Path(self.write_config("other.yaml"))
-        self.visit("y", words="role scrum master --ends 2099-01-15")
+        self.visit(words="role scrum master --ends 2099-01-15")
         with patch.dict(os.environ, PM_CONFIG=str(second)):
-            self.assertNotIn("Acting as", self.visit(words=""))
+            self.assertNotIn("Acting as", self.visit("", words=""))
         def competing(*_):
             self.file.write_bytes(before + b"# concurrent\n")
             return True
-        with patch("commands.setup._confirm_write", side_effect=competing), self.assertRaises(SystemExit):
+        from core import resources
+        original_guard = resources.guard
+        def change_before_lock(path):
+            competing()
+            return original_guard(path)
+        with patch("core.resources.guard", side_effect=change_before_lock), self.assertRaises(SystemExit):
             self.visit(words="role back")
         self.assertTrue(self.file.read_bytes().endswith(b"# concurrent\n"))
 
@@ -236,9 +241,9 @@ class Continuity(Journey):
             return self.jira.url, key
 
         with patch.dict(os.environ, APP_TOKEN="disposable"), patch("commands.guided.project_url", loopback):
-            self.assertIn("pm task", self.visit(words=""))
+            self.assertIn("What would you like to accomplish?", self.visit("", words=""))
             first = self.visit("1", "https://example.atlassian.net/browse/APS-10",
-                               "y", "pm@example.com", "APP_TOKEN", "y", "", "")
+                               "y", "pm@example.com", "APP_TOKEN", "", "y", "", "")
             self.assertNotIn("disposable", first)
             self.assertNotIn("Backlog assessment", first)
             self.assertIn("Backlog assessment", self.visit("assess"))

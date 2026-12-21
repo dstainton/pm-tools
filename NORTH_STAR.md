@@ -1,5 +1,7 @@
 # pm-tools North Star
 
+A person who knows only `pm` can choose a professional task, finish it and return to work. Show commands as an optional learning aid by default. Keep every operation independently available as a command. From first visit to the recipient’s report, [use plain language](docs/PLAIN-LANGUAGE.md), explain the limits of evidence and protect access. Keep new credentials outside settings.
+
 A person who remembers only `pm` should be able to recognize a professional task and finish it. Keep reusable commands for automation. Offer deliberate, deterministic guidance through `pm task` and working-role choices through `pm role`. Leave future inference orchestration outside this experience.
 
 pm-tools is a local-first product management and knowledge assistant. It reduces the effort of keeping track of work, understanding organizational decisions and communicating what matters. It serves product managers, business analysts and scrum masters, including people without technical backgrounds.

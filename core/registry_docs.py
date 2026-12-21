@@ -7,6 +7,8 @@ def render():
     lines = [
         "# Customising prompts and queries",
         "",
+        "For everyday changes type `pm` and choose **Change or update settings**. This reference is for administrators changing advanced search rules or writing instructions for an approved model. Keep evidence qualifications next to findings. Test a missing source and a conflicting decision before relying on new wording.",
+        "",
         "Use [guided Doctor](MAINTENANCE.md) to locate the active file, manage "
         "approved folders and replace Confluence links. A missing explicit file "
         "stops the operation. Approve the scope and recheck collection before "

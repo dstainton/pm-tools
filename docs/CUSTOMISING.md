@@ -1,5 +1,7 @@
 # Customising prompts and queries
 
+For everyday changes type `pm` and choose **Change or update settings**. This reference is for administrators changing advanced search rules or writing instructions for an approved model. Keep evidence qualifications next to findings. Test a missing source and a conflicting decision before relying on new wording.
+
 Use [guided Doctor](MAINTENANCE.md) to locate the active file, manage approved folders and replace Confluence links. A missing explicit file stops the operation. Approve the scope and recheck collection before relying on a change.
 
 Defaults live in the code. The config file holds overrides only.
@@ -318,12 +320,12 @@ Output exactly these three headings, in this order, and nothing else:
 ### Risks to watch
 
 Rules:
-1. Each section is 1 to 3 short bullets, or this exact sentence: Nothing this period.
-2. Talk about Epics and outcomes, not tickets or people.
+1. Each section is 1 to 3 short bullets, or this exact sentence: No matching items in the records reviewed.
+2. Describe Epic outcomes. Omit people and individual tickets. Keep uncertainty beside each finding.
 3. After a fact, cite its tag like [APS-1] or [D2]. Use only tags in the Facts.
 4. Every Epic marked At risk appears under Risks to watch.
 5. Do not add a title or a reference list.
-6. Under Decisions needed, list a decision only when the Facts mark it for leadership. Other open decisions are not a request for a leadership decision. If none are marked for leadership, that section is exactly: Nothing this period.
+6. Under Decisions needed, list a decision only when the Facts mark it for leadership. Other open decisions are not a request for a leadership decision. If none are marked for leadership, that section is exactly: No matching items in the records reviewed.
 
 Example of one filled section:
 ### Risks to watch

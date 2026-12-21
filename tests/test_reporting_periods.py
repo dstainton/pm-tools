@@ -13,7 +13,7 @@ from tests.test_journeys import Journey
 
 
 class HistoricalSprint(Journey):
-    report = "task report -w SDX --sprint id:10 --audience pm --format both"
+    report = "task report -w SDX --sprint id:10 --audience pm --format both --facts"
 
     def setUp(self):
         super().setUp()
@@ -69,7 +69,8 @@ class HistoricalSprint(Journey):
         self.assertIn("APS-10", str(membership))
         self.assertNotIn("APS-1]", str(membership))
         self.assertIn("Roadmap context", text)
-        command = next(line for line in output.splitlines() if line.startswith("  pm --config"))
+        command = next(line for line in output.splitlines() if line.startswith("  pm --config")
+                       and "--sources full" in line)
         self.visit(words=shlex.split(command)[1:])
         self.assertEqual(len(list(Path().rglob("weekly*.json"))), 2)
         for path in Path().rglob("weekly*.json"):
@@ -93,7 +94,7 @@ class HistoricalSprint(Journey):
         self.assertNotIn("Winter backlog", text)
         self.assertNotIn("New Epics", text)
         self.assertNotIn("Sprint Goal changed", text)
-        self.assert_activity(self.visible(words="task meeting -w SDX --sprint id:10 --audience pm --for Board"))
+        self.assert_activity(self.visible(words="task meeting -w SDX --sprint id:10 --audience pm --for Board --facts"))
         queries = unquote_plus(str(self.jira.calls))
         self.assertIn('created < "2026-09-11"', queries)
         self.assertIn("lastmodified < '2026-09-11'", queries)

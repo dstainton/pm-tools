@@ -1,10 +1,10 @@
 # Get current information
 
-Open `pm task` and choose **Refresh sources or verify current information**. Select a live target to answer an immediate question. For approved local collection, choose the appropriate batch or full check and review its effect first. Use **Continue unfinished checks only** to return after an interruption. **Check source freshness** shows outstanding gaps. **Repair access** opens the recovery choices.
+Type `pm` and choose **Refresh sources or verify current information**. Select a live target to answer an immediate question. For approved local collection, choose the appropriate batch or full check and review its effect first. Use **Continue unfinished checks only** to return after an interruption. **Check source freshness** shows outstanding gaps. **Repair access** opens the recovery choices.
 
 ## In a meeting
 
-Run `pm knowledge sync --issue APP-17` for the fictional Juniper issue. Substitute an authorized issue key. For a guided live check, use `pm doctor --guided`, then **Refresh or read current information**. Pick the target and optionally enter words to find. Enter at a numbered choice cancels.
+Run `pm knowledge sync --issue APP-17` for the fictional Juniper issue. Substitute an authorized issue key. For a guided live check, use `pm doctor --guided`, then **Refresh or read current information**. Pick the target and optionally enter words to find. [Enter] at a numbered choice cancels.
 
 **Live extracts only** means the source answered now. Check the retrieval time, original link and wording. A match is a lead. No match proves nothing about the rest of the project. The terminal shows up to 12 extracts of 1,500 characters each. Use the original for more detail. Structured output contains all selected extracts and may contain sensitive information. Keep it private.
 
@@ -19,7 +19,9 @@ These reads work during a longer collection. They never update Jira or Confluenc
 
 ## Recover after an interruption
 
-The overview reads the saved state of each source separately. A problem with Jira can leave verified Confluence evidence available. Use the suggested command for that profile and return to the selected perspective after the check. For example, with Jira selected, use these routes.
+A search can use only eligible local information. A failed check leaves a gap. The time an update began cannot establish when it succeeded. If you see **unknown**, check access before relying on the result. After a question, select an outdated copy when offered. You can also choose **Verify one source** under **Refresh sources** to review the proposed copy, respect any waiting period and approve a check. Repeat the question when verification finishes. Authorization for a schedule does not give a question permission to copy more information.
+
+The saved overview (`pm overview`) reads the saved state of each source separately. A problem with Jira can leave verified Confluence evidence available. Use the suggested command for that profile and return to the selected perspective after the check. For example, with Jira selected, use these routes.
 
 | Local observation | Next step |
 |---|---|
@@ -89,7 +91,7 @@ pm knowledge status
 
 Use `recover` for outstanding live checks on one source. The default is up to 200 items and 400 HTTP attempts, including retries. `--pages` from 1 to 100 allows ten items and twenty attempts per unit. A single large history must fit the request budget. Increase the budget only after reviewing the cost. Rerun to continue, or review outstanding checks in Doctor. Exit status is nonzero while checks remain.
 
-Use `--continue` alone or select one source or folder. A sync with incomplete verification, a pending full check or unresolved live checks returns a nonzero exit status. Structured coverage includes `activity`, `detail` and the actual scan mode when known.
+Use `--continue` alone or select one source or folder. **Refresh sources** and **Repair access** use the same result as a direct check. Declining a check leaves the earlier coverage in place. A sync with incomplete verification, a pending full check or unresolved live checks returns a nonzero exit status. Structured coverage includes `activity`, `detail` and the actual scan mode when known.
 
 Choose one target per request. Repeat only the issue option. Jira scopes follow configured workstream membership. Product reads combine the configured member streams. An epic read covers its direct children in the same project. A live Jira selection has a default budget of 20 batches of up to 100 issues. Adjust with `--pages` from 1 to 100. A larger selection stops before downloading issue bodies. A Confluence tree or register is limited to 1,000 pages and existing authorized ancestry. A page URL requires the configured HTTPS site, correct space and stable ID. A broken required root can still prevent a live page read.
 
