@@ -11,7 +11,7 @@ class Back(Exception):
     pass
 
 
-def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=None):
+def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=None, primary=False):
     """Show at most six options at once, including a way back."""
     from core.working import normalize
     if not options:
@@ -22,15 +22,31 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
     while True:
         print("\n" + title)
         rows = options[offset:offset+page_size]
+        if primary:
+            rows = rows + [("Find another task", "more"), ("Change or update settings", "settings"),
+                           ("Get help with commands", "help")]
         for i, (label, _) in enumerate(rows, 1):
+            if primary and i == len(rows)-2:
+                print()
             print(f"  {i}. {cli._safe(label)}")
         if sign_in:
             print("  s. Check or restore sign-in")
         more = len(options) > page_size
-        hint = ", m for more, /word to filter" if len(all_options) > page_size else ""
+        if len(all_options) > page_size:
+            print("Press [M] for more choices or type /word to filter.")
         label = next((label for label, value in all_options if value == default), default)
-        end = "Enter to stop" if default is None else f"Enter for {cli._safe(label)}"
-        answer = setup._ask(f"Number or name{hint}, {end}, q cancels: ").casefold()
+        end = ("Press [Enter] to leave this step." if default is None else
+               f"Press [Enter] to choose {cli._safe(label)}.")
+        if primary:
+            print("Enter a number or type a name shown above.")
+            answer = setup._ask("Press [Enter] to exit. ").casefold()
+        else:
+            cancel = " Press [Q] to cancel." if default is not None else ""
+            answer = setup._ask("Enter a number or type a name shown above.\n" + end + cancel + " ").casefold()
+        if primary and not answer:
+            return "exit"
+        if primary and answer.startswith("/"):
+            return answer
         if not answer and default is not None:
             return default
         if not answer or answer == "q":
@@ -47,10 +63,11 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
             offset = 0
             continue
         if not answer.isdecimal() and answer != "m":
-            hits = [v for label, v in all_options if normalize(answer) == normalize(label)
+            match_options = rows if primary else all_options
+            hits = [v for label, v in match_options if normalize(answer) == normalize(label)
                     or (isinstance(v, str) and normalize(answer) == normalize(v))]
             if not hits:
-                hits = [v for label, v in all_options if answer in str(label).casefold()]
+                hits = [v for label, v in match_options if answer in str(label).casefold()]
             if len(hits) == 1:
                 return hits[0]
         if more and answer == "m":
@@ -58,22 +75,108 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
         elif answer.isdecimal() and len(answer) <= 2 and 1 <= int(answer) <= len(rows):
             return rows[int(answer)-1][1]
         else:
-            print(f"Choose a number shown above. {end}, q cancels.")
+            print("Choose one of the numbers shown.")
 
 
 def consent(prompt):
-    return setup._ask(prompt + " [y/N] ").casefold() in ("y", "yes")
+    while True:
+        value = setup._ask(prompt + " Press [Y] for yes or [Enter] for no. ").casefold()
+        if value in ("", "n", "no", "yes", "y"):
+            return value in ("y", "yes")
+        if value == "q":
+            raise Back
+        print("Choose yes or no.")
 
 
-def invoke(cfg, *args):
+def invoke(cfg, *args, selection=None):
+    """Carry checked selections privately. Never parse output or execute shell text."""
     import pm
+    from commands import preferences
     progress.finish()
-    return pm._main(["--config", str(cfg["_config_path"]), *args], journey=True,
-                    expected=cfg.get("_revision"))
+    pin = cfg.get("_config_path")
+    prefix = ["--config", str(pin)] if pin and cfg.get("_revision") else []
+    if args[0] not in ("task", "help") and args != ("role",):
+        preferences.show(cfg, args)
+    return pm._main([*prefix, *args], journey=True, expected=cfg.get("_revision"), selection=selection)
+
+
+def command(cfg, args):
+    """Independent, parameterized maintenance operations. Return the same records used for display."""
+    from core import live_recovery
+    name, source = args.action, args.item
+    if name == "settings":
+        return describe(cfg)
+    if name == "review":
+        health.remember(cfg, review=True)
+        return
+    if name in ("folder", "stop-folder"):
+        entries = cfg.get("file_roots") or []
+        index = next((i for i, row in enumerate(entries) if row["name"] == source), None)
+        if index is None and (source or name == "stop-folder"):
+            sys.exit("Choose a configured folder.")
+        result = file_setup.configure(cfg, SimpleNamespace(yes=False, json=False, from_menu=args.journey),
+                                      index, name == "stop-folder")
+        print(result["configured"])
+        if result.get("verify"):
+            after_save(cfg, result["revision"], result["verify"])
+        return
+    if name in ("sources", "purge", "pending"):
+        with knowledge.connect(cfg) as db:
+            names = knowledge.available(db, cfg)
+            if name == "sources":
+                if not args.journey:
+                    print(*map(cli._safe, names), sep="\n")
+                return names
+            if source not in names:
+                sys.exit("Choose a source from pm maintenance sources.")
+            if name == "purge":
+                if not args.yes:
+                    sys.exit("Review the source and confirm deletion with --yes.")
+                with knowledge.writer(cfg):
+                    print(f"Removed {knowledge.purge(db, [source])} local records.")
+                return
+            checks = live_recovery.pending(db, cfg, source)
+            for row in checks:
+                print("Check " + row["unit"][:10] + " | " + live_recovery.LABELS.get(row["cause"], "unverified")
+                      + (" | individual check by pm-tools" if row["direct"] else ""))
+            return checks
+    states = health.inspect(cfg)
+    items = health.concerns(cfg, states)
+    if name == "status":
+        summary = health.summary(cfg, states)
+        if not args.journey:
+            print(cli._safe(summary) or "No outstanding checks.")
+            for number, item in enumerate(items, 1):
+                print(number, cli._safe(item.message))
+        return states, items, summary
+    if name == "remind":
+        if not source or not source.isdecimal() or not 1 <= int(source) <= len(items):
+            sys.exit("Choose a current reminder from pm maintenance status.")
+        item = items[int(source)-1]
+        if not item.priority or args.selection is not None and item != args.selection:
+            sys.exit("This reminder changed or cannot be deferred.")
+        until = "" if args.until == "clear" else health.due("date", args.until)
+        health.defer(cfg, [item], until)
+        if until:
+            print("Reminder saved until " + until + ". Coverage warnings stay visible.")
+        return
+    if name == "accept-counts":
+        state = states.get(source, {})
+        if not args.yes or not state.get("decline") or state.get("status") != "complete":
+            sys.exit("Review the changed counts for one verified source before confirming with --yes.")
+        if args.selection is not None and state["started"] != args.selection:
+            sys.exit("Counts changed. Review them again.")
+        with knowledge.connect(cfg) as db, knowledge.writer(cfg):
+            knowledge.accept_counts(db, cfg, source, state["started"])
+        print("Expected counts saved. Access, omissions and verification deadline unchanged.")
+
+
+def source_flag(source):
+    return "--folder=" + source[6:] if source.startswith("files:") else "--source=" + source
 
 
 def verify(cfg, source):
-    current = health.inspect(cfg).get(source)
+    current = invoke(cfg, "maintenance", "status")[0].get(source)
     if current is None:
         print("Collection stopped. Local copies and saved selections have not been deleted.")
         return
@@ -95,19 +198,19 @@ def verify(cfg, source):
         return False
     if cfg.get("_revision"):
         resources.check(cfg["_config_path"], cfg["_revision"])
-    with knowledge.connect(cfg) as db, knowledge.writer(cfg), progress.running():
-        mode = "continue" if decision == "continue" and not current.get("finished") else "full"
-        result = knowledge.refresh(db, cfg, [source], 20, restart, False, progress.note, progress.start, mode=mode)
-    cli._print({"coverage": result})
+    mode = "--continue" if decision == "continue" and not current.get("finished") else "--full"
+    result = invoke(cfg, "knowledge", "sync", source_flag(source),
+                    "--restart" if restart else mode)["coverage"]
     if not health.limitation(result[source]):
         print("Collection verified. Review any source limitations above.")
+        return True
     else:
         print("Coverage still limited. You can continue here.")
 
 
 def recheck(cfg, source):
     from core import live_recovery
-    state = health.inspect(cfg).get(source, {})
+    state = invoke(cfg, "maintenance", "status")[0].get(source, {})
     if not state.get("held"):
         print("No outstanding live checks for this source.")
         return
@@ -130,24 +233,11 @@ def recheck(cfg, source):
             print("Checks kept in Doctor. Affected evidence remains unavailable.")
             return
         if choice == "details":
-            with knowledge.connect(cfg) as db:
-                checks = live_recovery.pending(db, cfg, source)
-            for row in checks:
-                print("Check " + row["unit"][:10] + " | " + live_recovery.LABELS.get(row["cause"], "unverified")
-                      + (" | individual check by pm-tools" if row["direct"] else ""))
+            checks = invoke(cfg, "maintenance", "pending", source)
             details = True
             print("Recheck to see the identifiers of items confirmed available. Titles and contents stay hidden.")
             continue
-        with knowledge.connect(cfg) as db, knowledge.writer(cfg), progress.running():
-            result = live_recovery.run(db, cfg, source, progress.note)
-            if details:
-                for row in checks:
-                    current = db.execute("""SELECT target FROM live_checks WHERE unit=? AND source=? AND boundary=?
-                                          AND condition='matching' AND seq>?""",
-                                         (row["unit"], source, knowledge.boundary(cfg, source), row["seq"])).fetchone()
-                    if current and current["target"] and knowledge._scan(db, cfg, source)["status"] == "complete":
-                        print(cli._safe("Confirmed " + row["unit"][:10] + " | " + current["target"]))
-        cli._print(result)
+        result = invoke(cfg, "knowledge", "recover", source_flag(source), selection=checks if details else None)
         after = result["coverage"][source]
         if after.get("held") and after["live_causes"].keys() & live_recovery.VERIFY:
             print("Source verification can check changed or missing items. Denied items stay protected.")
@@ -178,21 +268,15 @@ def folders(cfg):
     if index is not None:
         remove = choose("Manage this folder", [("Change location or settings", False),
                                                 ("Stop collecting", True)])
-    result = file_setup.configure(cfg, SimpleNamespace(yes=False, json=False, from_menu=True), index, remove)
-    if result.get("verify"):
-        print("Folder saved.")
-        after_save(cfg, result["revision"], result["verify"])
-    else:
-        print(result["configured"])
+    selected = [cfg["file_roots"][index]["name"]] if index is not None else []
+    invoke(cfg, "maintenance", "stop-folder" if remove else "folder", *selected)
 
 
 def purge(cfg):
-    with knowledge.connect(cfg) as db:
-        choices = [(name, name) for name in knowledge.available(db, cfg)]
-        source = choose("Remove retained evidence for one source", choices)
-        if consent("Delete this local index, history and checkpoint? Settings and saved questions remain."):
-            with knowledge.writer(cfg):
-                print(f"Removed {knowledge.purge(db, [source])} local records.")
+    names = invoke(cfg, "maintenance", "sources")
+    source = choose("Remove retained evidence for one source", [(name, name) for name in names])
+    if consent("Delete this local index, history and checkpoint? Settings and saved questions remain."):
+        invoke(cfg, "maintenance", "purge", source, "--yes")
 
 
 def describe(cfg):
@@ -218,11 +302,10 @@ def action(cfg, name, items, states):
         if decision in ("tomorrow", "working", "date"):
             value = setup._ask("Date YYYY-MM-DD ") if decision == "date" else None
             until = health.due(decision, value)
-            health.defer(cfg, [item], until)
-            print("Reminder saved until " + until + ". Coverage warnings stay visible.")
+            invoke(cfg, "maintenance", "remind", str(items.index(item)+1), "--until", until, selection=item)
             return
         if item.until:
-            health.defer(cfg, [item], "")
+            invoke(cfg, "maintenance", "remind", str(items.index(item)+1), "--until", "clear", selection=item)
         return action(cfg, decision, [item], states)
     if name == "diagnose":
         choices = [(r["name"], r["name"]) for r in cfg.get("file_roots", [])]
@@ -241,10 +324,7 @@ def action(cfg, name, items, states):
         cli._print({"coverage": {source: current}})
         if current.get("decline") and current["status"] == "complete":
             if consent("Have you verified this change is expected? Accept these counts as the new baseline?"):
-                with knowledge.connect(cfg) as db, knowledge.writer(cfg):
-                    knowledge.accept_counts(db, cfg, source, current["started"])
-                print("Expected counts saved. Access, omissions and verification deadline unchanged.")
-                return
+                return invoke(cfg, "maintenance", "accept-counts", source, "--yes", selection=current["started"])
         return verify(cfg, source)
     if name == "live":
         return recheck(cfg, items[0].source)
@@ -252,13 +332,12 @@ def action(cfg, name, items, states):
         from commands import intentions
         return intentions.refresh(cfg)
     if name == "review":
-        health.remember(cfg, review=True)
+        invoke(cfg, "maintenance", "review")
         invoke(cfg, "setup", "--review")
     elif name == "settings":
-        describe(cfg)
+        invoke(cfg, "maintenance", "settings")
     elif name == "signin":
-        from commands import credentials
-        credentials.run(cfg["_config_path"], cfg["_revision"])
+        invoke(cfg, "signin")
     elif name == "check":
         invoke(cfg, "doctor", "--refresh")
     elif name == "folder":
@@ -266,8 +345,7 @@ def action(cfg, name, items, states):
     elif name == "delete":
         purge(cfg)
     elif name == "wiki":
-        from commands import wiki_setup
-        wiki_setup.manage(cfg)
+        invoke(cfg, "setup", "--change", "wiki")
     elif name == "timer":
         invoke(cfg, "schedule")
         print("Saving a schedule can register a Windows task. On Unix install the snippet separately.")
@@ -289,12 +367,11 @@ def run(cfg, args):
     if not setup._tty() or not sys.stdout.isatty() or getattr(args, "json", False) or getattr(args, "yes", False):
         sys.exit("Use guided maintenance in a private terminal without --json or --yes.")
     progress.finish()
-    print("Guided Doctor. Enter goes back. Only approved changes are saved.")
+    print("Guided Doctor. [Enter] goes back. Only approved changes are saved.")
     try:
         cfg = reloaded(cfg)
-        states = health.inspect(cfg)
-        items = health.concerns(cfg, states)
-        print(cli._safe(health.summary(cfg, states)) or "No open collection alerts. Live access has not been tested here.")
+        states, items, summary = invoke(cfg, "maintenance", "status")
+        print(cli._safe(summary) or "No open collection alerts. Live access has not been tested here.")
         usable = [s for s, v in states.items() if v["status"] == "complete"]
         print("Verified sources " + (", ".join(map(cli._safe, usable)) or "none") + ". Private notes remain separate.")
         options = []

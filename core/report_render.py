@@ -788,7 +788,7 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
     if attention:
         lines.extend(attention)
     else:
-        lines.append("_Nothing in this window needs a decision from this report._")
+        lines.append("_No outstanding decisions were found in the information reviewed._")
     lines.append("")
     if show_products and groups:
         lines.append("## At a glance")

@@ -1,21 +1,27 @@
 # Choose an outcome
 
-Start with `pm`. It shows what this profile can establish without making a new request. Open `pm task` in a private terminal. Alternatively open `pm today --guided`. Complete the chosen outcome, then return to the shell. Examples use fictional Juniper (JUN), Routing (RT), and Jira project APP.
+In a private terminal, type `pm`. Choose by number or type the name shown. `pm task` and `pm today --guided` open the same menu. Opening it makes no service request. Complete the chosen outcome, then return to the shell. Examples use fictional Juniper (JUN), Routing (RT), and Jira project APP.
 
 ## Keep your place
 
-- Choose by number, name, or task identifier. **Find another task** opens the remaining choices. Use **m** for more or `/word` to filter a long list. Numbers are local to the displayed page.
-- Enter takes the displayed default. At a menu without a default it leaves. At approval it declines. Use **q** in selectors or Ctrl+C to stop. Unsaved answers are discarded. Approved changes and completed saves remain.
+- Choose by number, name, or task identifier. **Find another task** opens the remaining choices. Use **[M]** for more or `/word` to filter a long list. Numbers are local to the displayed page.
+- [Enter] takes the displayed default. At a menu without a default it leaves. At approval it declines. Use **[Q]** in selectors or [Ctrl+C] to stop. Unsaved answers are discarded. Approved changes and completed saves remain.
 - Use the same profile and original folder on return. **Return to saved work** finds notes, reminders, investigations, meetings, drafts, and pending checks. A saved copy shows what was prepared. Match a question or meeting by scope and UTC save time. Entries in the same second have separate numbers. Check the selection again before reopening or forgetting it. Reopening a saved question or meeting rechecks eligible evidence.
 - Before storing work, check private and shared locations. The inbox can be deliberately shared. Use a private profile and local storage for sensitive work. Never put a credential, private note, or sensitive question in a shell command.
+
+## Change settings or get help
+
+**Change or update settings** opens roles, sign-ins, sources, workstreams, report preferences and local AI. Use **Show or hide commands** to control learning. It starts on. A line under **Running this for you** is already running. Private inputs and approvals can be withheld. **Get help with commands** always comes last.
+
+Choose **Review my saved overview** to read saved information without contacting services (`pm overview`). Choose **Review product delivery and risks** for a new product report (`pm task overview`).
 
 ## Choose your working role
 
 **Working role** changes what appears first. **Scope** selects the work. **Audience** determines what may appear in a draft. Leadership and Partner are audiences. A Scrum Master uses an existing audience. Changing roles cannot grant access, impersonate a colleague, or approve a write.
 
-Open **Try, change, or schedule a working role** in `pm task` or use `pm role`. Choose Product Manager by number or name and select **Make this my usual role**. Review the file before saving. **Just this once** opens the chosen overview. For one task try `pm task --perspective analyst`. Neither changes your saved settings.
+Open **Try, change, or schedule a working role** in `pm` or use `pm role`. Choose Product Manager by number or name and select **Make this my usual role**. That choice saves the role immediately in an existing profile. **Just this once** opens the chosen overview. For one task try `pm task --perspective analyst`. Neither changes your saved settings.
 
-For cover, choose Scrum Master and **Temporarily cover this role**. Enter accepts today and no end date. Enter dates as YYYY-MM-DD. The dates include both local calendar days. The role starts automatically and expires after the end date. An explicit perspective wins, then active cover, then your usual role, then General. A future assignment leaves your usual role in effect until the start.
+For cover, choose Scrum Master and **Temporarily cover this role**. [Enter] accepts today and no end date. Enter dates as YYYY-MM-DD. The dates include both local calendar days. The role starts automatically and expires after the end date. A role chosen for this visit comes first, then active cover, then your usual role, then General. A future assignment leaves your usual role in effect until the start.
 
 | Shortcut | Effect after approval |
 |---|---|
@@ -29,7 +35,7 @@ Use current or future dates when trying these examples. Only one assignment is s
 
 ## Find the work
 
-| Choose in `pm task` | Decisions and outcome | Direct route |
+| Choose in `pm` | Decisions and outcome | Direct route |
 |---|---|---|
 | Connect a project | Verify the approved URL and account, then approve the settings. Continue to assessment, optional product, membership preview and Today, or stop after any save. | `pm setup --guided` |
 | Assess a project | Select the project. Check unclaimed work, overlaps, missing fields, and coverage in the detailed file. | `pm assess` |
@@ -42,7 +48,7 @@ Use current or future dates when trying these examples. Only one assignment is s
 | Inspect an issue | Choose scope and **My assignments**, then select the issue. Check its parent, direct component matches, dates, and blocker markers. | `pm task issue --workstream RT` |
 | Review my assignments | Choose open now, a date, or a Sprint. Check limits before assuming all work is visible. | `pm me` |
 | Find outstanding risks | Search eligible indexed evidence, including in project-only use. Verify leads against the register. | `pm task risks` |
-| Review product delivery and risks | Choose the product. Read the factual product management draft and verify outstanding risks with owners. | `pm task overview --product JUN` |
+| Review product delivery and risks | Choose the product. Read the product management draft and verify outstanding risks with owners. | `pm task overview --product JUN` |
 
 ## Review a daily action safely
 
@@ -69,12 +75,12 @@ To propose an improvement, edit the displayed worksheet in a text editor. Keep i
 |---|---|---|
 | Capture a thought | Type the text at the prompt. Keep the saved number. | `pm note` |
 | Return to saved work | Choose **All notes and reminders** and the note. Read the original, then optionally add a follow-up. Choose a follow-up later to clear its reminder while keeping the note. | `pm task saved` |
-| Investigate a decision | Choose scope, ask the question, and type y to save privately, enter an optional name or press Enter to skip. When authorized, choose hybrid or words only. Check citations, currency, authority, and conflicts. | `pm task investigate` |
+| Investigate a decision | Choose scope, ask the question, and type y to save privately, enter an optional name or press [Enter] to skip. Authorized AI search runs automatically. For words and links only, use `pm task investigate --lexical`. Check citations, currency, authority, and conflicts. | `pm task investigate` |
 | Prepare a private meeting brief | Select scope, period, and audience. Give the meeting a name. Optionally include a question and a note, then type y to bookmark it or supply a name. Read private material on screen separately from the saved audience file. | `pm task meeting` |
 
 ## Choose a period
 
-Choose **Review open Sprints and dates**. Jira can leave a Sprint open past its planned end. Choose it explicitly to work with that period, choose **Another period** to return to the period menu, or press **q** to stop. When Sprint dates cannot be verified, use a calendar date or return after checking access.
+Choose **Review open Sprints and dates**. Jira can leave a Sprint open past its planned end. Choose it explicitly to work with that period, choose **Another period** to return to the period menu, or press **[Q]** to stop. When Sprint dates cannot be verified, use a calendar date or return after checking access.
 
 Today shows the planned end separately from Jira closure. For an overdue open Sprint, confirm the current goal with the team before acting. Multiple records can make a project’s open issue counts ambiguous.
 

@@ -1,21 +1,19 @@
 """Private selection of a stored task or refresh target."""
-from commands import inbox, maintenance, setup
-from core import artifacts, health, private_context
+from commands import maintenance, setup
 
 
 def _input(label):
-    value = setup._ask(label + " (Enter to go back) ")
+    value = setup._ask(label + " ([Enter] to go back) ")
     if not value or value.casefold() == "q":
         raise maintenance.Back
     return value
 
 
 def resume(cfg):
-    saved = private_context.catalogue(cfg)
-    active = [n for n in inbox._load(cfg)["notes"] if not n.get("dropped")]
+    saved, active, drafts, pending = maintenance.invoke(cfg, "saved", "list")
     notes = [n for n in active if n.get("follow_up")]
     items = []
-    if health.summary(cfg):
+    if pending:
         items.append(("Check maintenance and pending verification", "health"))
     if notes:
         items.append((f"Confirmed follow-ups ({len(notes)})", "notes"))
@@ -23,7 +21,7 @@ def resume(cfg):
         items.append((f"Saved investigations and meetings ({len(saved)})", "saved"))
     if active:
         items.append(("All notes and reminders", "inbox"))
-    if artifacts.catalogue(cfg, {"worksheet", "report", "brief"}):
+    if drafts:
         items.append(("Drafts, briefs, and worksheets", "drafts"))
     if not items:
         print("No saved selections or pending work found.")
@@ -63,7 +61,7 @@ def refresh(cfg):
                ("Verify one source", "verify")]
     kind = maintenance.choose("Refresh information", choices)
     if kind == "verify":
-        return maintenance.action(cfg, "verify", [], health.inspect(cfg))
+        return maintenance.action(cfg, "verify", [], maintenance.invoke(cfg, "maintenance", "status")[0])
     if kind in ("auto", "full", "incremental", "continue"):
         flags = [] if kind == "auto" else ["--" + kind]
         scope = "unfinished sources only" if kind == "continue" else "all approved sources"
@@ -75,7 +73,7 @@ def refresh(cfg):
         if not roots:
             return maintenance.folders(cfg)
         name = maintenance.choose("Approved folders", [(r["name"], r["name"]) for r in roots.values()])
-        path = setup._ask("Document path inside this folder, or Enter to verify the folder ")
+        path = setup._ask("Document path inside this folder, or [Enter] to verify the folder ")
         if not path:
             return maintenance.verify(cfg, "files:" + name)
         if path == "q":
@@ -106,7 +104,7 @@ def refresh(cfg):
         else:
             flags = ["--issue=" + key for key in value.split()]
     print("Live read only. Older conflicting copies will be withheld. No changes to the source.")
-    question = setup._ask("Question or words to find (Enter for all extracts, q to cancel) ")
+    question = setup._ask("Question or words to find ([Enter] for all extracts, [Q] to cancel) ")
     if question.lower() != "q":
         try:
             maintenance.invoke(cfg, "knowledge", "sync", *flags, "--question=" + question)
@@ -119,7 +117,7 @@ def refresh(cfg):
         if flags[0].startswith("--url="):
             from core import live
             source = "jira" if live.link(cfg, value)[0] == "issue" else "confluence"
-        state = health.inspect(cfg).get(source, {})
+        state = maintenance.invoke(cfg, "maintenance", "status")[0].get(source, {})
         if state.get("held"):
             print("Saved investigations still exclude unverified records.")
             print("Review outstanding checks in this profile’s guided Doctor.")

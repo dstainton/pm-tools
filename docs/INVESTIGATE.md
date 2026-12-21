@@ -1,6 +1,6 @@
 # Was the new route approved?
 
-From `pm` use `pm task` and **Investigate a decision**. Choose scope and ask your question privately. Enter skips bookmarking. Type y to save automatically or give a private name. Later choose **Return to saved work** and recognize the question by its wording. Reopening checks the current index and may produce a different answer. Compare source dates, revisions, authority, and explicit replacements. A live check is a separate choice under **Refresh sources**.
+Type `pm` and choose **Investigate a decision**. Choose scope and ask your question privately. [Enter] skips bookmarking. Type y to save automatically or give a private name. Later choose **Return to saved work** and recognize the question by its wording. Reopening checks the current index and may produce a different answer. Compare source dates, revisions, authority, and explicit replacements. A live check is a separate choice under **Refresh sources**.
 
 [Guide index](README.md) · [First session](START.md)
 
@@ -10,7 +10,7 @@ Substitute a real issue and a topic you are allowed to investigate.
 
 ## Check the issue in the meeting
 
-After [connecting Jira](../README.md#set-it-up), read the one selected issue.
+After [connecting Jira](../README.md#set-it-up), choose **Refresh sources**, then **Read a current issue or page by key or link**. Type the issue key and optional words to find. This checks one original without adding it to local search. Here is the direct command for this example.
 
 ```text
 pm knowledge sync --issue APP-17 --question "routing"
@@ -80,7 +80,7 @@ Choose a supported local server and an installed chat model for drafting, or **E
 meaning-based search separately. Review what will be sent, stored, or downloaded before agreeing.
 Verify the server’s routing and retention with your administrator. [Set up local AI](../INSTALL.md#local-model).
 
-In `pm task investigate`, authorized users can select hybrid or words only. Use `pm task investigate --lexical` to skip embeddings. Reopening a hybrid question checks current permission again. Older and lexical selections default to words only.
+In `pm task investigate`, approved search by meaning runs automatically when available. Use `pm task investigate --lexical` to skip embeddings. Reopening a hybrid question checks current permission again. Older and lexical selections default to words only.
 
 Try the question again without `--lexical`. Check which search method ran and any fallback.
 An authorized chat model can suggest alternate terms after a miss with `--assist`.

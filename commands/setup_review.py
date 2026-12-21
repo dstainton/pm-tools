@@ -3,13 +3,12 @@
 Asks about each new setting, each shipped default that changed since the
 last review, each block that needs your details, each old name, and each
 setting this version does not read. `--all` asks about every setting.
-Enter keeps what the file has. Every answer is checked before it is kept,
+[Enter] keeps what the file has. Every answer is checked before it is kept,
 and the file is written once, at the end.
 """
 
 from core import resources
 from core.diagnostics import explain
-import getpass
 import os
 import sys
 
@@ -90,7 +89,8 @@ class Review:
         self.record = record
         self.args = args
         self.ask = ask or (lambda prompt: input(prompt))
-        self.secret = secret or (lambda prompt: getpass.getpass(prompt))
+        from commands import credentials
+        self.secret = secret or credentials.hidden
         self.out = out or sys.stdout
         self.caps = terminal.capabilities(args, self.out)
         self.baseline = _problem(text)
@@ -121,6 +121,12 @@ class Review:
         if updated is None:
             self.say("  That key is written on one line in your file, so "
                      "edit it there.")
+            return False
+        from core import vault
+        try:
+            vault.check_edit(ct.load(self.text), ct.load(updated))
+        except SystemExit as error:
+            self.say(str(error))
             return False
         problem = _problem(updated)
         if problem and problem != self.baseline:
@@ -161,12 +167,14 @@ class Review:
             self.say(f"  This file has {ct.shown(mine, path)}, the shipped default.")
         else:
             self.say(f"  This file has {ct.shown(mine, path)}.")
+        if ct.is_secret(path):
+            self.say("  Use Manage sign-ins for private entry. Here supply only an approved environment reference.")
         offer_default = state == "yes" and mine != default
         while True:
-            choices = "Enter keeps it"
+            choices = "[Enter] keeps it"
             if offer_default:
                 choices += f", d takes {ct.shown(default, path)}"
-            answer = self._read(f"  {choices}, or type a value (q stops): ", path)
+            answer = self._read(f"  {choices}, or type a value ([Q] stops): ", path)
             if not answer:
                 break
             if offer_default and answer.lower() == "d":
@@ -191,8 +199,8 @@ class Review:
                      indent="    ")
         if len(names) > 12:
             self.say(f"and {len(names) - 12} more", indent="    ")
-        answer = self._read(f"  Enter keeps these {len(names)} defaults, e goes "
-                            "through each one (q stops): ", ())
+        answer = self._read(f"  [Enter] keeps these {len(names)} defaults, e goes "
+                            "through each one ([Q] stops): ", ())
         if answer.lower() == "e":
             return [("new", name) for name in names]
         for name in names:
@@ -205,7 +213,7 @@ class Review:
         self._help(path)
         names = list(ct.leaves(value, path)) if isinstance(value, dict) else [path]
         self.say("  It is not in this file, and it needs your own details.")
-        answer = self._read("  Add it from the template? [y/N] (q stops): ", path)
+        answer = self._read("  Add it from the template? Press [Y] for yes or [Enter] for no. ([Q] stops): ", path)
         added = answer.lower() in ("y", "yes") and self._try(
             ct.insert_from_template(self.text, self.template_text, path))
         for name in names:
@@ -217,7 +225,7 @@ class Review:
 
     def renamed_item(self, old, new):
         self.say(f"  pm reads this as `{new}` now. The old name still works.")
-        answer = self._read(f"  Move the value to {new}? [Y/n] (q stops): ", ())
+        answer = self._read(f"  Move the value to {new}? [Y/n] ([Q] stops): ", ())
         if answer.lower() in ("", "y", "yes"):
             self._try(ct.rename_key(self.text, old.split("."), new.split("."),
                                     self.template_text))
@@ -231,7 +239,7 @@ class Review:
         state, mine = self.current(path)
         if state == "yes":
             self.say(f"  This file has {ct.shown(mine, path)}. pm does not read it.")
-        answer = self._read("  Remove it? [y/N] (q stops): ", path)
+        answer = self._read("  Remove it? Press [Y] for yes or [Enter] for no. ([Q] stops): ", path)
         if answer.lower() in ("y", "yes"):
             self._try(ct.remove_key(self.text, path))
         else:
@@ -374,7 +382,7 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
                    "ships, and no shipped default has changed since your last review.")
         review.say("Step through every setting:  pm setup --review --all")
     else:
-        review.say(f"Reviewing {path}. Enter keeps what the file has.")
+        review.say(f"Reviewing {path}. [Enter] keeps what the file has.")
     finished = True
     try:
         review.walk(queue)

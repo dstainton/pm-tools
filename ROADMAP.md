@@ -2,6 +2,8 @@
 
 ## Authority and status
 
+**Under review.** The [task menu and plain language changes](docs/JOURNEYS.md) build on the accepted recovery below. The unpublished candidate needs independent review and [human observation](docs/ADOPTION.md). M1.3 stays open. No change to release or decision status.
+
 **Usability recovery accepted, 2026-12-20.** After independent review, product owner Drew Stainton accepted UR01 through UR10, all seven R1 corrections and UR10-B in [PR #134](https://github.com/dstainton/pm-tools/pull/134) at [`66024aaced779cf558cad036476eea6b0fbab4a3`](https://github.com/dstainton/pm-tools/commit/66024aaced779cf558cad036476eea6b0fbab4a3). The recovery covers installation and updates, guided setup, daily tasks, sign-in, commitments, verification, retrieval, private saves and output compatibility.
 
 The [PR checks](https://github.com/dstainton/pm-tools/actions/runs/50666074692) and [branch checks](https://github.com/dstainton/pm-tools/actions/runs/50666068574) passed for the accepted implementation. [Report regressions](tests/test_recovery_boundaries.py) verified all four combinations of report source coverage and optional local knowledge availability using synthetic evidence. Assistive technology, workplace use, live tenant permissions, distribution and scheduling still require validation.

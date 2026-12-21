@@ -1,10 +1,10 @@
 # Returning to work and keeping evidence current
 
-In `pm task`, **Return to saved work** covers notes, commitments, private investigations, meetings, and indexed draft locations. **Repair access** opens guided Doctor. **Restore a sign-in** verifies one service. When a missing variable blocks a selected read, approve its replacement to continue that read. For a failed write, inspect the original system and audit first. A credential repair never resends it.
+In `pm`, **Return to saved work** covers notes, commitments, private investigations, meetings, and indexed draft locations. **Repair access** opens guided Doctor. **Restore a sign-in** verifies one service. When a missing variable blocks a selected read, approve its replacement to continue that read. For a failed write, inspect the original system and audit first. A credential repair never resends it.
 
 ## Start with the task
 
-Run `pm` for a read-only overview. Use `pm doctor --guided` to choose one repair. Press **m** for more options. Enter cancels an unfinished choice. Review the outcome and retry only the operation that still needs work.
+Choose **Review my saved overview** for a read-only summary. For an interrupted task, check what was saved before starting again. Use `pm doctor --guided` to choose one repair. Press **[M]** for more options. [Enter] cancels an unfinished choice. Review the outcome and retry only the operation that still needs work.
 
 - Run `pm changes` to compare against the last successful catch-up for this scope.
 - Use `pm brief --for "Juniper" --facts` for private preparation. Use `pm report --facts --audience leadership` for a director draft.
@@ -46,4 +46,4 @@ The local knowledge database holds a current scan, trusted and last completed co
 
 ## After an accepted upgrade
 
-Follow [installation and backup instructions](../INSTALL.md). Keep schedules paused until you have checked the active settings and reverified the authorized sources. Existing remote evidence from before M6 needs one fresh verification. Older file evidence with a different signature also needs a fresh check. There is no automatic change to embedding consent. Review optional settings in guided Doctor, use Enter to keep current values and `q` to save completed review answers and stop. Return to Doctor to resume. See [automation](AUTOMATION.md) before renewing any schedule.
+Follow [installation and backup instructions](../INSTALL.md). Keep schedules paused until you have checked the active settings and reverified the authorized sources. Existing remote evidence from before M6 needs one fresh verification. Older file evidence with a different signature also needs a fresh check. There is no automatic change to embedding consent. Review optional settings in guided Doctor, use [Enter] to keep current values and `q` to save completed review answers and stop. Return to Doctor to resume. See [automation](AUTOMATION.md) before renewing any schedule.

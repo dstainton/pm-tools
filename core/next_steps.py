@@ -5,11 +5,19 @@ import re
 from core import paths
 
 
+def automatic(path):
+    """Only omit a pin if the same settings win normal discovery here."""
+    pin = os.environ.get("PM_CONFIG")
+    if pin is None:
+        pin = "config.yaml" if os.path.isfile("config.yaml") else paths.config_file()
+    return bool(pin) and os.path.abspath(os.path.expanduser(pin)) == os.path.abspath(path)
+
+
 def command(cfg, operation):
     if operation is None or paths.depends_on_folder(cfg):
         return None
     path = cfg.get("_config_path")
-    if not path:
+    if not path or (automatic(path) and os.path.abspath(path) == os.path.abspath(os.path.expanduser(paths.config_file()))):
         return ("pm " + operation).rstrip()
     path = os.path.abspath(path)
     # Single quotes have the same meaning in PowerShell and POSIX for this subset.

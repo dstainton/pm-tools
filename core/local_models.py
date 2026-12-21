@@ -86,6 +86,9 @@ def settings(cfg):
 def expand_secret(value):
     """Resolve `${ENV:NAME}` for a probe. An unset variable becomes blank."""
     text = str(value or "").strip()
+    if text.startswith("${STORE:"):
+        # Only the profile loader can resolve a destination-bound reference.
+        return ""
     match = _ENV_RE.match(text)
     if not match:
         return text

@@ -2,18 +2,17 @@
 import datetime as dt
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
-import yaml
-
-from commands import credentials, guided, home, maintenance, setup
-from core import config, config_template, migrations, resources, working
+from commands import credentials, home, maintenance, preferences, setup
+from core import resources, working
 from core.working import NAMES
 
 
-def _dates(today):
+def _dates(today, role):
     def read(label, default, earliest):
         while True:
-            answer = setup._ask(label + " (YYYY-MM-DD, q cancels) ")
+            answer = setup._ask(label + "\nType another date as YYYY-MM-DD or press [Q] to cancel. ")
             if answer.casefold() == "q":
                 raise maintenance.Back
             if not answer:
@@ -25,19 +24,8 @@ def _dates(today):
                 print(f"Choose {earliest} or later.")
             except ValueError:
                 print("Enter a calendar date such as 2027-01-15.")
-    start = read(f"Start [today, {today}]", today, None)
-    return start, read("End [no end date]", None, max(today, start))
-
-
-def _save(path, raw, args, value, message):
-    data = yaml.safe_load(raw)
-    text = raw.decode()
-    updated = (config_template.set_value(text, ("acting_role",), value) if "acting_role" in data
-               else text.rstrip() + "\nacting_role: " + value + "\n")
-    if not updated or yaml.safe_load(updated) != dict(data, acting_role=value):
-        sys.exit("Cannot update the assignment safely. Nothing saved.")
-    if guided._save(path, raw, updated, args, [message, "Audience, scope, and access stay the same."]):
-        print("Saved. " + message)
+    start = read(f"When will you start as {role}? Press [Enter] for today, {today}.", today, None)
+    return start, read("What is your last day in this role? Press [Enter] for no end date.", None, max(today, start))
 
 
 def run(path, args):
@@ -48,17 +36,15 @@ def run(path, args):
     if name and name not in NAMES and name != "back":
         sys.exit("Unknown working role. Choose " + ", ".join(NAMES.values()) + ".")
     path = Path(path)
-    raw = path.read_bytes()
-    if migrations.is_starter(raw):
-        sys.exit("Connect your project before saving a role. Use guided setup.")
-    cfg = config.parse_config(raw, path, local=True)
+    cfg = preferences.profile(str(path) if path.exists() else None)
+    raw = path.read_bytes() if path.exists() else None
+    resources.check(path, cfg["_revision"])
+    guided = not name or (name != "back" and not (args.once or args.usual or dated))
     today = dt.date.today()
     current = working.resolve(cfg, today=today)
     interactive = credentials.private() and not args.yes
-    if current.cover:
-        print(current.reminder(cfg))
-    else:
-        print("Usual role: " + NAMES[current.usual])
+    if guided:
+        print(current.reminder(cfg) if current.cover else "Your usual role is " + NAMES[current.usual] + ".")
     if not name:
         if not interactive:
             sys.exit("Open pm role in a terminal or supply a role and how to use it.")
@@ -82,18 +68,43 @@ def run(path, args):
             ("Make this my usual role", "usual")])
     else:
         sys.exit("Use --once, --usual, --starts, or --ends. Saving without a terminal needs --yes.")
+    if guided and interactive:
+        flags = []
+        if mode == "cover" and not dated:
+            start, end = _dates(today, NAMES[name])
+            flags = ["--starts", str(start)] + (["--ends", str(end)] if end else [])
+        elif mode == "cover":
+            flags = [f"--{k}={getattr(args, k)}" for k in ("starts", "ends") if getattr(args, k)]
+        elif mode != "back":
+            flags = ["--" + mode]
+        return maintenance.invoke(cfg, "role", name, *flags)
     if mode == "once":
+        if raw is None:
+            print("Your role for this visit is " + NAMES[name] + ".")
+            return home.run(None, name)
         return home.run(str(path), name)
     if not interactive and not args.yes:
         sys.exit("Review the role change in a terminal or explicitly confirm with --yes.")
-    resources.editable(str(path))
+    def save(key, value, message):
+        if cfg.get("_starter"):
+            from commands import guided as onboarding
+            from core import migrations
+            if path.resolve() == Path(migrations.bundled_template_path()).resolve():
+                sys.exit("Leave the installation folder and start from your home folder.")
+            text = f"config_version: {migrations.template_version()}\nlocal_only: true\nworkstreams: []\n{key}: {value}\n"
+            approval = args if raw else SimpleNamespace(yes=True)
+            if not onboarding._save(path, raw, text, approval, ["Create personal settings on this device."]):
+                return
+        else:
+            preferences.save(path, raw, key, value)
+        print(message)
+
     if mode == "back":
-        return _save(path, raw, args, "none", "Coverage cancelled. Working as " + NAMES[current.usual] + ".")
+        return save("acting_role", "none", "Coverage cancelled. Working as " + NAMES[current.usual] + ".")
     if mode == "usual":
         if current.cover:
             print("Existing coverage stays in effect for its scheduled dates.")
-        args.save_view = name
-        return guided._perspective(path, raw, args)
+        return save("perspective", name, "Your usual role is now " + NAMES[name] + ".")
     if current.cover:
         sys.exit("An assignment already exists. Use pm role back with this profile first.")
     if dated:
@@ -105,9 +116,9 @@ def run(path, args):
         if end and end < max(start, today):
             sys.exit("End date must be on or after the start and today.")
     else:
-        start, end = _dates(today)
+        start, end = _dates(today, NAMES[name])
     value = f"{name} {start} {end or 'open'}"
     message = working.resolve(dict(cfg, acting_role=value), today=today).reminder(cfg)
     if end and end < dt.date.max:
         message += f" Usual role resumes on {end + dt.timedelta(days=1)}."
-    return _save(path, raw, args, value, message)
+    return save("acting_role", value, message)

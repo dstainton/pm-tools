@@ -132,6 +132,10 @@ class MissingCredential(SystemExit):
         self.location = location
         self.variable = variable
         self.revision = revision
+        if variable is None:
+            from core.vault import HELP
+            super().__init__(HELP + " Open Manage sign-ins to try again.")
+            return
         reason = "empty" if variable in os.environ else "not set"
         super().__init__(f"{location[0]} credential variable {variable} is {reason}. "
                          "Use pm doctor --guided in a private terminal to restore access.")
@@ -170,6 +174,19 @@ def parse_config(raw, path, *, local=False):
         if isinstance(node, list):
             return [walk(v, optional, location + (i,)) for i, v in enumerate(node)]
         if isinstance(node, str):
+            if "${STORE:" in node:
+                from core import vault
+                if not credential_path(location) or not vault.REFERENCE.fullmatch(node):
+                    sys.exit("Invalid sign-in reference. Check the selected profile.")
+                if local or optional:
+                    return node if local else ""
+                block = data
+                for part in location[:-1]:
+                    block = block[part]
+                try:
+                    return vault.fetch(path, location, block, node)
+                except vault.Unavailable:
+                    raise MissingCredential(location, None, revision) from None
             def sub(match):
                 var = match.group(1)
                 value = os.environ.get(var)
@@ -193,7 +210,7 @@ def parse_config(raw, path, *, local=False):
         sys.exit("Config must be a YAML mapping.")
     # Both credential references and expanded values matter. Presentation alone
     # may change between sessions. During approval the entire file stays pinned.
-    material = [{k: v for k, v in settings.items() if k not in ("perspective", "acting_role")}
+    material = [{k: v for k, v in settings.items() if k not in ("perspective", "acting_role", "learn_commands")}
                 for settings in (original, data)]
     data["_proposal_revision"] = hashlib.sha256(yaml.safe_dump(material).encode()).hexdigest()
     data["_revision"] = revision
@@ -426,6 +443,8 @@ def validate(cfg):
     options, membership settings — is caught here, with a message that names
     the fix.
     """
+    if not isinstance(cfg.get("learn_commands", True), bool):
+        sys.exit("Choose true or false for learn_commands.")
     _validate_membership(cfg)
     _validate_products(cfg)
     _validate_workstreams(cfg)
@@ -495,6 +514,9 @@ def _label(ws):
 
 def _validate_workstreams(cfg):
     """Every workstream needs a name, an abbreviation and a way to be found."""
+    if cfg.get("local_only") is True and not cfg.get("jira") and not cfg.get("workstreams"):
+        cfg["workstreams"] = []
+        return
     entries = cfg.get("workstreams") or []
     if not entries and cfg.get("workstreams") in (None, []):
         jira = cfg.get("jira") or {}

@@ -54,7 +54,7 @@ def _read(path):
         return None
 
 
-def _save(path, original, text, args, preview, verified_env=None):
+def _save(path, original, text, args, preview, verified_env=None, entry=None):
     config.validate(config.apply_defaults(yaml.safe_load(text)))
     if original:
         from core import knowledge, knowledge_sources
@@ -63,7 +63,7 @@ def _save(path, original, text, args, preview, verified_env=None):
         affected = [s for s in sources if knowledge.boundary(before, s) != knowledge.boundary(after, s)]
         if affected:
             preview = [*preview, "Recheck or stop collection for " + ", ".join(affected) + "."]
-    if not setup._confirm_write(args, [_safe(f"Settings file: {path}"), *map(_safe, preview)]):
+    if not setup._confirm_write(args, list(map(_safe, preview))):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = None
@@ -79,7 +79,22 @@ def _save(path, original, text, args, preview, verified_env=None):
                 sys.exit("Settings changed during setup. Nothing saved. Review the file and try again.")
             if verified_env and os.getenv(verified_env[0]) != verified_env[1]:
                 sys.exit("Credential changed. Retry sign-in before saving. Nothing saved.")
-            os.replace(temp, path)
+            if entry:
+                from core import vault
+                location, secret = entry
+                block = yaml.safe_load(text)[location[0]]
+                ref = block[location[-1]]
+                vault.put(path, location, block, ref, secret)
+                try:
+                    if _read(path) != original:
+                        sys.exit("Settings changed before saving. Check your sign-in again.")
+                    os.replace(temp, path)
+                except BaseException:
+                    if _read(path) == original:
+                        vault.discard(path, location, block, ref)
+                    raise
+            else:
+                os.replace(temp, path)
         temp = None
     finally:
         if temp:
@@ -92,14 +107,14 @@ def _retry(message, choices):
     progress.finish()
     if not credentials.private():
         sys.exit(message)
-    return maintenance.choose(message + " Enter goes back.", choices)
+    return maintenance.choose(message + " [Enter] goes back.", choices)
 
 
 def _correct(prompt, check, initial=None):
     """Keep valid answers in the caller. Only request the failing field again."""
     from commands import credentials, maintenance
     while True:
-        answer = initial if initial is not None else setup._ask(prompt + " (Enter goes back) ")
+        answer = initial if initial is not None else setup._ask(prompt + " ([Enter] goes back) ")
         if not answer and initial is None:
             raise maintenance.Back
         try:
@@ -119,13 +134,13 @@ def _email(value):
 
 def _login(args, interactive, retry=False):
     from commands import credentials, maintenance
-    print("Use an approved token variable to save only its name. Pasted tokens are stored in plain text "
-          "on this device after approval.")
+    print("Your operating system can keep the token in its credential store. "
+          "You can also use an approved environment variable.")
     env = None if retry else args.token_env
     while True:
         if not env and setup._tty() and not args.yes:
-            env = setup._ask("Token environment variable (Enter to paste a token privately, q to cancel): ")
-            if env == "q":
+            env = setup._ask("Press [Enter] for protected entry, type a variable name or press [Q] to cancel. ")
+            if env.casefold() == "q":
                 raise maintenance.Back
         if env:
             if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) and os.getenv(env, "").strip():
@@ -136,7 +151,9 @@ def _login(args, interactive, retry=False):
             env = None
         elif setup._tty() and not args.yes:
             print(f"Get an approved API token at {setup.TOKEN_PAGE}")
-            token = credentials.hidden("API token (stored in the local settings file if approved, Enter cancels): ")
+            if not credentials.private():
+                sys.exit("Use a private terminal or --token-env. Nothing saved.")
+            token = credentials.hidden("Paste the token privately. Press [Enter] without a token to cancel. ")
             if not token:
                 raise maintenance.Back
             if "${ENV:" not in token:
@@ -157,7 +174,7 @@ def _start(args, path, original):
                          else project_url(_answer(link, "Paste your Jira Cloud project link: ")))
         print(f"Check the destination before continuing: {site}, project {project}")
         if setup._tty() and not args.yes:
-            answer = setup._ask("Approved site and project? y to continue, c to correct, Enter to stop: ").casefold()
+            answer = setup._ask("Approved site and project? y to continue, c to correct, [Enter] to stop: ").casefold()
             if interactive and answer == "c":
                 link = None
                 continue
@@ -212,16 +229,26 @@ def _start(args, path, original):
             sys.exit("Credential changed. Retry sign-in before saving.")
         jira["api_token"] = "${ENV:" + env + "}"
 
+    else:
+        from core import vault
+        jira["api_token"] = vault.reference()
+    from commands import preferences
+    prior = yaml.safe_load(original) if original and not migrations.is_starter(original) else {}
+    profile = {key: prior[key] for key in ("perspective", "acting_role", "learn_commands") if key in prior}
+    if interactive and "learn_commands" not in profile:
+        profile["learn_commands"] = preferences.learning()
+
     # Keep updates from supplying example field IDs for an unverified site.
     jira.update(story_points_field="", start_date_field="")
-    text = yaml.safe_dump(dict(config_version=migrations.template_version(), jira=jira),
+    text = yaml.safe_dump(dict(config_version=migrations.template_version(), jira=jira, **profile),
                           sort_keys=False) + "workstreams:\n"
     preview = [f"Jira: {site}", f"Project: {project}", "Email: [hidden]",
-               "Token: [environment variable]" if env else "Token: [hidden, stored in file]"]
-    if original is not None:
+               "Token: [environment variable]" if env else "Keep the token in the operating system credential store."]
+    if original is not None and not prior:
         preview.insert(0, "Replace the untouched starter template, including sample workstreams.")
-    if _save(path, original, text, args, preview, verified_env=(env, token) if env else None):
-        print("Project saved. Access verified. Optional: choose your usual working role with pm role.")
+    if _save(path, original, text, args, preview, verified_env=(env, token) if env else None,
+             entry=None if env else (("jira", "api_token"), token)):
+        print("Project saved. Access verified. You can choose a working role in settings.")
         return text.encode("utf-8")
     return False
 
@@ -235,11 +262,11 @@ def _choose(question, choices):
     for i, (label, _) in enumerate(choices, 1):
         print(f"  {i}. {_safe(label)}")
         if i % 10 == 0 and i < len(choices):
-            answer = setup._ask("Choose a number, or press Enter for more: ")
+            answer = setup._ask("Choose a number, or press [Enter] for more: ")
             if answer:
                 break
     else:
-        answer = setup._ask("Number or name (Enter to cancel): ")
+        answer = setup._ask("Number or name ([Enter] to cancel): ")
     while not answer.isdecimal() or len(answer) > 9 or not 1 <= int(answer) <= i:
         matches = [value for label, value in choices if answer and
                    (str(label).casefold() == answer.casefold() or
@@ -248,7 +275,7 @@ def _choose(question, choices):
             return matches[0]
         if not answer or answer.casefold() == "q":
             raise maintenance.Back
-        answer = setup._ask("Choose a listed number. Nothing saved. Try again or press Enter to go back: ")
+        answer = setup._ask("Choose a listed number. Nothing saved. Try again or press [Enter] to go back: ")
     return choices[int(answer) - 1][1]
 
 
@@ -441,6 +468,9 @@ def _documentation(text, cfg, kind):
         probe = dict(cfg, confluence=block)
 
         def read_page():
+            if not (cfg.get("confluence") or {}).get("base_url"):
+                from commands import credentials
+                credentials.check_identity(sources.fetch_confluence_myself(block), block)
             page = sources.fetch_confluence_page(probe, page_id)
             if (not page or page.get("status", "current") != "current"
                     or page.get("type", "page") != ("folder" if "/folders/" in path else "page")
@@ -531,7 +561,7 @@ def _points(text, cfg):
     if not choices:
         print("No matching numeric field. Nothing saved. Confirm the field name and ID with your Jira administrator.")
         return
-    field = _choose("Choose the field your team uses. If unsure, press Enter to stop.", choices)
+    field = _choose("Choose the field your team uses. If unsure, press [Enter] to stop.", choices)
     updated, status = config_edit.set_jira_field_if_blank(text, "story_points_field", field)
     expected = yaml.safe_load(text)
     expected["jira"]["story_points_field"] = field
@@ -589,7 +619,7 @@ def _report(cfg, *args):
         progress.finish()
         resources.check(cfg["_config_path"], cfg["_revision"])
         print(problem, "Report incomplete. Earlier settings are saved.")
-        if not maintenance.consent("Retry this report? Enter returns to setup."):
+        if not maintenance.consent("Retry this report? [Enter] returns to setup."):
             return False
 
 
@@ -627,13 +657,14 @@ def _step(args, path, original, kind, onboarding):
         sys.exit("Settings changed. Reopen guided setup before continuing.")
     if not (cfg.get("jira") or {}).get("base_url"):
         sys.exit("Set up Jira before adding a scope. Nothing saved.")
-    print(_safe(f"Using {path} | Jira {cfg['jira'].get('project', '')} | "
-                f"{len(cfg.get('products') or [])} products | {len(cfg['workstreams'])} workstreams"))
+    print(_safe(f"Jira project {cfg['jira'].get('project', '')}. "
+                f"{len(cfg.get('products') or [])} products and {len(cfg['workstreams'])} workstreams."))
     if onboarding:
         _assessment(cfg)
     if not cfg["workstreams"]:
-        print("For Today choose Add a workstream. Products are optional. Enter finishes setup.")
-    kind = kind or maintenance.choose("Change one setting or press Enter to finish", [
+        print("For Today choose Add a workstream. Products are optional. [Enter] finishes setup.")
+    selecting = kind is None
+    kind = kind or maintenance.choose("Change one setting or press [Enter] to finish", [
         ("Add a product", "product"), ("Add a workstream", "workstream"),
         ("Connect a Confluence page", "page"), ("Add a decision or risk register", "register"),
         ("Check workstream membership", "membership"),
@@ -644,7 +675,17 @@ def _step(args, path, original, kind, onboarding):
     if kind == "more":
         kind = _more()
     resources.check(path, cfg["_revision"])
+    if selecting and kind in ("product", "workstream", "page", "register", "model", "role", "points", "wiki"):
+        saved = maintenance.invoke(cfg, "setup", "--change", kind)
+        if kind == "workstream" and saved:
+            current = credentials.load(path, expected=hashlib.sha256(saved).hexdigest(), resume_read=True)
+            if _today(current) is not False:
+                return
+        return saved
     text = original.decode("utf-8")
+    if kind == "wiki":
+        from commands import wiki_setup
+        return wiki_setup.manage(cfg)
     if kind == "assessment":
         _assessment(cfg)
         return original
@@ -659,6 +700,7 @@ def _step(args, path, original, kind, onboarding):
         return maintenance.invoke(cfg, "role", "--usual")
     if kind == "membership":
         return maintenance.invoke(cfg, "workstreams", "check")
+    entry = None
     if kind in ("product", "workstream"):
         updated, preview = _portfolio(text, cfg, kind)
     elif kind == "role":
@@ -670,11 +712,23 @@ def _step(args, path, original, kind, onboarding):
         updated, preview = result
     elif kind in ("page", "register"):
         updated, preview = _documentation(text, cfg, kind)
+        if not (cfg.get("confluence") or {}).get("base_url"):
+            from core import vault
+            from commands import credentials as login
+            location = ("confluence", "api_token")
+            ref = yaml.safe_load(updated)["confluence"]["api_token"]
+            if not login.REFERENCE.fullmatch(ref):
+                start, end = login._scalar(updated, location)
+                updated = updated[:start] + vault.reference() + updated[end:]
+                entry = (location, cfg["jira"]["api_token"])
+                preview.append("Keep a separate Confluence entry in the operating system credential store.")
     elif kind == "model":
         text = text.replace("\r\n", "\n")
         updated = setup._discover_models(text, True, guided=True)
         if updated == text:
             return
+        from core import vault
+        vault.check_edit(yaml.safe_load(text), yaml.safe_load(updated))
         config.parse_config(updated.encode(), path)
         resources.save_settings(path, updated, text, expected=cfg["_revision"])
         print("Model settings saved.")
@@ -687,7 +741,7 @@ def _step(args, path, original, kind, onboarding):
         return maintenance.verify(cfg, source)
     else:
         return maintenance.action(cfg, kind, [], {})
-    if _save(path, original, updated, args, preview):
+    if _save(path, original, updated, args, preview, entry=entry):
         print("Saved. Run pm to review the current scope.")
         revision = hashlib.sha256(updated.encode()).hexdigest()
         if kind in ("page", "register"):
@@ -695,8 +749,7 @@ def _step(args, path, original, kind, onboarding):
         elif kind == "product" and not cfg["workstreams"] and credentials.private():
             return updated.encode()
         elif kind == "workstream" and credentials.private():
-            if _today(credentials.load(path, expected=revision, resume_read=True)) is False:
-                return updated.encode()
+            return updated.encode()
 
 
 def _today(cfg):
@@ -707,20 +760,10 @@ def _today(cfg):
 
 
 def _perspective(path, original, args):
-    from core import config_template
-    if not original:
-        sys.exit("Connect a project with pm setup first.")
-    config.parse_config(original, path, local=True)
-    text = original.decode()
-    view = args.save_view
-    data = yaml.safe_load(text)
-    updated = (config_template.set_value(text, ("perspective",), view) if "perspective" in data
-               else text.rstrip() + "\nperspective: " + view + "\n")
-    if not updated or yaml.safe_load(updated) != dict(data, perspective=view):
-        sys.exit("Cannot safely change the perspective. Nothing saved.")
-    if _save(path, original, updated, args, [f"Working perspective: {view}. Report defaults unchanged."]):
-        from core.next_steps import suggest
-        suggest({"_config_path": str(path)}, "Perspective saved. Reopen this overview", "")
+    """Compatibility spelling for the usual working role."""
+    from commands import maintenance
+    cfg = config.parse_config(original, path, local=True)
+    return maintenance.invoke(cfg, "role", args.save_view, "--usual", *(["--yes"] if args.yes else []))
 
 
 def run(args, dest):
@@ -740,11 +783,17 @@ def run(args, dest):
         if original is not None and not migrations.is_starter(original):
             if getattr(args, "save_view", None):
                 return _perspective(path, original, args)
-            return _refine(args, path, original)
+            existing = yaml.safe_load(original)
+            if not (isinstance(existing, dict) and existing.get("local_only") is True
+                    and set(existing) <= {"config_version", "local_only", "workstreams", "perspective",
+                                         "acting_role", "learn_commands"} and not existing.get("workstreams")):
+                if getattr(args, "change", None):
+                    return _step(args, path, original, args.change, False)
+                return _refine(args, path, original)
         if getattr(args, "save_view", None):
             sys.exit("Connect a project before saving a perspective.")
         saved = _start(args, path, original)
-        if saved and not getattr(args, "section_only", False) and setup._tty() and sys.stdout.isatty() and not args.yes:
+        if saved and not getattr(args, "connect_only", False) and not getattr(args, "section_only", False) and setup._tty() and sys.stdout.isatty() and not args.yes:
             args.project_url = None
             return _refine(args, path, saved, onboarding=True)
         if saved:

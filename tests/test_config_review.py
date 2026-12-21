@@ -324,7 +324,7 @@ class ReviewTests(unittest.TestCase):
             shown, prompts, _left = _review(f.path, [""])
             self.assertEqual(len(prompts), 1)
             self.assertIn("comments (6 settings)", shown)
-            self.assertIn("Enter keeps these 6 defaults", prompts[0])
+            self.assertIn("[Enter] keeps these 6 defaults", prompts[0])
             shown, prompts, _left = _review(f.path, [])
             self.assertIn("Nothing to review", shown)
 

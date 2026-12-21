@@ -202,6 +202,8 @@ class PrivateWork(Journey):
                 markdown = md.read_text(encoding="utf8")
                 raw = paired.read_text(encoding="utf8")
                 self.assertEqual("Source coverage incomplete." in markdown, limited)
+                if limited:
+                    self.assertLess(markdown.index("Source coverage incomplete."), markdown.index(marker))
                 self.assertEqual("Source coverage incomplete." in json.loads(raw).get("warnings", []), limited)
                 for document in (markdown, raw):
                     self.assertIn(marker, document)

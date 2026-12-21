@@ -250,7 +250,7 @@ def optional_drafting(cfg, args):
     """Keep failure state local to one report or meeting preparation."""
     model_cfg = dict(cfg.get("model") or {})
     model_cfg["_optional"] = True
-    model_cfg["_facts"] = bool(getattr(args, "facts", False) or model_cfg.get("endpoint") == ""
+    model_cfg["_facts"] = bool(model_cfg.get("enabled") is False or getattr(args, "facts", False) or model_cfg.get("endpoint") == ""
                                or model_cfg.get("name") == "")
     model_cfg["_unavailable"] = False
     return dict(cfg, model=model_cfg)
@@ -270,6 +270,8 @@ def drafting_notice(cfg):
                 "Verify any earlier drafts against the records. Use --facts to skip drafting.")
     if settings.get("_missing_summaries"):
         return "Some generated page summaries are unavailable. Check the source documents."
+    if settings.get("_optional") and (settings.get("_calls") or settings.get("_cache_hits")):
+        return "AI helped prepare this draft. Check decisions and dates against the original sources."
     return ""
 
 

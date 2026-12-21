@@ -565,7 +565,8 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
         lines.append(f"Confluence collection limit reached for {streams}. Earlier changes may be missing. "
                      f"Review Confluence changes {period}, sorted by last modified.")
     if cfg and (cfg.get("_register_incomplete") or cfg.get("_brief_incomplete")):
-        lines.append("Coverage incomplete. Check Jira and Confluence before relying on this comparison.")
+        lines.insert(2, "Coverage incomplete. Decisions or changes may be missing. "
+                        "Check Jira and Confluence before relying on this comparison.")
     text = "\n".join(lines)
     if level == "partner":
         return text

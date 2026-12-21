@@ -1,10 +1,10 @@
 # Find a guide
 
-**Know what you want to accomplish?** Open `pm`, then choose one outcome in `pm task`. [Find a task](JOURNEYS.md) or [try a working role](JOURNEYS.md#choose-your-working-role).
+**Using the review branch?** Type `pm` and choose what you want to accomplish. For published 0.18.0, start with `pm help`. [Find a task](JOURNEYS.md) or [try a working role](JOURNEYS.md#choose-your-working-role).
 
 [New to pm-tools? Install and connect Jira](../README.md#install) · [Already installed? Update safely](../INSTALL.md#update-an-existing-installation)
 
-Open `pm` for the overview. Use `pm help` for offline orientation or [find a former shortcut](LEVEL2.md#command-inventory).
+Choose **Change or update settings** to manage roles, [sign-ins](START.md#restore-sign-in) or command learning. Use `pm overview` for saved information. Use `pm help` for offline orientation or [find a former shortcut](LEVEL2.md#command-inventory).
 
 ## Everyday work
 
@@ -30,4 +30,4 @@ Open `pm` for the overview. Use `pm help` for offline orientation or [find a for
 
 [Contributing](CONTRIBUTING.md) · [Architecture](ARCHITECTURE.md) · [Decisions](decisions/README.md) · [Roadmap](../ROADMAP.md) · [Change history](../CHANGELOG.md) · [Licensing review](LICENSING.md)
 
-[Accessibility](ACCESSIBILITY.md) · [Knowledge integrity](KNOWLEDGE-INTEGRITY.md) · [Adoption checks](ADOPTION.md) · [M6 verification](m6/IMPLEMENTATION.md) · [M7 walkthroughs](M7-REVIEW.md)
+[Plain language](PLAIN-LANGUAGE.md) · [Accessibility](ACCESSIBILITY.md) · [Knowledge integrity](KNOWLEDGE-INTEGRITY.md) · [Adoption checks](ADOPTION.md) · [M6 verification](m6/IMPLEMENTATION.md) · [M7 walkthroughs](M7-REVIEW.md)

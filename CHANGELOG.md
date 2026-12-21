@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- In the review build, type `pm` to choose a task, save a note before setup or change settings. `pm overview` opens the earlier read-only summary. Command examples start on. [Choose a task or role](docs/JOURNEYS.md).
+- [Move existing tokens out of settings](docs/START.md#restore-sign-in) with approval. Use protected input or an approved environment variable. Commands no longer accept literal secrets as setup flags.
+- Check source limitations near the beginning of a draft and see whether AI helped. The installer identifies known downgrades before confirmation.
+
 - Report results with `--result-json` now distinguish incomplete report sources from gaps in optional local knowledge. The `limited` field still describes report coverage alone.
 
 - Current software leaves settings unchanged. Replacement respects the selected profile and temporary Windows PATH. Failed reports can return to setup, credential repair requires a private terminal, and private selections show scope and save time. File result diagnostics omit document previews.

@@ -1116,10 +1116,10 @@ def run(cfg, args):
     notice = model.drafting_notice(cfg)
     if notice:
         report = report.replace("\n", "\n\n" + notice + "\n\n", 1)
-    if cfg.get("_register_incomplete") and privacy == "partner":
-        report += "\nCoverage incomplete. Confirm outstanding requests before sharing.\n"
-    if cfg.get("_register_incomplete") and privacy != "partner":
-        report += "\n\nRegister coverage incomplete. Check access and search limits.\n"
+    limitations = []
+    if cfg.get("_register_incomplete"):
+        limitations.append("Coverage incomplete. Confirm outstanding requests before sharing." if privacy == "partner"
+                           else "Register coverage incomplete. Some decisions or risks may be missing. Check access and search limits.")
     if window["explicit"]:
         period_note = prepared[0][1]["period_note"] if prepared else "Historical status unverified."
         report = report.replace("\n", "\n\n" + period_note + "\n", 1)
@@ -1127,9 +1127,11 @@ def run(cfg, args):
         report = _append_delivery(cfg, report, profile)
     limited = cfg["_report_limits"] or cfg.get("_dropped_content_types")
     if limited:
-        report += "\nSource coverage incomplete. Check Jira, Confluence and configured document sources.\n"
+        limitations.append("Source coverage incomplete. Check Jira, Confluence and configured document sources.")
         if privacy != "partner":
-            report += "Check access and limits for " + ", ".join(sorted(str(s) for s in limited)) + ".\n"
+            limitations.append("Check access and limits for " + ", ".join(sorted(map(str, limited))) + ".")
+    if limitations:
+        report = report.replace("\n", "\n\n" + "\n".join(limitations) + "\n", 1)
     if privacy != "partner":
         known = _known_issues(prepared)
         if privacy == "leadership":

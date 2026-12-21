@@ -1,5 +1,7 @@
 # Accessibility by design
 
+Use the [plain language review](PLAIN-LANGUAGE.md) across installation, terminal interactions, drafts and online guides. Verify comprehension and recovery in reading order. Keep human testing open until intended readers have tried the final formats.
+
 Measure success from intent through completion. Compare commands, prompts, decisions, recall, repeated information, technical steps, task switches, premature shell returns and recovery with equivalent inputs. Preserve effort or reduce it unless the owner explicitly approves a trade-off. Offer continuation within an unfinished task and an exit at each saved checkpoint.
 
 For a [guided task](JOURNEYS.md), verify the first screen, number and name selection, More, filtering, correction, visible defaults, Enter, cancellation, EOF, and interruption at 60 and 80 columns. Read prompts and errors in order without colour. Confirm that private text stays out of the overview. Review the outcome from a fresh terminal without copying identifiers. Independent keyboard and assistive technology observations remain required.

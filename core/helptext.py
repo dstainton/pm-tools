@@ -4,6 +4,13 @@ import argparse
 
 # Product judgement argparse cannot know. Syntax stays on the parser.
 CATALOGUE = {
+    "overview": {"summary": "Read a saved overview without contacting services.", "examples": ("pm overview",)},
+    "preferences": {"summary": "Choose whether guided tasks show commands.",
+                    "examples": ("pm preferences --learning on", "pm preferences --learning off")},
+    "maintenance": {"summary": "Review checks, folders and reminders.", "examples": ("pm maintenance status",)},
+    "saved": {"summary": "Find notes and drafts in a private terminal.", "examples": ("pm saved list", "pm saved drafts")},
+    "signin": {"summary": "Check or replace a sign-in privately.", "examples": ("pm signin",)},
+    "sprints": {"summary": "Check current Sprint dates.", "examples": ("pm sprints",)},
     "task": {
         "summary": "Choose and complete one task, then return to the shell.",
         "examples": ("pm task", "pm task planning", "pm task meeting", "pm task refinement"),
@@ -221,7 +228,7 @@ CATALOGUE = {
 }
 
 INTENTS = (
-    ("Start the day", ("today", "changes", "do", "daily", "me", "note")),
+    ("Start the day", ("overview", "today", "changes", "do", "daily", "me", "note", "saved", "sprints")),
     ("Shape the backlog", ("knowledge", "discover", "assess", "ready", "refine", "lint", "show", "inbox", "triage")),
     ("Report", ("report", "brief", "metrics", "release-notes")),
 )
@@ -252,7 +259,7 @@ _ALL_INTENTS = (
     INTENTS[0],
     (INTENTS[1][0], INTENTS[1][1] + ("review",)),
 ) + INTENTS[2:] + (
-    ("Setup", ("task", "role", "setup", "doctor", "products", "workstreams", "schedule",
+    ("Setup", ("task", "role", "preferences", "setup", "signin", "doctor", "maintenance", "products", "workstreams", "schedule",
                "warm", "update", "init", "mcp", "publish", "coverage", "help")),
 )
 
@@ -348,7 +355,8 @@ def _help_line(action):
 
 def discovery_page(role=None, subs=None, prefix="pm"):
     suffix = prefix[2:] if prefix else ""
-    lines = ["usage: pm", "Open a read-only overview. Each task returns to the shell.", "",
+    lines = ["usage: pm", "Type pm and press [Enter] to choose a task. Each task returns to the shell.", "",
+             "Read the saved overview         pm overview" + suffix,
              "Choose and complete a task      pm task" + suffix,
              "Try, save, or cover a role      pm role" + suffix,
              "Planning, refinement, meetings  pm help tasks",
@@ -359,7 +367,7 @@ def discovery_page(role=None, subs=None, prefix="pm"):
              "Return to saved work            pm knowledge resume" + suffix,
              "Check source coverage           pm knowledge status" + suffix,
              "Prepare a sprint report         pm report --sprint" + suffix,
-             "Choose a working perspective    " + (prefix or "pm") + " help roles",
+             "Choose a working role           " + (prefix or "pm") + " help roles",
              "All commands                    pm help all",
              "Example and complete syntax     pm report -h",
              "                                pm report -h --advanced"]
@@ -413,10 +421,10 @@ def roles_page(prefix="pm"):
         "Dates include both local days. Use pm role back to end coverage.",
         "",
         f"For one visit use {prefix} --perspective scrum-master" if prefix else "Keep the same profile and folder.",
-        f"To save use {prefix} setup --perspective analyst" if prefix else "Select the file with --config before saving a perspective.",
+        f"To save use {prefix} role analyst --usual" if prefix else "Select the file with --config before saving a role.",
         "Choose mixed, pm, analyst, scrum-master, developer or service-designer.",
         f"Check coverage with {prefix} knowledge status" if prefix else "Check coverage from the original folder.",
-        f"Return to the saved overview with {prefix}" if prefix else "Return using the same folder and profile.",
+        f"Return to the saved overview with {prefix} overview" if prefix else "Return using the same folder and profile.",
         "The separate role setting controls help and default reports.",
         "",
     ]

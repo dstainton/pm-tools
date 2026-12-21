@@ -162,7 +162,7 @@ def _note(cfg, args):
             shared = bool((cfg.get("state") or {}).get("shared_path"))
             print("This inbox uses shared storage." if shared else "This note stays in your local inbox.")
             try:
-                text = setup._ask("Note text (Enter cancels): ")
+                text = setup._ask("Note text ([Enter] cancels): ")
             except (KeyboardInterrupt, EOFError):
                 text = ""
             if not text:

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from commands import maintenance, setup
-from core import config, diagnostics, progress, resources, sources
+from core import config, diagnostics, progress, resources, sources, vault
 
 
 NAMES = {"jira": "Jira", "confluence": "Confluence", "model": "Local AI", "local_models": "Local AI server"}
@@ -170,7 +170,9 @@ def _repair(path, original, location):
         sys.exit(STOP)
     ref = REFERENCE.fullmatch(current)
     variable = ref[1] if ref else None
-    store = f"environment variable {variable}" if ref else "private settings file"
+    stored = vault.REFERENCE.fullmatch(current)
+    store = ("operating system credential store" if stored else
+             f"environment variable {variable}" if ref else "private settings file")
     revision = hashlib.sha256(original).hexdigest()
     print(f"{label} sign-in uses the {store}.")
     if variable:
@@ -178,16 +180,36 @@ def _repair(path, original, location):
               "If it requires a new terminal, reopen this command there. Never type a secret into a command.")
     if service in ("jira", "confluence"):
         print(f"Get an approved replacement from {setup.TOKEN_PAGE} if needed.")
-    print("For a replacement, have your approved tool supply a variable in this terminal. "
-          "Only its name will be saved. Other services keep their own settings.")
+    print("You can enter a new secret privately or use a variable supplied by your organization. "
+          "Other services keep their own settings.")
     while True:
         resources.check(path, revision)
-        action = maintenance.choose(f"{label} sign-in", [
-            ("Retry with the current credential", "retry"),
-            ("Use a replacement from an approved environment variable", "replace")])
-        name = variable
+        choices = [("Retry with the current credential", "retry"),
+                   ("Use a replacement from an approved environment variable", "replace"),
+                   ("Enter a new secret privately and keep it in the system credential store", "new")]
+        if not current:
+            choices.pop(0)
+        if not ref and not stored and current:
+            choices.append(("Move the existing secret out of the settings file", "move"))
+        if stored:
+            choices.append(("Remove this stored sign-in from this device", "remove"))
+        action = maintenance.choose(f"{label} sign-in", choices)
+        if action == "remove":
+            if not maintenance.consent("Delete this entry? You will need to replace it before using this service."):
+                return False
+            with resources.guard(path):
+                resources.check(path, revision)
+                vault.discard(path, location, _at(data, location[:-1]), current)
+            print("Use Manage sign-ins to provide a replacement. Other profiles are unchanged.")
+            return "removed"
+        secret = None
+        if action in ("new", "move"):
+            secret = current if action == "move" else hidden("Paste the new secret. Press [Enter] to cancel. ")
+            if not secret:
+                return False
+        name = variable if not secret else None
         if action == "replace":
-            name = setup._ask("Variable name only, never the secret (Enter goes back): ")
+            name = setup._ask("Variable name only, never the secret ([Enter] goes back): ")
             if not name:
                 continue
             if not re.fullmatch("[A-Za-z_][A-Za-z0-9_]*", name):
@@ -196,19 +218,30 @@ def _repair(path, original, location):
         if name and not os.getenv(name, "").strip():
             print(f"{label} variable is missing or empty. Restore it and retry. Nothing saved.")
             continue
-        value = "${ENV:" + name + "}" if name else current
+        value = vault.reference() if secret else "${ENV:" + name + "}" if name else current
         changed = value != current
         proposal = text[:start] + json.dumps(value) + text[end:] if changed else text
         expected = yaml.safe_load(text)
         _at(expected, location[:-1])[location[-1]] = value
         if yaml.safe_load(proposal) != expected:
             sys.exit(STOP)
-        block = _probe_block(proposal, path, location)
+        def selected():
+            if not secret:
+                return _probe_block(proposal, path, location)
+            # Only the in-memory probe receives the value. Never interpolate a secret into YAML.
+            candidate = proposal[:start] + '"pending"' + proposal[start + len(json.dumps(value)):]
+            checked = _probe_block(candidate, path, location)
+            checked[location[-1]] = secret
+            return checked
+
+        block = selected()
         destination = _verified_target(block, service)
+        if block.get("email"):
+            print("Check the account before signing in. " + maintenance.cli._safe(block["email"]))
         if not maintenance.consent(f"Check {label} at {destination} with this credential? Read access only."):
             return False
         resources.check(path, revision)
-        if _probe_block(proposal, path, location) != block:
+        if selected() != block:
             sys.exit("Sign-in or destination changed. Retry before saving.")
         progress.start(f"Checking {label} access")
         try:
@@ -221,18 +254,28 @@ def _repair(path, original, location):
             progress.finish()
         resources.check(path, revision)
         if changed:
-            print(f"Preview for {label} at {destination}. Replace the {store} with a reference to {name}. "
+            replacement = "the system credential store" if secret else name
+            print(f"Preview for {label} at {destination}. Replace the {store} with a reference to {replacement}. "
                   "No service, account, scope, or other sign-in will be changed.")
             if not maintenance.consent("Save only this reference?"):
                 return False
-            if _probe_block(proposal, path, location) != block:
+            if selected() != block:
                 sys.exit("Sign-in or destination changed. Retry before saving.")
             with resources.guard(path):
                 resources.editable(path)
                 resources.check(path, revision)
-                with resources.replacement(path, newline="") as output:
-                    output.write(proposal)
-                    resources.check(path, revision)
+                if secret:
+                    vault.put(path, location, _at(expected, location[:-1]), value, secret)
+                try:
+                    with resources.replacement(path, newline="") as output:
+                        output.write(proposal)
+                        resources.check(path, revision)
+                except BaseException:
+                    if secret and resources.revision(path) == revision:
+                        vault.discard(path, location, block, value)
+                    raise
+                if stored:
+                    vault.discard(path, location, _at(data, location[:-1]), current)
         print(f"{label} access checked.", "Reference saved." if changed else "Settings unchanged.")
         return hashlib.sha256(proposal.encode()).hexdigest()
 
@@ -253,7 +296,8 @@ def run(path, revision, location=None):
             data = yaml.safe_load(original)
             choices = [(NAMES[s], (s, key)) for s, key in (
                 ("jira", "api_token"), ("confluence", "api_token"), ("model", "api_key"))
-                if (data.get(s) or {}).get(key)]
+                if (data.get(s) or {}).get(key) or (s == "model" and key in (data.get(s) or {})
+                                                    and data[s].get("endpoint"))]
             for index, endpoint in enumerate((data.get("local_models") or {}).get("endpoints") or []):
                 if endpoint.get("api_key"):
                     choices.append((f"Local AI server {index + 1}", ("local_models", "endpoints", index, "api_key")))
@@ -262,6 +306,8 @@ def run(path, revision, location=None):
                 return False
             location = maintenance.choose("Which sign-in needs attention?", choices)
         revision = _repair(path, original, location)
+        if revision == "removed":
+            return False
         if revision:
             return revision
     except (maintenance.Back, EOFError, KeyboardInterrupt):
@@ -284,7 +330,9 @@ def load(path, expected=None, resume_read=False):
                 sys.exit("Settings changed. Reopen guided Doctor.")
             print(issue.code)
             repaired = True
-            expected = run(path, issue.revision, issue.location)
+            local = config.parse_config(Path(path).read_bytes(), path, local=True)
+            resources.check(path, issue.revision)
+            expected = maintenance.invoke(local, "signin", selection=issue.location)
             if not expected:
                 sys.exit("Access remains unverified. Reopen pm doctor --guided when ready.")
         else:

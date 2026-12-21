@@ -1,5 +1,7 @@
 # CLI progress and feedback standard
 
+Follow [terminal wording and key conventions](PLAIN-LANGUAGE.md#make-the-next-step-clear). End progress before showing a command being run, an approval or the result. No instructional command displays belong in redirected output, recipient reports or structured data.
+
 For [refresh operations](REFRESH.md), distinguish live extracts, saved checkpoints, verification deadlines, held records and service waits. Report the actual collection mode and whether the source was refreshed, resumed, attempted or skipped. Explain a deliberate skip and give a guided return to verification. Announce fallback to slower individual child reads. Never label a targeted result as project verification.
 
 **Status:** Required for all pm-tools commands. Applies to new features and to existing commands when they are reviewed or modified.

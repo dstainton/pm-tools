@@ -55,7 +55,16 @@ def _run(db, cfg, args):
                      args.context, args.as_of, args.assist, args.offset, args.retrieval != "auto", args.adaptive))):
             raise InputError("Use knowledge recover with --source jira, --source confluence or --folder NAME.")
         source = "files:" + args.folder if args.folder else args.source
-        return live_recovery.run(db, cfg, source, progress.note, args.pages)
+        result = live_recovery.run(db, cfg, source, progress.note, args.pages)
+        checks = getattr(args, "selection", None)
+        if checks:
+            for row in checks:
+                current = db.execute("""SELECT target FROM live_checks WHERE unit=? AND source=? AND boundary=?
+                                      AND condition='matching' AND seq>?""",
+                                     (row["unit"], source, knowledge.boundary(cfg, source), row["seq"])).fetchone()
+                if current and current["target"] and knowledge._scan(db, cfg, source)["status"] == "complete":
+                    print(_safe("Confirmed " + row["unit"][:10] + " | " + current["target"]))
+        return result
     if action == "diagnose":
         if not args.folder or any((targets, args.source, args.full, args.incremental, args.restart,
                                    args.question, args.value, args.product, args.workstream, args.project)):
@@ -179,6 +188,8 @@ def _run(db, cfg, args):
         result = answers.ask(db, cfg, args.value, **scope, as_of=args.as_of, context=args.context,
                              assist=getattr(args, "assist", False), retrieval=retrieval,
                              limit=args.limit, note=progress.note)
+        if args.source and not args.json and not any(s in configured for s in selected):
+            result["coverage"] = {}
         if saved:
             result["resumed"] = dict(saved=saved["saved"], question=args.value, context=args.context)
         if getattr(args, "save", None):
@@ -202,39 +213,105 @@ def _run(db, cfg, args):
     return data
 
 
+def _local_time(value):
+    from datetime import datetime
+    try:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if when.tzinfo:
+            return when.astimezone().strftime("%Y-%m-%d at %H:%M %Z")
+    except (ValueError, TypeError, AttributeError, OverflowError, OSError):
+        pass
+    return "unknown"
+
+
+def freshness(source, state):
+    name = {"jira": "Jira", "confluence": "Confluence"}.get(source, source)
+    status = state["status"]
+    if status == "not collected":
+        return f"{name} is connected, but no local copy has been verified."
+    reasons = {"stale": "The local copy is out of date.",
+               "settings changed": "The connection or scope changed. Verify access again.",
+               "restricted": "Access could not be verified. Check your permissions.",
+               "interrupted": "The last update stopped early.",
+               "partial": "Some information still needs to be checked.",
+               "unavailable": "The last check failed. Check your connection and sign-in."}
+    reason = reasons.get(status, "Some information could not be verified.")
+    if state.get("cause") == "storage":
+        reason = "The saved copy could not be read. Check local storage."
+    if state.get("cause") in ("network", "timeout", "temporary", "service"):
+        reason = "A temporary connection problem interrupted the check."
+    if status == "complete":
+        reason = "The last check finished."
+    if state.get("held") or state.get("unindexed") or state.get("decline"):
+        reason += " Some records may be missing."
+    when = _local_time(state.get("finished") or state.get("last_complete"))
+    return f"{name}. {reason} Last successful check: {when}."
+
+
 def _print_answer(data):
+    from core import health
     if data.get("resumed"):
         saved = data["resumed"]
-        print(_safe(f"Private question from {saved['saved']} | {saved['question']}"))
+        print(_safe(f"Private question from {_local_time(saved['saved'])}. {saved['question']}"))
         if saved["context"]:
-            print("Unverified personal context | " + _safe(saved["context"]))
+            print("Unverified personal context. " + _safe(saved["context"]))
         print("New search. Citation numbers may differ from the saved selection.")
     heading = "Selected source extracts" if data.get("basis") == "extracts" else "Answer from the selected records"
     print({"answer": heading, "partial": "Partial answer",
            "insufficient": "Insufficient evidence for a conclusion"}[data["outcome"]])
-    print("Retrieval: " + data["retrieval"])
-    for line in data.get("warnings", []) + data["gaps"] + data["conclusions"]:
+    for line in data["conclusions"]:
         print(_safe(line))
+    coverage = data["coverage"]
+    limited = not coverage or any(health.limitation(state) for state in coverage.values())
+    no_copy = coverage and all(state["status"] == "not collected" for state in coverage.values())
+    if limited and data["citations"]:
+        print("Some sources could not be fully checked. Missing results may still exist.")
+    if not coverage:
+        print("No source is connected for this selection.")
     for item in data["citations"]:
         print(_safe(item["observation"]))
-    scope = ", ".join(f"{k}={v}" for k, v in data["scope"].items() if v)
-    print(_safe(f"Scope: {scope or 'configured sources'}. Decision date: {data['as_of']}"))
-    for source, state in data["coverage"].items():
-        print(_safe(f"{source}: {state['status']} | scan began {state.get('started', 'unknown')}"))
+    for line in dict.fromkeys(data["gaps"] + data.get("warnings", [])):
+        if no_copy and line.startswith("Insufficient matching evidence"):
+            continue
+        if line.startswith(("Coverage incomplete. Unverified", "Semantic ranking unavailable")):
+            continue
+        print(_safe(line))
+    for source, state in coverage.items():
+        print(_safe(freshness(source, state)))
         for limitation in state.get("limitations", []):
             print(_safe(limitation))
+    scope = ", ".join(f"{k} {v}" for k, v in data["scope"].items() if v)
+    if scope or data["citations"]:
+        print(_safe(f"Scope: {scope or 'configured sources'}. Decision date: {data['as_of']}"))
     for item in data["citations"]:
-        print(_safe(f"[{item['number']}] {item['source']} {item['kind']} {item['source_key']} | "
-                    f"{item['location']} | revision {item['revision'] or 'unknown'}"))
+        print(_safe(f"[{item['number']}] {item['source']} {item['kind']} {item['source_key']} "
+                    f"at {item['location']}. Revision {item['revision'] or 'unknown'}"))
         if item["updated_at"]:
-            print(_safe(f"Modified {item['updated_at']}"))
+            print(_safe(f"Modified {_local_time(item['updated_at'])}"))
         if item["reused_content"]:
             print(_safe("Reused " + item["reused_content"]))
         print(_safe(item["url"]))
         print("Reference " + item["reference"])
-    print(_safe(data["next_action"]))
+    if any("alternate terms" in line for line in data["gaps"]):
+        print("Local AI suggested related words. Confirm that they match your question.")
+    if data.get("fallback"):
+        print("AI search could not finish. I used local search instead.")
+    elif data["retrieval"] == "hybrid":
+        print("Local AI helped search for related information. Fixed rules checked the evidence.")
+    elif data["retrieval"] == "lexical" and not no_copy:
+        if coverage and any(s["status"] == "complete" for s in coverage.values()):
+            print("Searched locally for matching words and links.")
+        else:
+            print("Local search found no verified source to check.")
+    if limited:
+        print("Open Change or update settings to connect a source." if not coverage else
+              "Choose Refresh sources to check approved information, or Repair access for help.")
+    elif "REFERENCE" in data["next_action"] or "--limit" in data["next_action"]:
+        print("Open the cited original and check its wording and date before relying on it.")
+    else:
+        print(_safe(data["next_action"]))
     if data.get("saved"):
-        print("Saved privately. Reopen by name or inspect an original citation with --inspect N.")
+        print("Saved privately. Choose Return to saved work to reopen your question.")
 
 
 def _print(data):
@@ -273,7 +350,8 @@ def _print(data):
         print(f"Last refresh {job['result']} | {job['finished'] or job['started']}")
     coverage = data["coverage"]
     for source, state in coverage.items():
-        print(f"{_safe(source)}: {state['status']}  {state.get('finished') or state.get('started') or ''}")
+        print(f"{_safe(source)}: {state['status']}")
+        print("  " + _safe(freshness(source, state)))
         if state.get("activity"):
             print(("  " + state["activity"].capitalize() + ". " + _safe(state.get("detail", ""))).rstrip())
         if state.get("mode"):
@@ -409,6 +487,17 @@ def run(cfg, args):
         print(data["error"], file=sys.stderr)
     else:
         _print(data)
+        if data.get("outcome") and args.action in ("ask", "resume"):
+            from commands import credentials, maintenance
+            stale = [name for name, state in data["coverage"].items() if state["status"] == "stale"]
+            if stale and credentials.private():
+                try:
+                    source = maintenance.choose("Which outdated copy would you like to check?",
+                                                [(name, name) for name in stale])
+                    if maintenance.verify(cfg, source):
+                        print("Ask the question again to check the new evidence.")
+                except (maintenance.Back, EOFError, KeyboardInterrupt):
+                    print("Checks stopped. The answer above used the earlier information.")
         if data.get("verify"):
             from commands import maintenance
             maintenance.after_save(cfg, data["revision"], data["verify"])
@@ -421,5 +510,6 @@ def run(cfg, args):
                 suggest(cfg, "Review verification", "knowledge status --source " + args.source)
             else:
                 suggest(cfg, "Review verification", "knowledge status")
-    if code:
+    if code and not (getattr(args, "journey", False) and "coverage" in data and args.action in ("sync", "recover")):
         sys.exit(code)
+    return data

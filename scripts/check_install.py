@@ -82,6 +82,7 @@ def check(candidate=None, baseline=None):
             try:
                 started = time.monotonic()
                 proc = subprocess.Popen([app, *args], cwd=home, env=env, stdin=slave, stdout=slave, stderr=slave)
+                os.write(master, b"\n")  # Exit the interactive task menu without choosing work.
                 output = bytearray()
                 try:
                     # Drain while running. The baseline help can fill a macOS
@@ -158,7 +159,7 @@ foreach ($name in "pm","pm-tools") {
             install(first)
         if not windows:
             text = terminal()
-            assert ("usage: pm" if baseline else "No project connected") in text
+            assert ("usage: pm" if baseline else "What would you like to accomplish?") in text
         shadow = home / "shadow"
         shadow.mkdir()
         other = shadow / app.name
@@ -178,7 +179,8 @@ foreach ($name in "pm","pm-tools") {
         assert not profile.exists()
         run(app, "init")
         if not windows and not baseline:
-            assert "Sample settings" in terminal()
+            assert "Capture a thought" in terminal()
+            assert "Sample settings" in terminal("overview")
         profile = profile.with_name("selected profile.yaml")
         profile.write_text("""# retained
 config_version: 7
@@ -194,12 +196,15 @@ custom: 17
         if baseline:
             run(app, "note", "--follow-up", "synthetic")
         else:
-            output = run(app, "note", "synthetic")
+            # A different automatic profile requires an explicit pin.
+            env.pop("PM_CONFIG")
+            output = run(app, "--config", profile, "note", "synthetic")
             command, = [line.strip() for line in output.splitlines() if "--follow-up" in line]
             assert command == f"pm --config '{profile}' inbox edit 1 --follow-up", command
             # Execute the reviewed synthetic line in a new shell in another folder.
             shell = ["pwsh", "-NoProfile", "-Command"] if windows else ["sh", "-c"]
             run(*shell, command, cwd=shadow)
+            env["PM_CONFIG"] = str(profile)
         interpreter = home / "pipx/venvs/pm-tools" / ("Scripts/python.exe" if windows else "bin/python")
 
         def installed_check(mode):

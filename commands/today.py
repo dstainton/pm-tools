@@ -875,6 +875,7 @@ def _verified_daily(cfg, saved, action):
 
 
 def run_do(cfg, args, *, expected=None):
+    expected = expected or getattr(args, "selection", None)
     path = settings(cfg)["state_file"]
     revision = resources.revision(path)
     if expected:

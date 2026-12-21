@@ -1,14 +1,12 @@
 """A single, explicit choice of professional outcome. Use the same command handlers."""
-import os
 from pathlib import Path
-from types import SimpleNamespace
 import re
 import sys
 
-from commands import credentials, inbox, intentions, maintenance, setup
+from commands import credentials, intentions, maintenance, setup
 from commands.knowledge import _safe
 from commands.maintenance import Back, choose, consent, invoke
-from core import (artifacts, config, knowledge_sources, migrations, next_steps, paths,
+from core import (config, knowledge_sources,
                   private_context, report_profiles, resources, working)
 
 
@@ -44,6 +42,7 @@ TASKS = {
     "commitment": "Capture a commitment or follow-up",
     "software": "Update pm-tools software",
     "action": "Review a saved daily action",
+    "summary": "Review my saved overview without checking live sources",
 }
 FIRST = {
     "pm": "day planning meeting report triage overview",
@@ -73,39 +72,43 @@ def help_page(topic, prefix):
                 "Topic help: pm help planning | pm help refinement | pm help meeting\n"
                 + "\n".join(f"{key:<14} {label}" for key, label in TASKS.items()) + "\n")
     effect = {"planning": "Group candidates by verified Epic, explain readiness, and check delivery history.",
-              "refinement": "Save a factual worksheet. Changing working roles keeps edits. Review before a Jira write.",
+              "refinement": "Save a worksheet. Use --facts to skip AI. Changing working roles keeps edits. Review before a Jira write.",
               "meeting": "Check Sprint dates and save private preparation. Reopen from Saved work with the same Sprint ID."}
     return f"{TASKS[key]}\n{effect[key]}\n" + (f"{prefix} task {key}\n" if prefix else "Keep this profile and open task.\n")
 
 
 def _ask(label, optional=False):
     while True:
-        answer = setup._ask(label + " (q cancels) ")
+        answer = setup._ask(label + " (press [Q] to cancel) ")
         if answer.casefold() == "q":
             raise Back
         if answer or optional:
             return answer
-        print("Enter a value or q to leave.")
+        print("Enter a value or [Q] to leave.")
 
 
 def _selection(view, configured, grouped):
     first = FIRST[view].split()
     if not configured:
-        first = ["setup"]
+        first = ["setup", "note", "commitment", "saved", "role"]
     elif not grouped:
-        first = ["assess", "assignments", "note", "setup", "investigate", "saved"]
-    if configured and not grouped:
-        first.append("commitment")
+        first = ["assess", "assignments", "note", "setup", "investigate", "saved", "commitment"]
     first = list(dict.fromkeys(first + ["role", "saved"]))
-    options = [(TASKS[k], k) for k in first] + [("Find another task", "more")]
-    if not configured:
-        print("Connect a project first. You can read a received report without installing or connecting.")
-        return choose("Get started", [options[0]])
-    print("Choose by number or name. Enter leaves without starting another task.")
-    key = choose("What would you like to accomplish?", options, page_size=9, shortcuts=TASKS)
-    if key == "more":
-        key = choose("Find a task. Type /word to filter.", [(v, k) for k, v in TASKS.items() if k not in first
-                      and (grouped or k not in (SCOPED - {"issue", "risks"}) | {"coverage", "action"})])
+    rows = [(TASKS[k], k) for k in first]
+    key = choose("What would you like to accomplish?", rows, page_size=len(rows),
+                 shortcuts=TASKS, primary=True)
+    if key == "more" or key.startswith("/"):
+        word = "" if key == "more" else key[1:].casefold()
+        rows = [(v, k) for k, v in TASKS.items() if word in v.casefold() or word in k]
+        if not rows:
+            print("No match. Try another word.")
+            rows = [(v, k) for k, v in TASKS.items()]
+        key = choose("Find a task. Type /word to filter.", rows, primary=True, shortcuts=TASKS)
+        while key == "more" or key.startswith("/"):
+            word = "" if key == "more" else key[1:].casefold()
+            rows = [(v, k) for k, v in TASKS.items() if word in v.casefold() or word in k]
+            key = choose("Find another task", rows or list((v, k) for k, v in TASKS.items()),
+                         primary=True, shortcuts=TASKS)
     return key
 
 
@@ -124,7 +127,7 @@ def _scope(cfg, args, interactive, key):
     if len(cfg["workstreams"]) > 1 and interactive:
         default = ("All configured projects including unclaimed work" if key in ("assignments", "issue")
                    else "All approved evidence" if key in ("investigate", "risks") else "All configured workstreams")
-        selected = choose("Which scope? Enter includes " + default.lower() + ".",
+        selected = choose("Which scope? [Enter] includes " + default.lower() + ".",
                           rows + [(default, "all")], default="all")
         if selected != "all":
             field, value = selected.split("=", 1)
@@ -148,22 +151,9 @@ def _selected(cfg, args):
 
 
 def _sprint(cfg, args):
-    from core import sources, workstreams, progress, window
-    streams = _selected(cfg, args)
-    projects = sorted({workstreams.project_of(cfg, w) for w in streams}) or knowledge_sources.projects(cfg)
-    rows = []
-    limits = set()
-    with progress.running():
-        progress.start("Checking current Sprint choices")
-        for project in projects:
-            found = sources.fetch_active_sprints(dict(cfg["jira"], _report_limits=limits), project)
-            if not found:
-                limits.add("Sprint availability")
-            rows.extend(found)
-    rows = [s for s in sources.dedupe_sprints(rows) if s.get("state") == "active"]
-    if (limits or not rows or any(not re.fullmatch("[1-9][0-9]*", str(r.get("id")))
-                                  or window.calendar_state(r) == "undated" for r in rows)):
-        print("Current Sprints could not be verified. Choose another period or check access.")
+    from core import window
+    rows = invoke(cfg, "sprints", *_flags(args, ("product", "workstream")))
+    if not rows:
         return None
     options = [(f"{s['name']} | {s['start']} to {s['end']} | ID {s['id']} | {window.currency(s)}",
                 "id:" + str(s["id"])) for s in rows]
@@ -202,7 +192,7 @@ def _save_name(cfg, args, label):
     if args.save:
         return args.save
     while True:
-        value = _ask("Save this " + label + " privately? [y, optional name, Enter skips]", True)
+        value = _ask("Save this " + label + " privately? Press [Y] or type a name. [Enter] skips.", True)
         if not value:
             return ""
         if value.casefold() in ("y", "yes"):
@@ -216,8 +206,9 @@ def _save_name(cfg, args, label):
 
 
 def notes(cfg, commitments=False):
-    rows = [n for n in reversed(inbox._load(cfg)["notes"]) if not n.get("dropped")
-            and (not commitments or n.get("follow_up"))]
+    rows = list(reversed(invoke(cfg, "saved", "notes")))
+    if commitments:
+        rows = [n for n in rows if n.get("follow_up")]
     if not rows:
         print("No matching saved notes in this inbox.")
         return
@@ -226,13 +217,12 @@ def notes(cfg, commitments=False):
     clear = note.get("follow_up")
     if consent("Clear the reminder and keep this note?" if clear else "Make this a follow-up?"):
         resources.check(cfg["_config_path"], cfg["_revision"])
-        return inbox._edit(cfg, SimpleNamespace(action="edit", expected_note=note, target=note["n"], follow_up=not clear))
+        return invoke(cfg, "inbox", "edit", str(note["n"]), "--clear-follow-up" if clear else "--follow-up", selection=note)
     print("Note retained. No reminder changed.")
 
 
 def drafts(cfg):
-    from commands import publish
-    rows = artifacts.catalogue(cfg, {"worksheet", "report", "brief"})
+    rows = invoke(cfg, "saved", "drafts")
     if not rows:
         print("No saved drafts for this profile. Prepare an update, meeting, or refinement first.")
         return
@@ -240,27 +230,14 @@ def drafts(cfg):
         return " | ".join(filter(None, [row["saved"][:19], row["kind"], row.get("meeting"), row["audience"],
                                          ", ".join(row["scope"]), row["period"], Path(row["path"]).name]))
     row = choose("Choose a private draft", [(label(row), row) for row in rows])
+    number = str(rows.index(row) + 1)
+    invoke(cfg, "saved", "open", number, selection=row)
     path = Path(row["path"])
-    revision = resources.revision(path)
-    if path.is_symlink() or (revision != row["revision"] and row["kind"] != "worksheet"):
-        sys.exit("Draft changed. Review the file privately and prepare a fresh draft before distributing.")
-    print("Saved file at " + _safe(path))
-    text = path.read_text(encoding="utf-8")
-    resources.check(path, revision)
-    print("Saved copy only. Check current sources and disclosure permission before sharing.")
-    for line in text.splitlines():
-        print(_safe(line))
     if row["kind"] == "worksheet":
         if consent("Review Jira changes? Edit and save the displayed file first."):
             return invoke(cfg, "refine", "--apply", "--workstream=" + row["scope"][0], "--worksheet=" + str(path))
     elif row["kind"] == "report" and consent("Review distribution destinations? No send until approval."):
-        resources.check(path, revision)
-        verified = config.load_config(cfg["_config_path"])
-        resources.check(cfg["_config_path"], cfg["_revision"])
-        if artifacts.scope_identity(verified, row["scope"]) != row["scope_id"]:
-            sys.exit("Profile changed. Review again.")
-        return publish.publish_file(verified, SimpleNamespace(yes=False, dry_run=False), str(path),
-                                    prepared=text, labels=["pm-report", "pm-audience-" + row["audience"]])
+        return invoke(cfg, "saved", "send", number, selection=row)
     print("Draft retained. Nothing sent.")
 
 
@@ -290,19 +267,17 @@ def _validate(args, key):
 
 
 def run(explicit, args):
-    import pm
     interactive = credentials.private()
-    pin = explicit if explicit is not None else os.environ.get("PM_CONFIG")
-    if pin is None and not any(p.exists() for p in (Path("config.yaml"), Path(paths.config_file()).expanduser())):
-        cfg = None
-    else:
-        path = pm.resolve_config_path(explicit)
-        raw = Path(path).read_bytes()
-        cfg = None if migrations.is_starter(raw) else config.parse_config(raw, path, local=True)
+    from commands import preferences
+    cfg = preferences.profile(explicit)
     override = args.view or args.perspective
-    role = working.resolve(cfg or {}, override)
-    context = ("Jira " + ", ".join(knowledge_sources.projects(cfg)) if cfg else "First visit")
-    print(working.NAMES[role.effective] + " | " + _safe(context))
+    role = working.resolve(cfg, override)
+    connected = bool((cfg.get("jira") or {}).get("project"))
+    if interactive and not args.intent:
+        if not cfg.get("perspective") and not override and not role.active:
+            print("General shows tasks for several roles. Choose a role in settings to put your work first.")
+        elif not role.cover or override:
+            print("Your role is " + working.NAMES[role.effective] + ".")
     if interactive and role.cover and not override:
         print(role.reminder(cfg))
     key = " ".join(args.intent).casefold().replace("-", " ")
@@ -310,22 +285,41 @@ def run(explicit, args):
     if not key:
         if not interactive:
             sys.exit("Open pm task in a terminal to choose, or give a task. See pm help tasks.")
-        key = _selection(role.effective, cfg is not None, cfg and cfg["workstreams"])
-    if key not in TASKS:
+        key = _selection(role.effective, connected, cfg["workstreams"])
+    if key == "exit":
+        return
+    if key not in TASKS and key not in ("settings", "help"):
         sys.exit("Unknown task. Use pm help tasks for the supported choices.")
     _validate(args, key)
+    if key == "help":
+        return invoke(cfg, "help")
+    if key == "settings":
+        if not interactive:
+            sys.exit("Open settings in a private terminal.")
+        return preferences.settings(cfg)
+    if key == "summary":
+        return invoke(cfg, "overview")
     if key == "software":
-        selection = cfg["_config_path"] if cfg else pin
-        return pm._main((["--config", selection] if selection else []) + ["update"])
+        if not interactive:
+            sys.exit("Open software updates in a terminal or use pm update --dry-run.")
+        import pm_install
+        branch = pm_install.choose_branch()
+        target = ["--release"] if branch is None else ["--main"] if branch == "main" else ["--branch=" + branch]
+        return invoke(cfg, "update", *target)
     if key == "setup":
         if not interactive:
             sys.exit("Use an interactive terminal for guided setup. See pm setup -h.")
-        selection = cfg["_config_path"] if cfg else pin
-        return pm._main((["--config", selection] if selection else []) + ["setup", "--guided"])
-    if not cfg:
-        sys.exit("Connect a project first. Choose setup from pm task.")
+        return invoke(cfg, "setup", "--guided")
     if key == "role":
         return invoke(cfg, "role")
+    if not connected and key not in ("note", "commitment", "notes", "commitments", "saved", "drafts"):
+        if not interactive:
+            sys.exit("Connect a project first. Choose setup from pm task.")
+        print("This task needs Jira. Connect the project to continue.")
+        invoke(cfg, "setup", "--guided", "--connect-only")
+        cfg = preferences.profile(explicit)
+        if not cfg.get("jira", {}).get("project"):
+            return
     if key in ("saved", "notes", "commitments", "drafts", "signin", "investigate", "refresh",
                "schedule", "action", "model", "repair") and not interactive:
         sys.exit("Use a private interactive terminal for this task.")
@@ -336,37 +330,31 @@ def run(explicit, args):
     if key == "drafts":
         return drafts(cfg)
     if key == "signin":
-        return credentials.run(cfg["_config_path"], cfg["_revision"])
+        return invoke(cfg, "signin")
     if key == "repair":
         return invoke(cfg, "doctor", "--guided")
     if key in ("note", "commitment"):
         return invoke(cfg, "note", *(["--follow-up"] if key == "commitment" else []),
                       *_flags(args, ("workstream", "product", "review", "due")))
     if key == "model":
-        from commands import guided
-        path = Path(cfg["_config_path"])
-        return guided._refine(SimpleNamespace(yes=False, project_url=None), path, path.read_bytes(), kind="model")
+        return invoke(cfg, "setup", "--change", "model")
     if not cfg["workstreams"] and key in SCOPED - {"assignments", "issue", "investigate", "risks"}:
-        sys.exit("This task needs a workstream. Choose setup to add one, or assess the project first.")
+        if not interactive:
+            sys.exit("This task needs a workstream. Choose setup to add one, or assess the project first.")
+        print("Add a workstream to choose which issues belong in this task.")
+        invoke(cfg, "setup", "--change", "workstream")
+        cfg = preferences.profile(explicit)
+        if not cfg["workstreams"]:
+            return
     cfg = credentials.load(cfg["_config_path"], expected=cfg["_revision"], resume_read=True)
     if key == "refresh":
         return intentions.refresh(cfg)
     if key == "schedule":
         return maintenance.action(cfg, "timer", [], {})
     if key == "action":
-        from commands import today
-        from core import progress
-        path = today.settings(cfg)["state_file"]
-        revision = resources.revision(path)
-        saved = today.load_actions(path) or {}
-        with progress.running():
-            today.daily_scope(cfg, args, saved)
-            if today.daily_actor(cfg) != saved["actor"]:
-                sys.exit("Cannot verify the original Jira account. Check access and review your day.")
-        rows = saved["actions"]
+        rows, revision = invoke(cfg, "saved", "actions")
         item = choose("Saved daily actions", [(r["key"] + " " + r["summary"], r) for r in rows])
-        with progress.running():
-            return today.run_do(cfg, SimpleNamespace(number=item["n"]), expected=revision)
+        return invoke(cfg, "do", str(item["n"]), selection=revision)
     if key == "status":
         return invoke(cfg, "knowledge", "status")
     if key == "assess":
@@ -403,11 +391,8 @@ def _execute(cfg, args, key, interactive):
     if key in ("risks", "investigate"):
         literal = args.lexical or args.facts or (cfg.get("knowledge") or {}).get("allow_embeddings") is not True
         if not literal:
-            print("Hybrid search sends the question to the approved embedding model. "
-                  "Use --lexical for words only. Conclusions use deterministic rules.")
-            if interactive:
-                literal = choose("Search method", [("Configured hybrid with lexical fallback", False),
-                                                    ("Words only", True)], default=False)
+            print("Your approved local AI can help find matches. Evidence checks follow fixed rules.")
+
         if literal:
             scope.append("--lexical")
     if key == "risks":
@@ -416,15 +401,22 @@ def _execute(cfg, args, key, interactive):
     if key == "investigate":
         question = _ask("What decision or evidence do you need to check?")
         saved = _save_name(cfg, args, "question")
-        print("Checking approved indexed evidence only. Use Refresh for a new source check.")
+        print("Checking verified local information. Choose Refresh sources for a new check.")
         return invoke(cfg, "knowledge", *scope, *(["--save=" + saved] if saved else []),
                       "--", "ask", question)
+    if key in ("overview", "report", "meeting", "refinement"):
+        from core import model
+        ai = cfg.get("model") or {}
+        drafting = (interactive and not args.facts and ai.get("enabled") is not False and ai.get("name")
+                    and ai.get("endpoint") and model._loopback(ai["endpoint"]))
+        if not drafting:
+            flags.append("--facts")
     if key in ("overview", "report", "meeting"):
         level = "pm" if key == "overview" else args.audience
         streams = _selected(cfg, args)
         print("Scope: " + _safe(", ".join(w["abbrev"] for w in streams)) +
               " | Period: " + _safe(args.since or args.sprint or "since last comparison or first look"))
-        print("Local factual draft for " + AUDIENCES[level] + ". " +
+        print(("Local AI draft for " if drafting else "Local factual draft for ") + AUDIENCES[level] + ". " +
               ("Comparison unchanged." if window else "A complete run updates comparison history for this selection."))
         if key == "meeting":
             if not interactive and not args.meeting:
@@ -432,11 +424,10 @@ def _execute(cfg, args, key, interactive):
             name = args.meeting or _ask("Meeting name")
             print("Private preparation stays on screen. The audience draft excludes private notes.")
             if interactive and not args.meeting:
-                topic = _ask("Private question for the brief [Enter skips]", True)
+                topic = _ask("Private question for the brief ([Enter] skips)", True)
                 if topic:
                     flags.append("--topic=" + topic)
-                from commands import awareness
-                notes = awareness.notes(dict(cfg, _workstreams=_selected(cfg, args)), args, include_global=True)
+                notes = invoke(cfg, "saved", "notes", *scope)
                 if notes:
                     selected = choose("Include a private note or commitment?", [("Skip", "skip")] +
                                       [(("Follow-up | " if n.get("follow_up") else "") + n["text"][:68],
@@ -446,10 +437,10 @@ def _execute(cfg, args, key, interactive):
                 args.save = _save_name(cfg, args, "meeting")
             if args.save:
                 flags.append("--save-private=" + args.save)
-            return invoke(cfg, "brief", "--documents", "--for=" + name, "--audience=" + level, "--facts", *flags)
+            return invoke(cfg, "brief", "--documents", "--for=" + name, "--audience=" + level, *flags)
         if args.format == "both":
             flags.append("--json")
-        result = invoke(cfg, "report", "--audience=" + level, "--facts", *flags)
+        result = invoke(cfg, "report", "--audience=" + level, *flags)
         print("Draft retained locally. Choose Saved work to review it or approve distribution.")
         return result
     if key in ("assignments", "issue"):
@@ -466,12 +457,12 @@ def _execute(cfg, args, key, interactive):
                     if not citations.is_issue_key(issue):
                         print("Use a project key and number such as APP-17.")
                     elif issue.rsplit("-", 1)[0] not in knowledge_sources.projects(cfg):
-                        print("Choose an issue in a configured project. Try again or q to cancel.")
+                        print("Choose an issue in a configured project. Try again or [Q] to cancel.")
                     else:
                         try:
                             return invoke(cfg, "show", *scope, *common, "--", issue)
                         except show.IssueUnavailable as error:
-                            print(str(error), "Try another key or q to cancel.")
+                            print(str(error), "Try another key or [Q] to cancel.")
             else:
                 rows = invoke(cfg, "me", *flags)
                 if key == "assignments" or not rows:
@@ -481,7 +472,7 @@ def _execute(cfg, args, key, interactive):
             sys.exit("Choose an issue in a configured project. No issue retrieved.")
         return invoke(cfg, "show", *scope, *common, "--", issue)
     operations = {"day": ["today"], "assess": ["assess"], "coverage": ["coverage"],
-                  "planning": ["ready", "--plan"], "refinement": ["refine", "--facts"],
+                  "planning": ["ready", "--plan"], "refinement": ["refine"],
                   "triage": ["triage"], "changes": ["changes"], "scrum": ["daily", "--print"]}
     operation = operations[key]
     if key == "changes":
@@ -494,9 +485,4 @@ def _execute(cfg, args, key, interactive):
         item = choose("Review an action or leave the queue saved",
                       [(f"{a['key']} | saved #{a['n']} | {a['description']}", a) for a in result])
         return invoke(cfg, "triage", "--apply", str(item["n"]), *scope)
-    if key in ("planning", "scrum", "refinement") and not args.out and not args.days:
-        shortcut = next_steps.command(cfg, next_steps.scoped(args, " ".join(operation)))
-        if shortcut:
-            print("Next time, use this direct shortcut\n  " + shortcut)
-        else:
-            print("Return to this profile and folder. Choose the same task and scope in guided tasks.")
+    return result

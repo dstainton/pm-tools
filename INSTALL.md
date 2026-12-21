@@ -1,6 +1,6 @@
 # Install or update pm-tools
 
-For the published version, run the installer for your platform below. It checks both launchers. The latest stable release is currently **0.18.0**. The new journeys on `main` belong to **unpublished 0.19.0rc1**. To try them, use [isolated Windows review](#isolated-windows-review) or a separate approved account and the development option under [update](#update-an-existing-installation). Report recipients need only the reviewed file.
+**For the published 0.18.0 release**, follow [Windows](#windows) or [macOS or Linux](#macos-or-linux). Start with `pm help`. For the new menu, use the [review branch](#try-the-task-menu). For an existing installation, [check the upgrade route](#update-an-existing-installation) first. Report recipients can use the reviewed file alone.
 
 ## What you need
 
@@ -15,6 +15,26 @@ For managed offline source delivery, obtain a reviewed wheel and independent tru
 Use a trusted Python interpreter and pip-backed pipx. The installer checks pipx capabilities before preview and installation. With a backend selector it requests pip for this operation only, even when uv is on PATH. It also recognizes pip-only pipx 1.0 through 1.8. An explicit non-pip `PIPX_DEFAULT_BACKEND`, an existing non-pip environment or an unrecognized version without a selector stops the operation. This applies to installation, repeat checks, upgrade and rollback. The installer leaves global preferences alone.
 
 If refused, keep the existing installation intact. Ask the environment owner for a separate approved pip-backed environment and check both launcher locations before switching. A backend that omits the wheel digest cannot establish provenance. For a previous partial installation, inspect `python -m pipx list`, the installed version and the recorded source before taking recovery action. If pipx reports an untrusted interpreter, use an approved interpreter in a protected directory. Do not relax directory permissions or bypass pipx checks. A preview cannot guarantee package index availability or that later replacement will succeed.
+
+## Try the task menu
+
+These commands select the unpublished 0.19.0rc1 branch described in the [first session guide](docs/START.md). Use a separate approved account and synthetic examples. Save the [installer files](#what-you-need) from the reviewed commit together. Open a terminal in that folder.
+
+**Windows PowerShell**
+
+```powershell
+.\install.ps1 -Branch feat/product-wide-usability-realignment
+```
+
+**macOS or Linux**
+
+```sh
+python3 pm_install.py --branch feat/product-wide-usability-realignment
+```
+
+Compare the displayed commit with the approved review copy before confirming. A branch can move. If it differs, cancel. For replacement, follow the [backup and upgrade checks](#update-an-existing-installation) first and use the same named branch with `-Replace` on Windows or `--replace` elsewhere. The default release and `main` do not select this review branch.
+
+[Check both commands](#install-and-check) in your home folder. Type `pm` and press [Enter]. Look for **What would you like to accomplish?**. Choose **Capture a thought** to try it offline.
 
 ## Windows
 
@@ -57,7 +77,7 @@ python -m pipx ensurepath
 
 ## Install and check
 
-In a new terminal outside the installer folder, run `pm help` and `pm-tools help`. For the candidate check `pm --version` and `pm-tools --version` for 0.19.0rc1. The older release lacks that flag. Running the same installer again checks both launchers. Open `pm`.
+In a new terminal outside the installer folder, run `pm help` and `pm-tools help`. For the candidate check `pm --version` and `pm-tools --version` for 0.19.0rc1. The older release lacks that flag. Running the same installer again checks both launchers. On the review branch, open `pm`.
 
 If a different program answers, inspect `Get-Command pm,pm-tools -All` and `python -m pipx list` on Windows. On Unix use `type -a pm pm-tools` and `"$HOME/.pm-pipx/bin/python" -m pipx list`. Verify both full paths in the pipx application directory. Run the verified full path directly, or put that directory first for this terminal only. For example, in PowerShell use `$env:Path = "$(python -m pipx environment --value PIPX_BIN_DIR);$env:Path"`. On Unix use `export PATH="$("$HOME/.pm-pipx/bin/python" -m pipx environment --value PIPX_BIN_DIR):$PATH"`. Recheck both names. Never delete the other program. Ask its owner about aliases or persistent conflicts.
 
@@ -138,7 +158,7 @@ Stop other sessions and jobs. Check `pm schedule`, [protect your working data](#
 
 For a first installation from `main`, omit `-Replace` or `--replace`. To preview the target, add `-Preview` or `--dry-run`. The tip of `main` can change. Check the displayed commit before approving. The installer defaults to the published release when you omit the target.
 
-**With this implementation installed**, run `pm update`. Select the latest release, main or a named branch. Enter `?` for up to 100 names. Check the exact commit before approving. Development branches run code from that commit, including build instructions. Trust the author and package index before continuing. A stable release can be older. The installer verifies the GitHub archive identity, builds a package, checks its identity and installed digest, then runs both launchers. This uses GitHub over TLS, without an independent publisher signature. On Windows keep the terminal open until verification finishes.
+**With this implementation installed**, run `pm update`. Select the latest release, main or a named branch. Enter `?` for up to 100 names. Check the exact commit before approving. Development branches run code from that commit, including build instructions. Trust the author and package index before continuing. Choosing 0.18.0 from 0.19.0rc1 is a downgrade. Check whether the older program understands your settings, sign-in references and saved work first. The installer verifies the GitHub archive identity, builds a package, checks its identity and installed digest, then runs both launchers. This uses GitHub over TLS, without an independent publisher signature. On Windows keep the terminal open until verification finishes.
 
 - Preview with `pm update --release --dry-run`. This resolves a target without building it. Use `pm update --main --code-only` to leave settings unchanged or `pm update --branch team/review` to choose a development branch.
 - A replacement uses the new software for settings migration. Choose `pm --config FILE update --release` or set `PM_CONFIG` for a custom profile. The external installer accepts `-Config FILE` or `--config FILE` with replacement. Explicit paths take priority over `PM_CONFIG`, then home. Empty or unavailable selections stop the migration route before replacement. When the chosen commit is already installed, software and settings stay unchanged, even with `--yes`. To migrate settings separately use `pm --config FILE update --config-only` with the intended file.
@@ -149,7 +169,7 @@ If interrupted, check pipx ownership and both commands before continuing. For mi
 
 **Reverify Jira and Confluence scans from 0.16.0.** An old completion date alone cannot establish current coverage. Check file roots for changed settings. Doctor can retry temporary failures together. A confirmed denial requires a fresh individual check. A marker without a matching local record may require source verification after access returns. Earlier whole-list reminder dates cannot safely transfer to individual problems. Review reminders and legacy job status in [guided maintenance](docs/MAINTENANCE.md). Check a known issue, page, and file against their originals with the [refresh guide](docs/REFRESH.md) before renewing any approved automation.
 
-Review keeps existing values on Enter. Keep a working model, endpoint, credentials, and tuning. A changed template default is only a suggestion. Saved `local_models` lists can retain old recommendations. Check them against [current model guidance](#choose-a-chat-model) before loading a model. Check `pm inbox`, `pm today --refresh` once a workstream exists, and `pm knowledge status`. Check comparison dates. A changed model cache key may require fresh calls. Changed source settings may require a new sync.
+Press [Enter] during review to keep an existing value. Keep a working model, endpoint, credentials, and tuning. A changed template default is only a suggestion. Saved `local_models` lists can retain old recommendations. Check them against [current model guidance](#choose-a-chat-model) before loading a model. Check `pm inbox`, `pm today --refresh` once a workstream exists, and `pm knowledge status`. Check comparison dates. A changed model cache key may require fresh calls. Changed source settings may require a new sync.
 
 ### Verify retained work
 

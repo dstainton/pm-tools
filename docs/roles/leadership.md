@@ -8,6 +8,6 @@ For example, Juniper routing may be ready for review while its exception still n
 
 ## Preparing this update for leadership
 
-From `pm` open `pm task` and choose **Prepare an update**. Select the work, period, **Leadership**, and output. Review the saved draft for risks, decisions, omissions, and sensitive content. The factual shortcut is `pm report --facts --audience leadership`. Use **Return to saved work** to find the exact file, verify every destination, and approve distribution separately. Keep private meeting preparation out of the update.
+Type `pm` and choose **Prepare an update**. Select the work, period, **Leadership**, and output. Review the saved draft for risks, decisions, omissions, and sensitive content. The factual shortcut is `pm report --facts --audience leadership`. Use **Return to saved work** to find the exact file, verify every destination, and approve distribution separately. Keep private meeting preparation out of the update.
 
 [Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

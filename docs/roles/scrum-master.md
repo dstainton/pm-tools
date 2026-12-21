@@ -1,6 +1,6 @@
 # Scrum Master
 
-Open `pm` to check the observation window and any missing sources. In `pm task` choose the meeting you are preparing for. Use **Find another task** for the remaining choices.
+Type `pm` and choose the meeting you are preparing for. Use **Find another task** for the remaining choices.
 
 ## Before Daily Scrum
 

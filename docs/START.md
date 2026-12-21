@@ -2,13 +2,15 @@
 
 [Install and connect Jira](../README.md#set-it-up) · [Guide index](README.md)
 
-Open `pm`. Choose **Connect a project** from `pm task`. Paste the approved project URL, verify the destination, supply your email and an approved credential reference, and review the settings before saving. Stop after connection or approve a local assessment. Choose **Add a product** if useful, then **Add a workstream**. Check membership and approve the daily list to reach Today without another command. Enter at the menu finishes setup. `pm setup` and `pm setup --guided` also start this journey.
+Type `pm` in a private terminal. To try a task before connecting, choose **Capture a thought**. Use **Return to saved work** to find the note in the same account and folder.
 
-To personalize this profile, choose **Try, change, or schedule a working role** in `pm task` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
+Choose **Connect a project** for Jira work. Paste the approved project URL, verify the destination, enter your email, press [Enter] for private token entry or type the name of a variable supplied by your organization, and review the settings before saving. Press [Enter] to see commands as they run or choose **No, keep them hidden**. You can change this under **Change or update settings**. Stop after connection or approve a local assessment. Choose **Add a product** if useful, then **Add a workstream**. Check membership and approve the daily list to reach Today without another command. [Enter] at the menu finishes setup. `pm setup` and `pm setup --guided` also start this journey.
+
+To personalize this profile, choose **Try, change, or schedule a working role** in `pm` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
 
 ## Continue from the last saved step
 
-Open `pm` in a private terminal outside the checkout. Check the saved scope and warnings. To change one setting use `pm setup`. Enter at a confirmation declines the change. Ctrl+C stops the current step. Check what was saved before repeating a write.
+Open `pm` in a private terminal outside the checkout. Choose **Review my saved overview** to check the saved scope and warnings. To change one setting use `pm setup`. [Enter] at a confirmation declines the change. Ctrl+C stops the current step. Check what was saved before repeating a write.
 
 | Where I stopped | What to do now |
 |---|---|
@@ -18,7 +20,7 @@ Open `pm` in a private terminal outside the checkout. Check the saved scope and 
 | After saving a workstream | Run `pm workstreams check`. Review any surprising counts before relying on them. |
 | After the first daily view | Run `pm` tomorrow. Use `pm today` when ready for a new list. |
 
-If the assessment or Today fails to connect, retry the report or press Enter to return to setup with the saved connection and grouping. You can finish there or choose another step. A repeated assessment keeps earlier reports in separate files.
+If the assessment or Today fails to connect, retry the report or press [Enter] to return to setup with the saved connection and grouping. You can finish there or choose another step. A repeated assessment keeps earlier reports in separate files.
 
 Project-only users can stop after assessment. Notes, source checks and authorized knowledge search remain available.
 If the project has no suitable components, use an existing Jira label for the first workstream or stay with the project view.
@@ -35,13 +37,18 @@ After a change, run `pm lint --refresh` with a workstream to check the latest va
 
 ## Correct an answer
 
-Try the corrected link, email, short name, or menu number when prompted. If a label has no open matches, check the spelling or choose a component when offered. Setup keeps the workstream name and product while you try again. Enter at a numbered menu goes back. Leaving a step discards its unsaved answers.
+Try the corrected link, email, short name, or menu number when prompted. If a label has no open matches, check the spelling or choose a component when offered. Setup keeps the workstream name and product while you try again. [Enter] at a numbered menu goes back. Leaving a step discards its unsaved answers.
 
 If no local AI server answers, start an approved server and choose **R** to scan again. To keep working without AI, return to setup. An approved download can remain installed if you cancel saving the selection.
 
 ## Restore sign-in
 
-Open `pm doctor --guided` in a private terminal. Choose **s** for **Check or restore sign-in**.
+In `pm` choose **Change or update settings**, then **Manage sign-ins**. The shortcut is `pm signin`. In guided Doctor you can also press [S].
+
+For a new secret, select private entry. Check the service, account and address before agreeing to a read. After a successful check approve saving the reference. Windows uses Credential Manager, macOS uses Keychain and Linux needs an unlocked Secret Service. If access fails, unlock the store or ask IT for an approved environment variable.
+
+For an old password or token in settings, choose **Move the existing secret out of the settings file**. Do this separately for each service. Check both Jira and Confluence even if they share a token. Protect old backups and ask the owner about rotation. Removing a stored entry leaves its reference in settings until you provide a replacement. It does not revoke the token at the provider.
+
 With input, output and errors all connected to a private terminal, interactive reads such as `pm today` can restore a missing credential and continue in the selected scope. Writes need separate review. Setup also offers sign-in. The overview withholds findings when a required credential is missing. Guided Doctor can restore the reference separately.
 
 1. Check the service and where its credential is kept. An environment variable is a name your computer uses to supply a secret to a program. Never paste the secret into a command or a variable **name** prompt.
@@ -51,18 +58,18 @@ With input, output and errors all connected to a private terminal, interactive r
 
 For a local AI key, recovery checks the selected server’s model list on this computer. It runs no model. If the list is public, it cannot prove that a key works. Restore the original variable with your approved tool and reopen Doctor.
 
-Enter at the menu cancels. A failed check keeps your earlier settings. If the file changed during recovery, reopen Doctor and review the current settings. A successful login alone cannot confirm every permission.
+[Enter] at the menu cancels. A failed check keeps your earlier settings. If the file changed during recovery, reopen Doctor and review the current settings. A successful login alone cannot confirm every permission.
 
 ## Something went wrong
 
 For a timeout, check network access or your workplace VPN. For a service outage, wait and retry. Keep your credentials in place.
 For denied access, ask the service administrator to check your permissions.
-After saving a project, use `pm doctor --guided` and choose **Check live access**. Press **m** to look through the menu.
+After saving a project, use `pm doctor --guided` and choose **Check live access**. Press **[M]** to look through the menu.
 If an explicit file is missing, restore its path. [Check the settings location](REFERENCE.md#where-your-files-are) before making another copy.
 
 ## Start each day
 
-Choose **Review my day** in `pm task`. Select scope, read the priorities, and check omissions. Choose **Review a saved daily action** later to inspect an exact change. Each new daily list reserves new numbers. The direct read is `pm today --plain`.
+Choose **Review my day** in `pm`. Select scope, read the priorities, and check omissions. Choose **Review a saved daily action** later to inspect an exact change. Each new daily list reserves new numbers. The direct read is `pm today --plain`.
 
 ## Remember something
 

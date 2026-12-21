@@ -405,7 +405,7 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
                 operations.append(step)
                 writes.preview(step)
         print("")
-    prompt = "Send this file to " + " and ".join(destinations) + "? [y/N] "
+    prompt = "Send this file to " + " and ".join(destinations) + "? Press [Y] for yes or [Enter] for no. "
     if not writes.should_write(args, prompt=prompt):
         return []
     if cfg.get("_config_path") and cfg.get("_revision"):

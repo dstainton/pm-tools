@@ -10,9 +10,9 @@ Colleagues need an immediate result on a potentially shared terminal. A daily ru
 
 ## Proposed decision
 
-Use one shell invocation per intended outcome, including approvals and optional continuation through setup. Guided Today opens task selection. Keep interactive entry bounded to aggregate findings from eligible evidence in an existing local store. Separate a working perspective from report audience and permission. Keep commands, including setup and maintenance, responsible for their own effects and confirmations. Install both launchers from one verified wheel in a user-owned pipx environment.
+Use one shell invocation per intended outcome, including approvals and optional continuation through setup. Guided Today opens task selection. Open a role-aware task menu with no collection or changes. Keep the saved summary under `pm overview`. Separate a working role from report audience and permission. Keep commands, including setup and maintenance, responsible for their own effects and confirmations. Install both launchers from one verified wheel in a user-owned pipx environment.
 
-The subsequent product completeness assignment adds `pm task` for explicit one-shot coordination and `pm role` for profile-local working roles. Task selection uses fixed choices and shared operations. The ordinary overview remains passive. Direct commands retain their scripting contracts. No new inference orchestration is proposed.
+The subsequent product completeness assignment adds `pm task` for explicit one-shot coordination and `pm role` for profile-local working roles. Task selection uses fixed choices and shared operations. The saved overview remains passive. [Command dispatch](../ARCHITECTURE.md#commands-and-guided-work) supplies optional learning examples by default. Store approved credentials outside settings. Direct commands retain their scripting contracts. No new inference orchestration is proposed.
 
 ## Alternatives
 

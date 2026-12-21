@@ -6,11 +6,11 @@
 
 ## Open the overview
 
-`pm` and `pm-tools` show a read-only overview in a terminal and help on redirection. `pm today --guided` opens the role-aware task picker. `pm today` gathers a new list. `pm knowledge resume` lets you select a private question, meeting or reminder. Give a saved name to rerun a question directly.
+`pm` and `pm-tools` open a task menu in a private terminal and show help on redirection. Choose **Review my saved overview** or type `pm overview` for a read-only summary. `pm today --guided` opens the role-aware task picker. `pm today` gathers a new list. `pm knowledge resume` lets you select a private question, meeting or reminder. Give a saved name to rerun a question directly.
 
 Use `pm --perspective analyst` once or `pm setup --perspective analyst` to save the optional top-level `perspective` setting. Values are `mixed`, `pm`, `analyst`, `developer`, `service-designer` and `scrum-master`. Use mixed for a shared overview. The setting has no report or collection effect.
 
-Perspective saving follows the active personal settings file, including an existing working-folder `config.yaml` ahead of the home file. Check the path before approving. The completion command reopens the selected file. Report audience, role, credentials and source permissions stay separate. Leave a bundled template untouched. For other setup or migration operations, select the personal file explicitly.
+Saving a working role follows the active personal settings file, including an existing working-folder `config.yaml` ahead of the home file. Check the path before approving. The completion command reopens the selected file. Report audience, role, credentials and source permissions stay separate. Leave a bundled template untouched. For other setup or migration operations, select the personal file explicitly.
 
 The overview shows up to three distinct next actions. Urgent source recovery takes priority. Identical Doctor commands share one suggestion. A relative store gets a single reminder to use the original folder. See `pm help roles` for coverage, switching and return routes.
 
@@ -18,7 +18,7 @@ The overview shows up to three distinct next actions. Urgent source recovery tak
 
 `pm task` offers prioritized choices. Use `pm help tasks` for all identifiers, `pm help planning`, `pm help refinement`, or `pm help meeting` for a specific outcome, and `pm task -h --advanced` for flags. A direct intention keeps supplied selections. In a private terminal missing choices are offered where needed. Redirected input cannot drive a menu.
 
-- `pm task planning --workstream RT` produces the same plan as `pm ready --workstream RT --plan`. `pm task refinement --product JUN` prepares factual worksheets.
+- `pm task planning --workstream RT` produces the same plan as `pm ready --workstream RT --plan`. `pm task refinement --product JUN --facts` prepares factual worksheets. With authorized local AI, interactive tasks can include draft suggestions unless you choose `--facts`.
 - `pm task assignments --period snapshot` shows open work. `pm task issue --workstream RT` lets you select an assignment. `pm task scrum --days 2` shows the two-day view.
 - `pm task report --audience leadership --workstream RT --period comparison --format both` writes Markdown and JSON. Use `--format markdown` for the draft alone. `--out` selects a directory. A date or Sprint preserves comparison history.
 - `pm task saved` opens the private picker. `pm task drafts` goes directly to reports, briefs, and worksheets. `pm task repair` opens guided Doctor.
@@ -37,13 +37,15 @@ For scripts, use `pm setup --project-url https://example.atlassian.net/projects/
 
 ### Existing setup options
 
-Use [guided sign-in recovery](START.md#restore-sign-in) to replace a saved credential with a verified environment reference. The section flags only fill blanks or starter values.
+Use [guided sign-in recovery](START.md#restore-sign-in) to replace a saved credential with a verified system store or environment reference. The section flags only fill blanks or starter values.
 
 Interactive `pm setup` and `pm setup --guided` verify the Jira connection before saving. Explicit field edits can fill blanks without verification. Use `pm setup --project APP` to fill a blank project key. Substitute your own key. For individual settings, use `pm setup --section confluence`, `pm setup --section registers`, or [local model setup](../INSTALL.md#local-model).
 
 Use `pm doctor` to identify missing settings and next steps. Project-only checks are narrower. The full check can contact configured sources and ping the selected chat model. `pm doctor --discover-fields` previews Jira fields. Add `--yes` only to fill blank field IDs.
 
 ### Keeping your token out of the file
+
+Prefer **Manage sign-ins** under **Change or update settings**. `pm signin` offers verification, replacement, approved migration from a file and removal of stored entries. A `${STORE:…}` reference belongs to this settings path, service, account and destination. Moving a profile or changing those fields can require a new sign-in. Never copy a reference between services. Unlock the operating system store or use a variable. Secret flags `--token` and `--model-api-key` are refused. Use `--token-env` or `--model-api-key-env` with a name only. Keep environment references for approved automation and integrations without interactive sign-in. Protect the settings file itself against edits that change destinations.
 
 Any setting can read its value from your computer's environment instead of
 the file. Write it like this:
@@ -128,8 +130,7 @@ pm-tools can include Confluence pages that changed during the week in your
 report, and it can follow your decision logs, risk registers, and
 architecture decision records (ADRs).
 
-First add your Confluence address, email, and token in the `confluence:`
-part of the settings file, or run `pm setup --section confluence`. Then
+Choose **Connect a Confluence page** in project setup. Confirm the approved site before reusing the Jira sign-in. For manual settings use an approved variable in `confluence.api_token`. Then
 tell pm-tools where each team keeps its pages. There are two common
 layouts.
 
@@ -306,7 +307,13 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 
 | Command | What it does |
 |---|---|
-| `pm task` | Choose a professional outcome and complete it in this invocation. |
+| `pm` or `pm task` | Choose a professional outcome and complete it in this invocation. |
+| `pm overview` | Read the saved summary. `pm task overview` prepares a new delivery report. |
+| `pm preferences --learning off` | Hide commands for this profile. Use `pm preferences --learning on` to show them again. The default is on. |
+| `pm signin` | Check a sign-in or move it out of the file. |
+| `pm saved list` | Find saved work. Use `pm saved notes`, `pm saved actions` or `pm saved drafts` to list one kind. Check the current number before using `pm saved open 1` or `pm saved send 1`. Distribution requires separate review. |
+| `pm sprints` | Check active Sprints for the selected work. |
+| `pm maintenance status` | List pending checks. Use `pm maintenance settings` to inspect settings and `pm maintenance -h --advanced` for individual operations. |
 | `pm role` | Try a working role, set a default, cover a colleague, or return early. |
 | `pm today` | Your morning screen. [Current matters](EVERYDAY.md#current-matters) are read only. `--all` includes private follow-up text, details, mentions and new bugs. |
 | `pm changes` | Compare the current selection with its own last catch-up. `--since` and `--sprint` do not move that memory. |

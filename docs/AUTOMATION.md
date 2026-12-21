@@ -1,6 +1,6 @@
 # Automation
 
-`pm` stays a program you run. It does not listen on a port.
+Type `pm` and choose **Find another task**, then **Review or schedule source checks**. Check current jobs before adding one. Get approval for unattended access, local copies and retention. A scheduled job may lack access to an unlocked credential store. Test in its account and session with an approved variable if needed. Opening the menu schedules nothing. pm-tools does not listen on a port.
 
 ## Knowledge refresh
 

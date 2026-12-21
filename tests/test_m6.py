@@ -182,6 +182,11 @@ class GuidedMaintenance(unittest.TestCase):
         f = fixtures.EvidenceTests()
         self.addCleanup(f.doCleanups)
         f.setUp()
+        import yaml
+        from core import config
+        profile = f.path / "config.yaml"
+        profile.write_text(yaml.safe_dump(f.cfg))
+        f.cfg = config.load_config(profile)
         with patch.object(maintenance, "consent", return_value=False):
             maintenance.verify(f.cfg, "jira")
         self.assertEqual(maintenance.health.inspect(f.cfg)["jira"]["status"], "not collected")
@@ -329,9 +334,11 @@ class Intentions(unittest.TestCase):
             label, name, kind = private_context.catalogue(cfg)[0]
             self.assertIn("Project review", label)
             with patch("commands.maintenance.choose", side_effect=["saved", (label, name, kind), True]), \
-                    patch("commands.maintenance.invoke") as invoke:
+                    patch("commands.maintenance.invoke", side_effect=[
+                        (private_context.catalogue(cfg), [], [], ""), None]) as invoke:
                 intentions.resume(cfg)
-                invoke.assert_called_once_with(cfg, "brief", "--reopen", "hard_to_recall")
+                self.assertEqual([item.args for item in invoke.call_args_list], [
+                    (cfg, "saved", "list"), (cfg, "brief", "--reopen", "hard_to_recall")])
 
     def test_private_follow_up_without_shell_history(self):
         from core import migrations

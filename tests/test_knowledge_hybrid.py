@@ -51,7 +51,7 @@ class HybridTests(unittest.TestCase):
             return [[1, 0] if text == q or "reimbursement" in text else [0, 1] for text in batch]
 
         with patch.object(vectors, "encode", new=encode):
-            self.assertIn("Retrieval: hybrid", ask("--hybrid"))
+            self.assertIn("Local AI helped search", ask("--hybrid"))
             self.f.cfg["knowledge"] = {"allow_embeddings": True}
             auto = json.loads(ask("--json"))
             self.assertEqual(auto["retrieval"], "hybrid")
@@ -61,7 +61,7 @@ class HybridTests(unittest.TestCase):
             self.assertFalse(auto["conclusions"])
         with patch("socket.socket.connect", side_effect=AssertionError), \
                 patch.object(vectors, "encode", side_effect=AssertionError):
-            self.assertIn("Retrieval: lexical", ask("--lexical"))
+            self.assertIn("Searched locally", ask("--lexical"))
             self.assertFalse(json.loads(ask("--lexical-only", "--json"))["fallback"])
             with self.assertRaises(SystemExit):
                 ask("--lexical", "--assist")
@@ -69,7 +69,19 @@ class HybridTests(unittest.TestCase):
             fallback = json.loads(ask("--json"))
             self.assertTrue(fallback["fallback"])
             self.assertEqual(fallback["retrieval"], "lexical")
-            self.assertIn("Using lexical", ask())
+            self.assertIn("used local search instead", ask())
+
+    def test_pair_must_be_established_together(self):
+        for name, expected in (("Osprey", "answer"), ("Seabird", "insufficient")):
+            result = answers.ask(self.f.db, self.f.cfg, f"Are Kestrel and {name} the same thing?",
+                                 retrieval="lexical")
+            self.assertEqual(result["outcome"], expected)
+            self.assertTrue(result["citations"])
+            if expected == "answer":
+                self.assertIn("connects Kestrel to Osprey", str(result["conclusions"]))
+            else:
+                self.assertFalse(result["conclusions"])
+                self.assertIn("do not establish", str(result["gaps"]))
 
     def test_auto_fallback_preserves_calculations_and_withholds_unverified_sources(self):
         self.f.cfg["knowledge"] = {"allow_embeddings": True}

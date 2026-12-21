@@ -247,6 +247,10 @@ def run(explicit, perspective=None):
                 suggest(profile, "Connect a project", "setup --guided")
             return
         cfg = config.parse_config(raw, str(path))
+        if cfg.get("local_only") and not cfg.get("jira"):
+            print(working.NAMES[working.resolve(cfg, perspective).effective])
+            print("No project connected. Choose Return to saved work for your notes.")
+            return
         if any(not cfg["jira"].get(k) or "<YOUR_" in str(cfg["jira"][k])
                for k in ("base_url", "api_token", "email")):
             raise ValueError
@@ -305,7 +309,7 @@ def run(explicit, perspective=None):
         ordered.append(_Step("Add a workstream", "setup --guided"))
     if not steps:
         ordered.append(_Step("Review coverage and omissions", "knowledge status"))
-    ordered.append(_Step("Switch perspectives or return here", "help roles"))
+    ordered.append(_Step("Change roles or return here", "help roles"))
 
     # Both sources may require the same Doctor visit. Keep each reason.
     choices = {}

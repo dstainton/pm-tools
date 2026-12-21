@@ -1,5 +1,7 @@
 # M1.3 independent adoption check
 
+Start at the [README](../README.md) with a prospective user. Can they identify the right build, try a private note before setup, recognize the menu and find settings and help? Ask a returning user to change roles and turn command learning off, then recover a failed sign-in with a synthetic credential. Have a recipient interpret a draft with missing evidence without installing anything. Follow the [plain language evaluation](PLAIN-LANGUAGE.md#plan-and-evaluate-with-readers) and repeat after revisions.
+
 Begin the next observation with the professional objective and only the name `pm`. Include acting cover, a planning discussion, a competing worksheet edit, and a return to an ordinary note. Record prompts, copied identifiers, lookup needs, and failures to recover. Keep scripted [candidate checks](LEVEL2.md#product-completeness-review) separate from participant outcomes.
 
 **Pending human observation.** Automated tests cannot establish whether colleagues can complete these tasks independently. No participant outcomes have been recorded.

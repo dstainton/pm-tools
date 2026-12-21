@@ -1,5 +1,7 @@
 # Start with pm | Review guide
 
+This page records earlier reviews. The current [task guide](JOURNEYS.md) starts with an interactive `pm` menu. The former summary is `pm overview`. See [commands and guided work](ARCHITECTURE.md#commands-and-guided-work) for the current execution contract.
+
 ## Product completeness review
 
 **Implementation accepted on 2026-12-19.** Product owner Drew Stainton accepted [PR #133](https://github.com/dstainton/pm-tools/pull/133) at [`d77ca5d5a32324948843eb14a1769518b3b45a1c`](https://github.com/dstainton/pm-tools/commit/d77ca5d5a32324948843eb14a1769518b3b45a1c) after successful independent review. J01 through J08, J01a through J08a, J06b, J06c and J08b are resolved.
@@ -75,7 +77,7 @@ The candidate remains unpublished at `0.19.0rc1` and builds on [0.18.0](https://
 
 ## Command inventory
 
-Both `pm` and `pm-tools` retain all 32 entries from PR #132. The follow-up adds `task` and `role`. The plain interactive launch now shows an overview. A redirected launch and explicit help show orientation. Use `pm help all`, `pm help roles`, `pm help report` or `pm report -h --advanced`. No command was added for a persona.
+Both `pm` and `pm-tools` retain all 32 entries from PR #132. The follow-up adds `task` and `role`. That revision showed an overview at launch. The task menu now includes a route back to it. A redirected launch and explicit help show orientation. Use `pm help all`, `pm help roles`, `pm help report` or `pm report -h --advanced`. No command was added for a persona.
 
 | Entries | Current behaviour | Regression modules under tests |
 |---|---|---|

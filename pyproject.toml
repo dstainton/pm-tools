@@ -12,6 +12,7 @@ dependencies = [
     "pyyaml",
     "defusedxml>=0.7.1",
     "pypdf>=5",
+    "keyring>=25.6,<26",
 ]
 
 [project.scripts]

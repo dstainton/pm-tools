@@ -131,7 +131,7 @@ class Outcomes(Journey):
         self.settings(knowledge={"allow_embeddings": True})
         from core import answers
         with patch.object(answers, "ask", wraps=answers.ask) as ask:
-            out = self.visit("1", "routing approval", "y", words="task investigate -w SDX")
+            out = self.visit("routing approval", "y", words="task investigate -w SDX")
             self.assertIn("Saved privately", out)
             self.assertEqual(ask.call_args.kwargs["retrieval"], "auto")
             self.visit("routing approval", "", words="task investigate -w SDX --lexical")
