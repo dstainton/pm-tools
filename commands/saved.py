@@ -33,27 +33,65 @@ def sprints(cfg, args):
     return rows
 
 
+def action_paths(cfg):
+    from commands import today, triage
+    return {name: module.settings(cfg)["state_file"] for name, module in (("today", today), ("triage", triage))}
+
+
+def action_rows(cfg, actor=None, route=None):
+    from core import actions, state
+    rows, pins = [], {}
+    for name, path in action_paths(cfg).items():
+        if route and route != name:
+            continue
+        pins[name] = resources.revision(path)
+        data = state.load_checkpoint(path)
+        resources.check(path, pins[name])
+        for row in actions.visible(cfg, data, actor or data.get("actor")):
+            rows.append(dict(row, route=name))
+    return rows, pins
+
+
+def action_label(item):
+    from core import locations
+    verified = "" if item["available"] else " | unverified, writes blocked"
+    return _safe(f"{item['route']} #{item['n']} | {item['summary']} | {item['choice']} | "
+                 f"last check {item['checked']}{verified}") + " " + locations.link(item["key"], item.get("url"))
+
+
 def run(cfg, args):
     if not credentials.private():
         sys.exit("Open saved work in a private terminal.")
-    if args.action != "notes" and (args.product or args.workstream):
-        sys.exit("Only notes can be filtered by product or workstream.")
+    if args.decision or args.until or args.from_list:
+        if args.action != "actions":
+            sys.exit("Use action choices only with saved actions.")
     if args.action == "actions":
         from commands import today
-        from core import progress
-        path = today.settings(cfg)["state_file"]
-        revision = resources.revision(path)
-        saved = today.load_actions(path) or {}
+        from core import actions, progress
         with progress.running():
-            today.daily_scope(cfg, args, saved)
-            if today.daily_actor(cfg) != saved["actor"]:
-                sys.exit("Cannot verify the original Jira account. Check access and review your day.")
-        rows = saved["actions"]
-        resources.check(path, revision)
+            actor = today.daily_actor(cfg)
+        if not actor:
+            sys.exit("Cannot verify the original Jira account. Check access.")
+        rows, pins = action_rows(cfg, actor, args.from_list)
+        if args.selection is not None and pins != args.selection:
+            sys.exit("Action list changed. Review the list again.")
+        if args.decision:
+            selected = [a for a in rows if a["n"] == args.number]
+            if len(selected) != 1:
+                sys.exit("Choose one saved number and --from-list today or triage.")
+            item = selected[0]
+            path = action_paths(cfg)[item["route"]]
+            with resources.guard(path, "saved actions"):
+                resources.check(path, pins[item["route"]])
+                return actions.decide(cfg, actor, item, args.decision, args.until)
+        if args.until or args.number is not None:
+            sys.exit("Choose --decision to record a personal choice.")
         if not args.journey:
-            for action in rows:
-                print(_safe(f"{action['n']}. {action['key']} {action['summary']}"))
-        return rows, revision
+            for i, action in enumerate(rows, 1):
+                print(i, action_label(action))
+            if not rows:
+                print("No matching actions in this profile and scope.")
+        return rows, pins
     if args.action == "notes":
         notes = awareness.notes(cfg, args, include_global=True)
         if not args.journey:

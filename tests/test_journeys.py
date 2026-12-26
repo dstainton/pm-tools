@@ -64,13 +64,13 @@ class Intentions(Journey):
         with self.assertRaises(SystemExit) as check:
             self.visit("more", "coverage")
         self.assertEqual(check.exception.code, 1)  # Unclaimed open issues
-        self.assertIn("Actions saved", self.visit("day", "1"))
+        self.assertIn("Actions saved", self.visit("day", "1", ""))
         self.assertIn("Observed changes", self.visit("more", "changes", "1", ""))
         self.assertIn("Drafts in", self.visit("more", "refinement", "SDX"))
         self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
         with patch.dict(os.environ, COLUMNS="60", NO_COLOR="1"):
             self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
-        self.assertIn("Nothing was sent", self.visit("triage", "APS", "1", "n"))
+        self.assertIn("Nothing was sent", self.visit("triage", "APS", "1", "1", "n"))
         self.assertIn("Local AI draft", self.visit("overview", "1", ""))
         self.assertIn("Indexed leads", self.visit("more", "risks", "1"))
         self.assertIn("Refresh information", self.visit("more", "refresh", "q"))

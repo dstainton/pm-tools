@@ -193,6 +193,13 @@ def build_parser():
     saved_cmd.add_argument("action", nargs="?", default="list",
                            choices=["list", "notes", "drafts", "actions", "open", "send"])
     saved_cmd.add_argument("number", nargs="?", type=int, help="Draft number for open or send")
+    saved_cmd.add_argument("--from-list", choices=("today", "triage"))
+    saved_cmd.add_argument("--decision", choices=("later", "handled", "dismiss", "outstanding"))
+    saved_cmd.add_argument("--until")
+    saved_cmd.add_argument("--kind", choices=("planning", "worksheet", "report", "brief"))
+    saved_cmd.add_argument("--audience")
+    saved_cmd.add_argument("--companion", action="store_true")
+    saved_cmd.add_argument("--revision", help="Exact selection shown by saved drafts")
     saved_cmd.set_defaults(func=saved.run)
     sprint_cmd = sub.add_parser("sprints", parents=[help_opts, common], help="Check available Sprint dates")
     sprint_cmd.set_defaults(func=saved.sprints)
@@ -523,6 +530,7 @@ def build_parser():
                         help="With edit, mark a private follow-up")
     follow.add_argument("--clear-follow-up", dest="follow_up", action="store_false",
                         default=None, help="With edit, clear the flag and keep the note")
+    p_note.add_argument("--linked-issue", help="Link a personal follow-up to a Jira key")
     for capture in (p_note, p_inbox, task):
         capture.add_argument("--review", metavar="YYYY-MM-DD", help="Bring the note back on this date")
         capture.add_argument("--due", metavar="YYYY-MM-DD", help="Record a deadline independently of review")
@@ -1174,6 +1182,8 @@ def _configured(args, chosen, journey, expected):
     )
     if product_sel and not skip_product_filter:
         selected = filter_by_product(cfg, selected, product_sel)
+    if not selected and (product_sel and not skip_product_filter or getattr(args, "workstream", None)):
+        sys.exit("No work in this selection. Check the product or workstream.")
     cfg["_workstreams"] = selected
     if command in ("report", "changes") or command == "release-notes" and args.since:
         config.check_sources(cfg, report=command == "report")

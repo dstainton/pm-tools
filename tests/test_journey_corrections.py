@@ -29,10 +29,10 @@ class DailyActions(Journey):
         self.addCleanup(writer.stop)
 
     def test_direct_guided_and_alias_share_one_attempt(self):
-        self.assertIn("Cancelled", self.visit("1", "n", words="task action"))
+        self.assertIn("Cancelled", self.visit("1", "1", "n", words="task action"))
         self.assertIn("Would PUT", self.visit(words="today --do 1 --dry-run"))
         self.send.assert_not_called()
-        self.visit("1", "yes", words="task action")
+        self.visit("1", "1", "yes", words="task action")
         self.send.assert_called_once()
         action = self.send.call_args.args[1]
         self.assertEqual((action["method"], action["path"]), ("PUT", "/rest/api/3/issue/APS-30"))
@@ -78,7 +78,7 @@ class DailyActions(Journey):
         with patch.dict(self.issue, duedate="2030-05-04", updated="2026-12-19T12:00:00Z"):
             for _ in range(2):
                 with self.assertRaisesRegex(SystemExit, "changed"):
-                    self.visit("1", "yes", words="task action")
+                    self.visit("1", "1", "yes", words="task action")
         gather = today.gather
         for mutation in ("missing", "limited", "ambiguous", "fields"):
             def changed(cfg):

@@ -46,7 +46,7 @@ class Triage(Journey):
 
     def test_only_the_approved_item_is_attempted_once(self):
         with patch("core.writes.execute", return_value={}) as send:
-            self.visit("triage", "SDX", "1", "yes")
+            self.visit("triage", "SDX", "1", "1", "yes")
             self.assertEqual(send.call_args.args[1]["key"], "APS-30")
             with self.assertRaisesRegex(SystemExit, "attempted"):
                 self.visit(words="triage -w SDX --apply 1 --yes")

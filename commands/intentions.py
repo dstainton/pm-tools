@@ -9,8 +9,8 @@ def _input(label):
     return value
 
 
-def resume(cfg):
-    saved, active, drafts, pending = maintenance.invoke(cfg, "saved", "list")
+def resume(cfg, scope=()):
+    saved, active, drafts, pending = maintenance.invoke(cfg, "saved", "list", *scope)
     notes = [n for n in active if n.get("follow_up")]
     items = []
     if pending:

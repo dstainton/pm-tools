@@ -217,7 +217,7 @@ def daily(cfg, args, bundle, actions, knowledge_status):
     show(links)
     show(warnings)
     try:
-        active = notes(cfg, args, include_global=True)
+        active = notes(cfg, args)
         follow = [n for n in active if n.get("follow_up")]
         lines.append(f"  Private inbox | {len(active)} active, {len(follow)} follow-ups.")
         groups = {"Global reminders": [], "Scoped reminders": []}

@@ -521,7 +521,7 @@ class Review(Journey):
             self.assertIn("Jira scope", self.visit("setup", ""))
         for direct, guided, marker in (
                 ("ready --plan -w SDX", ("planning", "SDX"), "Planning scope: SDX"),
-                ("today -w SDX", ("day", "SDX"), "Actions saved"),
+                ("today -w SDX", ("day", "SDX", ""), "Actions saved"),
                 ("me -w SDX", ("assignments", "SDX", ""), "SDX")):
             self.assertIn(marker, self.visit(words=direct))
             self.assertIn(marker, self.visit(*guided))
@@ -544,7 +544,7 @@ class Review(Journey):
                 self.assertIn("Personal files", screen)
                 self.assertIn("Inbox", screen)
                 self.assertEqual("Running this pm-tools command for you" in screen, enabled)
-                for choices in (("summary",), ("role", "developer", "once"), ("day", "SDX"),
+                for choices in (("summary",), ("role", "developer", "once"), ("day", "SDX", ""),
                                 ("triage", "APS", ""), ("repair", "")):
                     out = self.visit(*choices, words=pin)
                     self.assertNotIn("pm do N", out)
@@ -601,10 +601,10 @@ class Review(Journey):
         with patch.object(vault, "backend", return_value=store):
             vault.put(self.file, ("model", "api_key"), model, model["api_key"], "private-test-secret")
             with patch.object(store, "get_password", side_effect=OSError):
-                self.assertIn("Actions saved", self.visit("day", "SDX"))
+                self.assertIn("Actions saved", self.visit("day", "SDX", ""))
             self.assertIn("Sign-in removed", self.visit("Local AI", "4", "y", words="signin"))
             self.assertFalse(store.entries)
-        for word, answers in [("today -w SDX", ()), ("task", ("day", "SDX"))]:
+        for word, answers in [("today -w SDX", ()), ("task", ("day", "SDX", ""))]:
             self.assertIn("Actions saved", self.visit(*answers, words=word))
         with self.assertRaises(config.MissingCredential):
             self.visit(words="refine -w SDX")

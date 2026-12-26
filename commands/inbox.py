@@ -170,6 +170,12 @@ def _note(cfg, args):
                 return
     if not text:
         sys.exit("What should I capture? e.g.  pm note \"customer wants SSO export\"")
+    if getattr(args, "linked_issue", None):
+        from core import citations, render
+        key = args.linked_issue.upper()
+        if not citations.is_issue_key(key) or not cfg.get("jira", {}).get("base_url"):
+            sys.exit("Choose a valid Jira key and connected profile.")
+        text += " | " + render.markdown_link(key, render.browse_url(cfg, key))
     return _capture(cfg, args, text)
 
 

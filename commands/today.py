@@ -64,13 +64,15 @@ def load_actions(path):
         return None
 
 
-def save_actions(path, payload):
+def save_actions(path, payload, *, expected=None):
     if not path:
         return
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with resources.guard(path, "daily actions"):
             prior = state.load_checkpoint(path)
+            if expected is not None and prior != expected:
+                sys.exit("Actions changed during review.")
             if prior.get("generated_at", "") > payload.get("generated_at", ""):
                 sys.exit("A newer daily list has been saved.")
             state.save_state(path, payload, default=str)
@@ -289,7 +291,7 @@ def gather(cfg):
     stale_days = int(lint_cfg.get("stale_days", 14) or 14)
     days = int((cfg.get("daily") or {}).get("lookback_days", 1) or 1)
 
-    streams = cfg.get("_workstreams") or cfg.get("workstreams") or []
+    streams = cfg.get("_workstreams", cfg.get("workstreams") or [])
     groups = product_core.group_workstreams(cfg, streams)
 
     limits = set()
@@ -354,12 +356,16 @@ def gather(cfg):
     for project in projects:
         sprints.extend(sources.fetch_active_sprints(cfg["jira"], project))
         jql = queries.render(cfg, "today.in_sprint_open", project=project)
-        sprint_items[project] = sources.fetch_jira_detailed(cfg["jira"], jql)
+        allowed = {i["key"] for i in open_items}
+        sprint_items[project] = [i for i in sources.fetch_jira_detailed(cfg["jira"], jql)
+                                 if i["key"] in allowed]
 
+    def distinct(rows):
+        return list({i["key"]: i for i in reversed(rows)}.values())[::-1]
     gathered = {
         "jira_limited": bool(limits),
-        "open_items": open_items,
-        "moved": moved,
+        "open_items": distinct(open_items),
+        "moved": distinct(moved),
         "ready_gaps": ready_gaps,
         "sprints": sprints,
         "sprint_items": sprint_items,
@@ -602,10 +608,22 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             f"  {action['n']:<2} {key} {_short(action['summary'])}{loc}")
         lines.append(f"     {action['tags']}")
         lines.append(f"     {action['description']}")
+        if bundle.get("changes", {}).get(action["key"]):
+            lines.append("     " + bundle["changes"][action["key"]])
+        if action.get("url") and not links:
+            lines.append("     " + action["url"])
+    for key, change in bundle.get("changes", {}).items():
+        if change.startswith("Closed"):
+            lines.append("  " + key + " | " + change)
     lines.append("")
 
     if bundle.get("current"):
-        lines.extend(bundle["current"])
+        priorities, other = [], []
+        for line in bundle["current"]:
+            (priorities if "Follow-up #" in line else other).append(line)
+        if priorities:
+            lines[2:2] = ["MY FOLLOW-UPS", *priorities, ""]
+        lines.extend(other)
         lines.append("")
 
     moved = bundle["moved"][: bundle["opts"]["max_moved"]]
@@ -696,7 +714,8 @@ def _reserve_numbers(path, actions):
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS counter(last INTEGER)")
             prior = state.load_checkpoint(path)
-            highest = max((a["n"] for a in prior.get("actions", [])), default=0)
+            highest = max([a["n"] for a in prior.get("actions", [])] +
+                          [int(k) for k in prior.get("retained", {})], default=0)
             last = max(highest, db.execute("SELECT max(last) FROM counter").fetchone()[0] or 0)
             for index, action in enumerate(actions, last + 1):
                 action["n"] = index
@@ -706,6 +725,35 @@ def _reserve_numbers(path, actions):
         sys.exit("Cannot reserve daily numbers. Check local storage and retry pm today.")
 
 
+def _retain(cfg, args, bundle, actions, started):
+    from core import actions as history
+    path = bundle["opts"]["state_file"]
+    record = {
+        "scope": [w["abbrev"] for w in cfg["_workstreams"]],
+        "binding": proposals.identity(cfg),
+        "actor": bundle["actor"],
+        "complete": not bundle["jira_limited"] and not getattr(args, "cached", False),
+        "expanded": bool(getattr(args, "all", False)),
+        "sprints": artifacts.digest(bundle["sprints"]),
+        "owner": artifacts.profile(cfg),
+        "date": dt.date.today().isoformat(),
+        "jira_site": cfg["jira"].get("base_url"),
+        "generated_at": started,
+        "actions": actions,
+    }
+    previous = state.load_checkpoint(path)
+    observations = {}
+    for issue in bundle["open_items"]:
+        if issue.get("_daily_fields") and issue.get("_record_id") and issue.get("updated") and not issue.get("restricted"):
+            kind = classify_need(issue, bundle["opts"]["untouched_days"], cfg=cfg)
+            observations[issue["key"]] = kind or "clear"
+    changes = history.reconcile(previous, record, observations, lambda rows: _reserve_numbers(path, rows))
+    save_actions(path, record, expected=previous)
+    bundle["changes"] = changes
+    bundle["choices"] = {a["key"]: history.disposition(cfg, bundle["actor"], a) for a in actions}
+    return record
+
+
 def run_today(cfg, args):
     started = dt.datetime.now(dt.timezone.utc).isoformat()
     machine = getattr(args, "json", False)
@@ -713,6 +761,7 @@ def run_today(cfg, args):
         # Progress and warnings go to stderr so stdout is only the JSON.
         with contextlib.redirect_stdout(sys.stderr):
             bundle, actions, aging = _prepare_today(cfg, args)
+            record = _retain(cfg, args, bundle, actions, started)
         if bundle.get("jira_limited"):
             print("Jira incomplete. Check access and limits, then retry with --refresh.", file=sys.stderr)
         text = json.dumps({"actions": actions}, indent=2, default=str)
@@ -724,6 +773,10 @@ def run_today(cfg, args):
             print(warning, file=sys.stderr, flush=True)
         status = awareness.snapshot(cfg, args)
         bundle, actions, aging = _prepare_today(cfg, args)
+        record = _retain(cfg, args, bundle, actions, started)
+        if not getattr(args, "all", False):
+            actions = [a for a in actions if bundle["choices"][a["key"]] == "outstanding"]
+        actions.sort(key=lambda a: bundle["changes"].get(a["key"]) == "Rechecked" and a["kind"] != "overdue")
         bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
                                                      getattr(args, "workstream", None)))) or "All configured workstreams"
         bundle["guide"] = "Ongoing needs. Movement is separate from your catch-up history."
@@ -733,24 +786,10 @@ def run_today(cfg, args):
                              width=terminal_width())
     print(text, flush=True)
     path = bundle["opts"]["state_file"]
-    record = {
-        "scope": [w["abbrev"] for w in cfg["_workstreams"]],
-        "binding": proposals.identity(cfg),
-        "actor": bundle["actor"],
-        "complete": not bundle["jira_limited"],
-        "expanded": bool(getattr(args, "all", False)),
-        "sprints": artifacts.digest(bundle["sprints"]),
-        "owner": artifacts.profile(cfg),
-        "date": dt.date.today().isoformat(),
-        "jira_site": cfg["jira"].get("base_url"),
-        "generated_at": started,
-        "actions": actions,
-    }
-    record["generation"] = artifacts.digest(record)
-    save_actions(path, record)
     if not machine:
         print("\nActions saved." if cfg.get("_journey") else f"\nActions saved to {path}.")
         _next_actions(cfg, args, bundle, actions)
+        return [dict(a, route="today", choice=bundle["choices"][a["key"]]) for a in actions]
 
 
 def _next_actions(cfg, args, bundle, actions):
@@ -763,7 +802,7 @@ def _next_actions(cfg, args, bundle, actions):
         suggest(cfg, "Preview the first numbered action without sending",
                 f"do {actions[0]['n']} --dry-run")
     if bundle.get("more_matters"):
-        suggest(cfg, "Show all current matters and replace action numbers", scoped(args, "today --all"))
+        suggest(cfg, "Show all current matters and recheck actions", scoped(args, "today --all"))
     elif any(s["not_ready"] for _, group in bundle["ready_gaps"] for s in group["streams"]):
         suggest(cfg, "Prepare a factual worksheet", scoped(args, "refine --facts"))
     if not bundle.get("jira_limited"):
@@ -773,6 +812,8 @@ def _next_actions(cfg, args, bundle, actions):
 def _prepare_today(cfg, args):
     print("Gathering today's picture ...")
     cfg = dict(cfg, jira=dict(cfg["jira"], _proposal_fields=True))
+    if not getattr(args, "cached", False):
+        cfg["jira"].pop("_fetch_cache", None)
     bundle = gather(cfg)
     sprint_end = _open_sprint_end(bundle["sprints"])
     if getattr(args, "all", False):
@@ -781,11 +822,10 @@ def _prepare_today(cfg, args):
         bundle["open_items"], bundle["opts"], cfg=cfg,
         sprint_end=sprint_end,
         include_triage=bool(getattr(args, "all", False)))
-    bundle["actor"] = daily_actor(cfg) if actions else None
+    bundle["actor"] = daily_actor(cfg) if bundle["open_items"] else None
     if actions and (not bundle["actor"] or bundle["jira_limited"]):
         print("Daily actions unavailable. Check Jira access and refresh Today.", file=sys.stderr)
     bundle["needs_total"] = needs_total
-    _reserve_numbers(bundle["opts"]["state_file"], actions)
     aging = build_aging(bundle["open_items"], bundle["stale_days"],
                         bundle["opts"]["max_aging"])
     return bundle, actions, aging
@@ -884,12 +924,15 @@ def run_do(cfg, args, *, expected=None):
     revision = resources.revision(path)
     if expected:
         resources.check(path, expected)
-    saved = state.load_checkpoint(path)
+    from core import actions as history
+    saved = history.select(state.load_checkpoint(path), args.number)
     scoped, action = _daily_target(cfg, args, saved)
     token = artifacts.digest([saved["jira_site"], saved["actor"], action["revision"], action["kind"]])
     _attempt(path, token)
+    history.reserve(cfg, saved["actor"], action)
     preview = _verified_daily(scoped, saved, action)
     resources.check(path, revision)
+    print("Jira account", cfg["jira"].get("email"), "|", action.get("url"))
     print("Verified today for " + ", ".join(saved["scope"]))
 
     def reserve(approved):
@@ -899,6 +942,7 @@ def run_do(cfg, args, *, expected=None):
                 sys.exit("Proposal changed. Review pm today again.")
             resources.check(path, revision)
             _attempt(path, token, reserve=True)
+            history.reserve(cfg, saved["actor"], action, commit=True)
 
     return writes.apply_action(scoped, args, preview, before_send=reserve)
 

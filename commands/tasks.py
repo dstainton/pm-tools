@@ -294,8 +294,8 @@ def _save_name(cfg, args, label):
         print("Choose an unused name, up to 48 letters, digits, underscores, or hyphens.")
 
 
-def notes(cfg, commitments=False):
-    rows = list(reversed(invoke(cfg, "saved", "notes")))
+def notes(cfg, commitments=False, scope=()):
+    rows = list(reversed(invoke(cfg, "saved", "notes", *scope)))
     if commitments:
         rows = [n for n in rows if n.get("follow_up")]
     if not rows:
@@ -310,8 +310,8 @@ def notes(cfg, commitments=False):
     print("Note retained. No reminder changed.")
 
 
-def drafts(cfg):
-    rows = invoke(cfg, "saved", "drafts")
+def drafts(cfg, scope=()):
+    rows = invoke(cfg, "saved", "drafts", *scope)
     if not rows:
         print("No saved drafts for this profile. Prepare an update, meeting, or refinement first.")
         return
@@ -320,19 +320,59 @@ def drafts(cfg):
                                          ", ".join(row["scope"]), row["period"], Path(row["path"]).name]))
     row = choose("Choose a private draft", [(label(row), row) for row in rows])
     number = str(rows.index(row) + 1)
-    invoke(cfg, "saved", "open", number, selection=row)
+    invoke(cfg, "saved", "open", number, *scope, selection=row)
     path = Path(row["path"])
     if row["kind"] == "worksheet":
         if consent("Review Jira changes? Edit and save the displayed file first."):
             return invoke(cfg, "refine", "--apply", "--workstream=" + row["scope"][0], "--worksheet=" + str(path))
     elif row["kind"] == "report" and consent("Review distribution destinations? No send until approval."):
-        return invoke(cfg, "saved", "send", number, selection=row)
+        return invoke(cfg, "saved", "send", number, *scope, selection=row)
     print("Draft retained. Nothing sent.")
+
+
+def review_action(cfg, scope, route=None, listed=None):
+    from commands import saved
+    select = ["--from-list=" + route] if route else []
+    rows, pins = invoke(cfg, "saved", "actions", *scope, *select)
+    if listed is not None:
+        ordered = {(r["n"], r["key"], r["source"]): i for i, r in enumerate(listed)}
+        rows = [r for r in rows if (r["n"], r["key"], r["source"]) in ordered]
+        if len(rows) != len(ordered):
+            sys.exit("Actions changed. Review the list again.")
+        rows.sort(key=lambda r: ordered[r["n"], r["key"], r["source"]])
+    if not rows:
+        print("No matching saved actions.")
+        return
+    labels = []
+    for row in rows:
+        labels.append((saved.action_label(row), row))
+    item = choose("Review an action. [Enter] keeps all choices.", labels)
+    resources.check(saved.action_paths(cfg)[item["route"]], pins[item["route"]])
+    number, route = str(item["n"]), item["route"]
+    print(_safe(item["description"]))
+    options = [("Remind me later", "later"), ("Mark handled", "handled"),
+               ("Dismiss until facts change", "dismiss"), ("Leave outstanding", "outstanding"),
+               ("Create a linked commitment", "commitment")]
+    if item["available"]:
+        options.insert(0, ("Open issue and review a change", "take"))
+    decision = choose("What would you like to do?", options)
+    if decision == "take":
+        invoke(cfg, "show", *scope, "--refresh", "--", item["key"])
+        if route == "triage":
+            return invoke(cfg, "triage", "--apply", number, *scope, selection=pins[route])
+        return invoke(cfg, "do", number, *scope, selection=pins[route])
+    if decision == "commitment":
+        return invoke(cfg, "note", "--follow-up", "--workstream=" + item["workstream"],
+                      "--linked-issue=" + item["key"])
+    later = ["--until=" + _ask("Reminder date YYYY-MM-DD")] if decision == "later" else []
+    if consent("Save this personal choice? It leaves Jira unchanged."):
+        return invoke(cfg, "saved", "actions", number, *scope, "--from-list=" + route,
+                      "--decision=" + decision, *later, selection=pins)
 
 
 def _validate(args, key):
     for value, permitted in [
-            (args.workstream or args.product, SCOPED | {"note", "commitment"}),
+            (args.workstream or args.product, SCOPED | {"note", "commitment", "action", "saved", "drafts", "notes", "commitments"}),
             (args.due or args.review, {"commitment", "note"}),
             (args.lexical, {"risks", "investigate"}),
             (args.project, {"investigate", "risks", "assess", "coverage"}), (args.audience, {"report", "meeting"}),
@@ -420,11 +460,11 @@ def run(explicit, args):
                "schedule", "action", "model", "repair") and not interactive:
         sys.exit("Use a private interactive terminal for this task.")
     if key == "saved":
-        return intentions.resume(cfg)
+        return intentions.resume(cfg, _flags(args, ("workstream", "product")))
     if key in ("notes", "commitments"):
-        return notes(cfg, key == "commitments")
+        return notes(cfg, key == "commitments", _flags(args, ("workstream", "product")))
     if key == "drafts":
-        return drafts(cfg)
+        return drafts(cfg, _flags(args, ("workstream", "product")))
     if key == "schedule":
         return maintenance.action(cfg, "timer", [], {})
     if key == "signin":
@@ -452,9 +492,7 @@ def run(explicit, args):
     if key == "refresh":
         return maintenance.finish_check(intentions.refresh(cfg))
     if key == "action":
-        rows, revision = invoke(cfg, "saved", "actions")
-        item = choose("Saved daily actions", [(r["key"] + " " + r["summary"], r) for r in rows])
-        return invoke(cfg, "do", str(item["n"]), selection=revision)
+        return review_action(cfg, _flags(args, ("workstream", "product")))
     if key == "status":
         return invoke(cfg, "knowledge", "status")
     if key in ("assess", "coverage"):
@@ -581,11 +619,7 @@ def _execute(cfg, args, key, interactive):
     if key == "changes":
         print("Observed changes only. " + ("Comparison unchanged." if window else
               "A complete run saves a new comparison for this scope."))
-    if key in ("triage", "day"):
-        print("Preparing a new numbered list. Previous numbers for this list will expire.")
     result = invoke(cfg, *operation, *flags)
-    if key == "triage" and interactive and result:
-        item = choose("Review an action or leave the queue saved",
-                      [(f"{a['key']} | saved #{a['n']} | {a['description']}", a) for a in result])
-        return invoke(cfg, "triage", "--apply", str(item["n"]), *scope)
+    if key in ("triage", "day") and interactive and result:
+        return review_action(cfg, scope, "today" if key == "day" else "triage", result)
     return result
