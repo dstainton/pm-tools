@@ -60,6 +60,12 @@ _SEP_CELL = re.compile(r"^:?-+:?$")
 _SGR = {"bold": "1", "italic": "3", "code": "36", "underline": "4"}
 
 
+def emphasis(text, caps, *, command=False):
+    if not caps.styles:
+        return text
+    return ("\033[1;36m" if command else "\033[1;33m") + text + "\033[0m"
+
+
 def _width(text):
     total = 0
     for ch in text:

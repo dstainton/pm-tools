@@ -252,6 +252,7 @@ def _list(cfg, args):
         days = f"every {job.get('interval', 12)} hours" if job["name"] == "knowledge" else ",".join(job.get("days") or [])
         print("  " + job.get("registration", "Check scheduler registration"))
         print(f"  {job['name']:<12} {job['kind']:<8} {job['time']}  {days}")
+    return jobs
 
 
 @resources.serialized(paths.schedule_path, "schedule")
@@ -260,6 +261,8 @@ def _remove(cfg, args):
     if not name:
         sys.exit("Choose the name of a saved job to remove.")
     store = _store(cfg)
+    if getattr(args, "selection", None) and args.selection not in store["jobs"]:
+        sys.exit("Job changed. Review the schedule again.")
     before = len(store["jobs"])
     store["jobs"] = [j for j in store["jobs"]
                      if j.get("name") != name.lower()]
@@ -282,7 +285,7 @@ def _remove(cfg, args):
 def run(cfg, args):
     action = getattr(args, "action", "list") or "list"
     if action == "list":
-        _list(cfg, args)
+        return _list(cfg, args)
     elif action == "add":
         _add(cfg, args)
     elif action == "remove":

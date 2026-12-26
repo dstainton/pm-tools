@@ -127,6 +127,14 @@ def run(cfg, args):
     limits = set()
     cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits))
     projects = _projects(cfg)
+    if getattr(args, "project", None):
+        from core import knowledge_sources
+        project = args.project.upper()
+        if args.product or args.workstream or project not in knowledge_sources.projects(cfg):
+            sys.exit("Choose one configured Jira space without product or workstream filters.")
+        projects = [project]
+    if not projects:
+        sys.exit("Choose a configured Jira space with --project.")
     reports = []
     for project in projects:
         from core import progress

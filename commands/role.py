@@ -44,6 +44,7 @@ def run(path, args):
     current = working.resolve(cfg, today=today)
     interactive = credentials.private() and not args.yes
     if guided:
+        print("Effective role: " + NAMES[current.effective] + ".")
         print(current.reminder(cfg) if current.cover else "Your usual role is " + NAMES[current.usual] + ".")
     if not name:
         if not interactive:
@@ -64,10 +65,12 @@ def run(path, args):
         mode = "once" if args.once else "usual" if args.usual else "cover"
     elif interactive:
         mode = maintenance.choose("How would you like to use " + NAMES[name] + "?", [
-            ("Just this once", "once"), ("Temporarily cover this role", "cover"),
-            ("Make this my usual role", "usual")])
+            ("One-time overview", "once"), ("Temporarily cover this role", "cover"),
+            ("Make this my usual role", "usual"), ("Choose one task in this role", "task")])
     else:
         sys.exit("Use --once, --usual, --starts, or --ends. Saving without a terminal needs --yes.")
+    if mode == "task":
+        return maintenance.invoke(cfg, "task", "--perspective", name)
     if guided and interactive:
         flags = []
         if mode == "cover" and not dated:
@@ -77,6 +80,8 @@ def run(path, args):
             flags = [f"--{k}={getattr(args, k)}" for k in ("starts", "ends") if getattr(args, k)]
         elif mode != "back":
             flags = ["--" + mode]
+        if mode == "cover" and current.cover:
+            flags.append("--replace")
         return maintenance.invoke(cfg, "role", name, *flags)
     if mode == "once":
         if raw is None:
@@ -86,6 +91,10 @@ def run(path, args):
     if not interactive and not args.yes:
         sys.exit("Review the role change in a terminal or explicitly confirm with --yes.")
     def save(key, value, message):
+        print(message)
+        if interactive and not maintenance.consent("Save this role change for this profile?"):
+            print("Nothing changed.")
+            return
         if cfg.get("_starter"):
             from commands import guided as onboarding
             from core import migrations
@@ -97,7 +106,7 @@ def run(path, args):
                 return
         else:
             preferences.save(path, raw, key, value)
-        print(message)
+        print("Role settings saved.")
 
     if mode == "back":
         return save("acting_role", "none", "Coverage cancelled. Working as " + NAMES[current.usual] + ".")
@@ -106,7 +115,9 @@ def run(path, args):
             print("Existing coverage stays in effect for its scheduled dates.")
         return save("perspective", name, "Your usual role is now " + NAMES[name] + ".")
     if current.cover:
-        sys.exit("An assignment already exists. Use pm role back with this profile first.")
+        if not getattr(args, "replace", False):
+            sys.exit("An assignment already exists. Use pm role back with this profile first or review --replace.")
+        print("Replacing coverage. " + current.reminder(cfg))
     if dated:
         try:
             start = working.date(args.starts) if args.starts is not None else today

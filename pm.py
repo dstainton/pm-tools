@@ -212,6 +212,7 @@ def build_parser():
     p_role.add_argument("--ends", help="Last local date, inclusive")
     p_role.add_argument("--yes", action="store_true", help="Approve this explicit settings change")
     usage = p_role.add_mutually_exclusive_group()
+    usage.add_argument("--replace", action="store_true", help="Review replacing existing coverage")
     usage.add_argument("--once", action="store_true", help="Show this overview without saving")
     usage.add_argument("--usual", action="store_true", help="Save the usual working role")
     task = sub.add_parser("task", parents=[help_opts, common], help="Choose and complete one task")
@@ -838,6 +839,7 @@ def build_parser():
         description="Open issues no workstream claims, issues two or more "
                     "workstreams claim, and components no workstream names. "
                     "Exits 1 when unclaimed work exists.")
+    p_cover.add_argument("--project", help="Inspect one configured Jira space")
     p_cover.set_defaults(func=coverage.run, needs_config=True)
 
     p_notes = sub.add_parser(
@@ -883,7 +885,7 @@ def build_parser():
 
     sub.choices["setup"].add_argument("--connect-only", action="store_true", help="Stop after verifying and saving Jira")
     sub.choices["setup"].add_argument("--change", choices=("product", "workstream", "page", "register",
-        "model", "role", "folder", "points", "wiki"), help="Review one setting")
+        "model", "role", "audience", "folder", "points", "wiki"), help="Review one setting")
     children = {}
     for action in sub._choices_actions:
         child = sub.choices.get(action.dest)
@@ -1136,7 +1138,7 @@ def _configured(args, chosen, journey, expected):
     if daily_screen and not cfg["workstreams"]:
         return home.run(chosen, journey=journey)
     if not cfg["workstreams"] and command not in (
-            "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule", "show", "me", "saved", "maintenance"):
+            "assess", "coverage", "doctor", "workstreams", "products", "note", "inbox", "schedule", "show", "me", "saved", "maintenance"):
         sys.exit("This command needs a workstream. Use pm assess for the project "
                  "or pm setup --guided to add a workstream.")
     # `pm workstreams add/remove` edits this file, and every command mentions it

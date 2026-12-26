@@ -30,17 +30,19 @@ class Menu(Journey):
             self.settings(perspective=role)
             original = self.file.read_bytes()
             with patch("core.sources.send", side_effect=AssertionError), patch("core.vault.backend") as store:
-                output, calls = self.trace("more", "m", "/inspect", "")
+                output, calls = self.trace("more", "1", "m", "/inspect", "b", "b", "b", "")
             self.assertFalse(calls)
             store.assert_not_called()
             self.assertNotIn("General shows tasks", output)
             self.assertIn(working.NAMES[role], output)
             self.assertNotIn("Stopped", output)
             self.assertNotIn(str(self.file), output)
-            choices = ["Find another task", "Change or update settings", "Get help with commands"]
-            self.assertGreaterEqual(output.count(choices[2]), 4)
-            for part in output.split("Enter a number")[:-1]:
-                self.assertEqual(re.findall(r"^  [0-9]+\. (.*)$", part, re.M)[-3:], choices)
+            choices = ["Find another task", "Manage settings and connections", "Get help"]
+            self.assertGreaterEqual(output.count("Enter a number to continue."), 6)
+            for part in output.split("What would you like to accomplish?")[1:]:
+                first = part.split("Enter a number")[0]
+                self.assertEqual(re.findall(r"^  [0-9]+\. (.*)$", first, re.M)[-3:], choices)
+            self.assertIn("Inspect an issue", output)
             self.assertEqual(original, self.file.read_bytes())
 
     def test_private_before_setup_and_return(self):
@@ -58,7 +60,7 @@ class Menu(Journey):
             self.assertIn("Personal canary", self.visit(words="saved notes"))
             self.assertIn("Updated #1", self.visit("commitments", "1", "y"))
             self.assertIn("No matching", self.visit("commitments"))
-            self.visit("role", "developer", "usual")
+            self.visit("role", "developer", "usual", "y")
             self.assertIn("Developer", self.visit("", words=""))
             self.assertIn("Personal canary", self.visit(words="saved notes"))
 
@@ -70,11 +72,11 @@ class Menu(Journey):
         self.assertEqual([row[0] for row in calls], ["me", "show"])
         self.assertEqual([shlex.split(line)[1:] for line in shown.splitlines() if line.startswith("  pm ")][:2], calls)
         self.assertIn("Confirmed blocker", self.visit(words=calls[-1]))
-        self.visit("settings", "2", "2", words="")
+        self.visit("settings", "2", "2", "y", words="")
         hidden, same = self.trace(*args)
         self.assertEqual(calls, same)
         self.assertIn("Confirmed blocker", hidden)
-        self.assertNotIn("Running this for you", hidden)
+        self.assertNotIn("Running this pm-tools command for you", hidden)
         captured = self.visit("note", "private follow up", words="")
         self.assertNotIn("pm inbox", captured)
         self.assertNotIn("pm note", captured)
@@ -120,7 +122,7 @@ class Menu(Journey):
                         self.assertEqual(job["interval"], 4)
                         self.assertIn(str(self.file), job["args"])
                         for command, replies in ((["schedule"], ()), (["task", "schedule"], ("",)),
-                                                 (["doctor", "--guided"], ("Review automation", "2", "", "n"))):
+                                                 (["doctor", "--guided"], ("Review automation", "1", "2", "", "n"))):
                             screen = self.visit(*replies, words=pin + command)
                             self.assertIn("every 4 hours", screen)
                             self.assertNotIn("schedule add", screen)
@@ -139,7 +141,7 @@ class Menu(Journey):
             for learn in (True, False):
                 self.settings(learn_commands=learn)
                 output = recovery.Terminal()
-                with redirect_stdout(output), redirect_stderr(output), patch("builtins.input", side_effect=["1", "", "y"]), \
+                with redirect_stdout(output), redirect_stderr(output), patch("builtins.input", side_effect=([] if learn else ["1"]) + ["1", "", "y"]), \
                         self.assertRaises(SystemExit) as failure:
                     pm._main(["task", "schedule"])
                 self.assertEqual(failure.exception.code, 1)
@@ -164,7 +166,7 @@ class Menu(Journey):
             shown, calls = self.trace("refinement", "SDX")
             self.assertTrue(draft.called)
             self.assertNotIn("--facts", calls[-1])
-        self.assertNotIn("Running this for you", next(Path().glob("*.md")).read_text(encoding="utf8"))
+        self.assertNotIn("Running this pm-tools command for you", next(Path().glob("*.md")).read_text(encoding="utf8"))
         self.settings(model={"enabled": False, "name": "example", "endpoint": "http://localhost:1234"})
         with patch.object(refine, "_drafts", side_effect=AssertionError):
             _, calls = self.trace("refinement", "SDX")
@@ -173,13 +175,13 @@ class Menu(Journey):
     def test_unsaved_preferences_and_direct_equivalence(self):
         self.settings(perspective="mixed")
         original = self.file.read_bytes()
-        shown, calls = self.trace("role", "developer", "usual")
+        shown, calls = self.trace("role", "developer", "usual", "y")
         self.assertEqual(calls[-1], ["role", "developer", "--usual"])
         self.assertIn("Your usual role is now Developer.", shown)
         self.assertNotIn("Save changes?", shown)
         updated = self.file.read_bytes()
         self.file.write_bytes(original)
-        self.visit(words=calls[-1])
+        self.visit("y", words=calls[-1])
         self.assertEqual(updated, self.file.read_bytes())
         self.visit("role", "analyst", "cover", "bad", "", "q", words="")
         self.assertEqual(updated, self.file.read_bytes())
@@ -435,7 +437,7 @@ class Review(Journey):
     def test_replacement_migrates_role_first_profile_without_losing_inbox(self):
         os.environ.pop("PM_CONFIG")
         self.file.unlink()
-        self.visit("role", "developer", "usual", words="")
+        self.visit("role", "developer", "usual", "y", words="")
         self.visit("note", "Before replacement", words="")
         home = Path(".pm-tools/config.yaml")
         def restart(command, **kwargs):
@@ -468,7 +470,7 @@ class Review(Journey):
         self.assertLess(screen.index("learn pm-tools commands"), screen.index("Review these changes"))
         self.assertIn("Project saved", screen)
         self.assertNotIn("Cancelled", screen)
-        self.assertNotIn("Running this for you", self.visit("settings", "/storage", "1", words=""))
+        self.assertNotIn("Running this pm-tools command for you", self.visit("settings", "/storage", "1", words=""))
         with patch.dict(os.environ, APP_TOKEN="private-fixture"):
             self.assertIn("All configured Jira projects", self.visit("more", "/summary", "1", words=""))
 
@@ -514,7 +516,7 @@ class Review(Journey):
         del data["jira"]["project"]
         self.settings(**data)
         with patch("core.sources.send", side_effect=AssertionError("menu made a request")):
-            self.assertIn("Review my day", self.visit("", words=""))
+            self.assertIn("Review today’s priorities", self.visit("", words=""))
             self.assertIn("Which sign-in", self.visit("settings", "signin", ""))
             self.assertIn("Jira scope", self.visit("setup", ""))
         for direct, guided, marker in (
@@ -541,7 +543,7 @@ class Review(Journey):
                 self.assertIn(direct, screen)
                 self.assertIn("Personal files", screen)
                 self.assertIn("Inbox", screen)
-                self.assertEqual("Running this for you" in screen, enabled)
+                self.assertEqual("Running this pm-tools command for you" in screen, enabled)
                 for choices in (("summary",), ("role", "developer", "once"), ("day", "SDX"),
                                 ("triage", "APS", ""), ("repair", "")):
                     out = self.visit(*choices, words=pin)
@@ -549,7 +551,7 @@ class Review(Journey):
                     self.assertNotIn("pm task", out)
                     if not enabled:
                         self.assertNotIn("pm --config", out)
-                        self.assertNotIn("Running this for you", out)
+                        self.assertNotIn("Running this pm-tools command for you", out)
                         self.assertNotIn("pm triage --apply", out)
 
     def test_before_setup_and_quiet_exit(self):
@@ -674,7 +676,7 @@ class Review(Journey):
         self.assertEqual(profile["model"]["api_key"], config.REMOVED)
         with patch.object(model, "call_model", side_effect=AssertionError) as chat:
             self.assertIn("SDX", self.visit(words="report --facts -w SDX"))
-            self.assertIn("Using facts only", self.visit("SDX", words="task overview"))
+            self.assertIn("Using facts only", self.visit("SDX", "", words="task overview"))
             chat.assert_not_called()
         profile["workstreams"][0]["sharepoint_query"] = "delivery"
         self.settings(workstreams=profile["workstreams"])

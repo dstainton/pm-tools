@@ -15,6 +15,7 @@ SHAPES = ("pm", "work", "leadership", "partner")
 LEVELS = SHAPES
 
 ROLES = {
+    "work": "work",
     "pm": "pm",
     "leadership": "leadership",
     "partner": "partner",

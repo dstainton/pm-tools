@@ -601,12 +601,14 @@ def _points(text, cfg):
     return updated, [f"Read estimates from {field} across all configured Jira projects."]
 
 
-def _role(text, cfg):
+def _role(text, cfg, audience=False):
     from core import config_template as ct
-    role = _choose("Choose the default for help and reports. Current: " + (cfg.get("role") or "automatic"), [
+    from commands.tasks import AUDIENCES
+    role = (_choose("Usual audience for updates", [(v, k) for k, v in AUDIENCES.items()])
+            if audience else _choose("Choose the default for help and reports. Current: " + (cfg.get("role") or "automatic"), [
         ("Product management", "pm"), ("Business analysis", "analyst"),
         ("Development", "developer"), ("Service design", "service-designer"),
-        ("Leadership report", "leadership"), ("Partner report", "partner")])
+        ("Leadership report", "leadership"), ("Partner report", "partner")]))
     expected = dict(yaml.safe_load(text), role=role)
     updated = (ct.set_value(text, ("role",), role) if "role" in yaml.safe_load(text)
                else text.rstrip("\n") + "\nrole: " + role + "\n")
@@ -740,8 +742,8 @@ def _step(args, path, original, kind, onboarding):
     entry = verified_env = None
     if kind in ("product", "workstream"):
         updated, preview = _portfolio(text, cfg, kind)
-    elif kind == "role":
-        updated, preview = _role(text, cfg)
+    elif kind in ("role", "audience"):
+        updated, preview = _role(text, cfg, kind == "audience")
     elif kind == "points":
         result = _points(text, cfg)
         if not result:

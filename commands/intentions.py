@@ -60,7 +60,12 @@ def refresh(cfg):
                ("Run a batch update now", "incremental"),
                ("Continue unfinished checks only", "continue"),
                ("Verify one source", "verify")]
-    kind = maintenance.choose("Refresh information", choices)
+    groups = [("Targeted reads", ("live", "folder", "epic", "scope", "tree", "register")),
+              ("Index updates", ("auto", "incremental")),
+              ("Verification or resumption", ("full", "continue", "verify"))]
+    kind = maintenance.choose("Refresh information", groups, shortcuts={v for _, v in choices})
+    if isinstance(kind, tuple):
+        kind = maintenance.choose("Choose the check", [row for row in choices if row[1] in kind])
     if kind == "verify":
         return maintenance.action(cfg, "verify", [], maintenance.invoke(cfg, "maintenance", "status")[0])
     if kind in ("auto", "full", "incremental", "continue"):

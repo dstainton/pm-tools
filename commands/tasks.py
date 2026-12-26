@@ -11,28 +11,28 @@ from core import (config, knowledge_sources,
 
 
 TASKS = {
-    "day": "Review my day and outstanding commitments",
+    "day": "Review today’s priorities and follow-ups",
     "planning": "Prepare for Sprint Planning",
     "refinement": "Prepare for refinement and draft improvements",
-    "meeting": "Prepare a private meeting brief",
-    "report": "Prepare an update for an audience",
+    "meeting": "Prepare a meeting brief",
+    "report": "Prepare an update",
     "note": "Capture a thought",
-    "saved": "Return to saved work, notes, or drafts",
-    "role": "Try, change, or schedule a working role",
+    "saved": "Return to saved work",
+    "role": "Change my working role",
     "assignments": "Review my assignments and blockers",
     "issue": "Inspect an issue from my work or by key",
     "scrum": "Prepare for Daily Scrum",
     "investigate": "Investigate a decision or question",
     "changes": "Catch up on changes",
-    "triage": "Triage issues and review an action",
+    "triage": "Review issues that need attention",
     "commitments": "Review outstanding follow-ups",
     "notes": "Find a note or change its reminder",
     "drafts": "Review a draft, apply edits, or distribute an update",
-    "assess": "Assess a project and find unclaimed work",
+    "assess": "Assess a Jira space and find unclaimed work",
     "overview": "Review product delivery and risks",
     "risks": "Find outstanding risks in approved evidence",
-    "coverage": "Check project coverage and overlap",
-    "setup": "Connect a project or change scope and sources",
+    "coverage": "Check Jira space coverage and overlap",
+    "setup": "Connect Jira or change scope and sources",
     "repair": "Repair access or recover interrupted checks",
     "refresh": "Refresh sources or verify current information",
     "status": "Check source freshness and omissions",
@@ -52,7 +52,8 @@ FIRST = {
     "service-designer": "investigate meeting changes report note saved",
     "mixed": "day assignments note investigate meeting report",
 }
-ALIASES = {"follow up": "commitment", "update software": "software", "sprint planning": "planning", "daily scrum": "scrum", "daily": "scrum",
+ALIASES = {"connect a project or change scope and sources": "setup",
+           "follow up": "commitment", "update software": "software", "sprint planning": "planning", "daily scrum": "scrum", "daily": "scrum",
            "refine": "refinement", "draft": "drafts", "update": "report",
            "meetings": "meeting", "resume": "saved",
            "today": "day", "catch up": "changes", "me": "assignments", "show": "issue",
@@ -62,7 +63,17 @@ AUDIENCES = {"pm": "Product management", "work": "Team", "analyst": "Business an
              "leadership": "Leadership", "partner": "Partner"}
 SCOPED = {"day", "planning", "refinement", "meeting", "report", "assignments", "issue",
           "scrum", "investigate", "risks", "changes", "triage", "overview"}
-WINDOWED = {"assignments", "changes", "report", "meeting"}
+WINDOWED = {"assignments", "changes", "report", "meeting", "overview"}
+PURPOSES = {
+    "Work and changes": "day assignments issue changes triage action overview summary",
+    "Team activities": "planning refinement scrum meeting report",
+    "Capture and return": "note commitment notes commitments drafts saved",
+    "Evidence and risks": "investigate risks assess coverage",
+    "Sources": "setup signin status refresh repair schedule model",
+    "Role and software": "role software",
+}
+SHORTCUTS = {**{k: k for k in TASKS}, **ALIASES, "more": "more", "find": "more",
+             "help": "help", "settings": "settings"}
 
 
 def help_page(topic, prefix):
@@ -75,6 +86,35 @@ def help_page(topic, prefix):
               "refinement": "Save a worksheet. Use --facts to skip AI. Changing working roles keeps edits. Review before a Jira write.",
               "meeting": "Check Sprint dates and save private preparation. Reopen from Saved work with the same Sprint ID."}
     return f"{TASKS[key]}\n{effect[key]}\n" + (f"{prefix} task {key}\n" if prefix else "Keep this profile and open task.\n")
+
+
+def guidance(cfg):
+    """Offline only. A help selection can never start the described task."""
+    topic = choose("Get help", [
+        ("Find a task and see how to start", "tasks"), ("Examples by working role", "roles"),
+        ("What the terms mean", "terms"), ("Help with a command", "command"),
+        ("Recover after an interruption", "recover"), ("All commands", "all")])
+    if topic == "terms":
+        print("A Jira space contains issues. A workstream selects work with a saved rule.\n"
+              "A product groups workstreams. Unclaimed issues match no workstream.\n"
+              "A role orders tasks. An audience limits what a draft can show.")
+    elif topic == "recover":
+        print("Open pm > Return to saved work. Use the original settings and folder.\n"
+              "For unfinished checks choose Repair access. Run pm doctor to inspect coverage.\n"
+              "Check uncertain writes at the destination before trying again.")
+    elif topic == "command":
+        return invoke(cfg, "help", _ask("Command name").split()[0])
+    elif topic == "tasks":
+        group = choose("Find a task", [(g, g) for g in PURPOSES])
+        key = choose(group, [(TASKS[k], k) for k in PURPOSES[group].split()])
+        need = ("A Jira space and selected work" if key in SCOPED else
+                "A private terminal and permission for the selected work")
+        result = ("A local file and a preview" if key in ("meeting", "planning", "report", "overview", "refinement")
+                  else "Review the result in this terminal. Check the destination before approving any change.")
+        print(f"pm > Find another task > {group} > {TASKS[key]}\n{need}.\n"
+              f"  pm task {key}\n{TASKS[key]}. {result}")
+    else:
+        return invoke(cfg, "help", topic)
 
 
 def _ask(label, optional=False):
@@ -95,40 +135,89 @@ def _selection(view, configured, grouped):
         first = ["assess", "assignments", "note", "setup", "investigate", "saved", "commitment"]
     first = list(dict.fromkeys(first + ["role", "saved"]))
     rows = [(TASKS[k], k) for k in first]
-    key = choose("What would you like to accomplish?", rows, page_size=len(rows),
-                 shortcuts=TASKS, primary=True)
-    if key == "more" or key.startswith("/"):
-        word = "" if key == "more" else key[1:].casefold()
-        rows = [(v, k) for k, v in TASKS.items() if word in v.casefold() or word in k]
+    while True:
+        key = choose("What would you like to accomplish?", rows, page_size=len(rows),
+                     shortcuts=SHORTCUTS, primary=True)
+        if key != "more" and not key.startswith("/"):
+            return key
+        try:
+            return find(key[1:] if key.startswith("/") else "")
+        except Back as stop:
+            if not stop.args:
+                raise
+
+
+def find(word=""):
+    group = None
+    while True:
+        if not group and not word:
+            group = choose("Find another task", [(k, k) for k in PURPOSES],
+                           shortcuts=SHORTCUTS, search=True)
+            if group.startswith("/") or group == "more":
+                word, group = group[1:] if group != "more" else "", None
+                continue
+            if group not in PURPOSES:
+                return group
+        keys = PURPOSES[group].split() if group and not word else TASKS
+        rows = [(TASKS[k], k) for k in keys if word in (TASKS[k] + " " + k).casefold()]
         if not rows:
-            print("No match. Try another word.")
-            rows = [(v, k) for k, v in TASKS.items()]
-        key = choose("Find a task. Type /word to filter.", rows, primary=True, shortcuts=TASKS)
-        while key == "more" or key.startswith("/"):
-            word = "" if key == "more" else key[1:].casefold()
-            rows = [(v, k) for k, v in TASKS.items() if word in v.casefold() or word in k]
-            key = choose("Find another task", rows or list((v, k) for k, v in TASKS.items()),
-                         primary=True, shortcuts=TASKS)
-    return key
+            print("No match for " + _safe(word) + ". Try another word.")
+            word = ""
+            continue
+        try:
+            key = choose("Results for " + _safe(word) if word else group, rows, search=True,
+                         shortcuts=SHORTCUTS)
+        except Back as stop:
+            if not stop.args:
+                raise
+            if word:
+                word = ""
+            else:
+                group = None
+            continue
+        if key.startswith("/") or key == "more":
+            word = key[1:] if key != "more" else ""
+            continue
+        return key
+
+
+def scope_choices(cfg):
+    rows, headings = [], {}
+    streams = cfg["workstreams"]
+    def add(w):
+        rows.append(("  " + (w.get("name") or "Workstream") + " (" + w["abbrev"] + ")",
+                     "workstream=" + w["abbrev"]))
+    for product in cfg.get("products") or []:
+        code = product["abbrev"]
+        children = [w for w in streams if w.get("product") == code]
+        if children:
+            rows.append(((product.get("name") or "Product") + " (" + code + ")", "product=" + code))
+            for child in children:
+                add(child)
+    standalone = [w for w in streams if not w.get("product")]
+    if standalone:
+        headings["workstream=" + standalone[0]["abbrev"]] = "Workstreams without a product"
+        for w in standalone:
+            add(w)
+    return rows, headings
 
 
 def _scope(cfg, args, interactive, key):
-    if args.project or args.product or args.workstream:
+    if args.project or args.product or args.workstream or not interactive:
         return
-    rows = [((w.get("name") or "Workstream") + " (" + w["abbrev"] + ")", "workstream=" + w["abbrev"])
-            for w in cfg["workstreams"]]
-    rows += [((p.get("name") or "Product") + " (" + p["abbrev"] + ")", "product=" + p["abbrev"])
-             for p in cfg.get("products", [])
-             if any(w.get("product") == p["abbrev"] for w in cfg["workstreams"])]
-    if interactive and not rows and key in ("investigate", "risks"):
+    rows, headings = scope_choices(cfg)
+    if not rows and key in ("investigate", "risks"):
         projects = knowledge_sources.projects(cfg)
         if len(projects) > 1:
-            args.project = choose("Which project?", [(p, p) for p in projects])
-    if len(cfg["workstreams"]) > 1 and interactive:
-        default = ("All configured projects including unclaimed work" if key in ("assignments", "issue")
-                   else "All approved evidence" if key in ("investigate", "risks") else "All configured workstreams")
-        selected = choose("Which scope? [Enter] includes " + default.lower() + ".",
-                          rows + [(default, "all")], default="all")
+            args.project = choose("Which Jira space?", [(p, p) for p in projects])
+    if len(cfg["workstreams"]) > 1:
+        label = "All workstreams"
+        if key in ("assignments", "issue"):
+            label += " and unclaimed issues in configured Jira spaces"
+        elif key in ("investigate", "risks"):
+            label += " and other approved evidence"
+        selected = choose("Which work? A product includes its members only.",
+                          rows + [(label, "all")], default="all", headings=headings)
         if selected != "all":
             field, value = selected.split("=", 1)
             setattr(args, field, value)
@@ -246,7 +335,7 @@ def _validate(args, key):
             (args.workstream or args.product, SCOPED | {"note", "commitment"}),
             (args.due or args.review, {"commitment", "note"}),
             (args.lexical, {"risks", "investigate"}),
-            (args.project, {"investigate", "risks", "assess"}), (args.audience, {"report", "meeting"}),
+            (args.project, {"investigate", "risks", "assess", "coverage"}), (args.audience, {"report", "meeting"}),
             (args.format, {"report"}), (args.meeting, {"meeting"}), (args.save, {"meeting", "investigate"}),
             (args.issue, {"issue"}), (args.period or args.since or args.sprint, WINDOWED),
             (args.days is not None, {"scrum", "assignments"})]:
@@ -286,13 +375,17 @@ def run(explicit, args):
         if not interactive:
             sys.exit("Open pm task in a terminal to choose, or give a task. See pm help tasks.")
         key = _selection(role.effective, connected, cfg["workstreams"])
+    if key == "find":
+        if not interactive:
+            sys.exit("Open pm task find in a terminal or use pm help tasks.")
+        key = find()
     if key == "exit":
         return
     if key not in TASKS and key not in ("settings", "help"):
         sys.exit("Unknown task. Use pm help tasks for the supported choices.")
     _validate(args, key)
     if key == "help":
-        return invoke(cfg, "help")
+        return guidance(cfg) if interactive else invoke(cfg, "help")
     if key == "settings":
         if not interactive:
             sys.exit("Open settings in a private terminal.")
@@ -305,7 +398,10 @@ def run(explicit, args):
         import pm_install
         branch = pm_install.choose_branch()
         target = ["--release"] if branch is None else ["--main"] if branch == "main" else ["--branch=" + branch]
-        return invoke(cfg, "update", *target)
+        invoke(cfg, "update", *target, "--dry-run")
+        if consent("Continue to review the software update? Settings migration follows replacement."):
+            return invoke(cfg, "update", *target)
+        return
     if key == "setup":
         if not interactive:
             sys.exit("Use an interactive terminal for guided setup. See pm setup -h.")
@@ -361,14 +457,14 @@ def run(explicit, args):
         return invoke(cfg, "do", str(item["n"]), selection=revision)
     if key == "status":
         return invoke(cfg, "knowledge", "status")
-    if key == "assess":
+    if key in ("assess", "coverage"):
         projects = knowledge_sources.projects(cfg)
         if args.project and args.project.upper() not in projects:
             sys.exit("Choose a configured project. Check the selected profile.")
         if args.project:
             args.project = args.project.upper()
         if interactive and len(projects) > 1 and not args.project:
-            args.project = choose("Assess an entire project", [(p, p) for p in projects])
+            args.project = choose("Check an entire Jira space", [(p, p) for p in projects])
     if key in SCOPED:
         _scope(cfg, args, interactive, key)
     if key in WINDOWED and interactive:

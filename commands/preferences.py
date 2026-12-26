@@ -104,25 +104,44 @@ def show(cfg, words):
     if any(not re.fullmatch(r"[A-Za-z0-9_./:= +,@\\-]+", w) for w in args):
         print("Running a command. Some details cannot be shown safely.")
         return
-    print("\nRunning this for you. No typing needed.")
+    from core import terminal
+    print("\nRunning this pm-tools command for you")
+    print("PowerShell")
     if paths.depends_on_folder(cfg) or (path and not automatic_local(cfg) and "--config" not in args):
         print("Use the same folder and settings if you try it later.")
-    print("  " + " ".join("'" + w + "'" if any(c in w for c in " ,@\\") else w for w in args))
+    line = " ".join("'" + w + "'" if any(c in w for c in " ,@\\") else w for w in args)
+    print("  " + terminal.emphasis(line, terminal.capabilities(), command=True))
 
 
 def settings(cfg):
     from commands.maintenance import choose, invoke
     connected = has_project(cfg)
-    rows = [("Choose my working role", "role"), ("Show or hide commands", "learning"),
-            ("Connect Jira or change project settings", "setup"),
-            ("Manage sign-ins and move passwords out of settings", "signin"),
-            ("Connect Confluence or a register", "page"), ("Manage approved folders", "folder"),
-            ("Add a product", "product"), ("Add a workstream", "workstream"),
-            ("Choose local AI", "model"), ("Set the usual report audience", "audience"),
-            ("Review other settings", "review"), ("Check settings and storage locations", "details")]
-    choice = choose("What would you like to change?", rows)
+    from core import working, report_profiles, knowledge_sources
+    from commands.tasks import AUDIENCES
+    role = working.resolve(cfg)
+    def count(key):
+        return str(len(cfg.get(key) or []))
+    rows = [
+        ("Change my working role", "role", working.NAMES[role.effective]),
+        ("Show the commands pm-tools runs for me", "learning", "on" if cfg.get("learn_commands", True) else "off"),
+        ("Connect Jira or review a Jira space", "setup", ", ".join(knowledge_sources.projects(cfg)) or "no space"),
+        ("Check, replace, or remove a sign-in", "signin", "Jira configured" if connected else "no Jira connection"),
+        ("Manage Confluence pages and registers", "page", "connected" if cfg.get("confluence") else "not configured"),
+        ("Manage folders pm-tools can search", "folder", count("file_roots")),
+        ("View or add products", "product", count("products")),
+        ("View or add workstreams", "workstream", count("workstreams")),
+        ("Set up or turn off local AI", "model",
+         "drafting " + ("on" if (cfg.get("model") or {}).get("enabled") else "off") +
+         ", embedding search " + ("on" if (cfg.get("knowledge") or {}).get("allow_embeddings") else "off")),
+        ("Choose the usual audience for updates", "audience", AUDIENCES[report_profiles.resolve(cfg, None)]),
+        ("Review new or changed settings", "review", "version " + str(cfg.get("config_version", "unknown"))),
+        ("See where settings and work are stored", "details", "storage locations")]
+    choice = choose("Manage settings and connections", [(label + " | " + value, key)
+                    for label, key, value in rows], continuous=True)
     if choice == "learning":
         enabled = learning(cfg.get("learn_commands", True))
+        if not maintenance.consent("Show commands for this profile?" if enabled else "Hide commands for this profile?"):
+            return
         return invoke(cfg, "preferences", "--learning", "on" if enabled else "off")
     if choice == "details":
         return invoke(cfg, "maintenance", "settings")
@@ -143,4 +162,9 @@ def settings(cfg):
     if choice == "page":
         choice = choose("What would you like to connect?", [
             ("A Confluence page", "page"), ("A decision or risk register", "register")])
-    return invoke(cfg, "setup", "--change", "role" if choice == "audience" else choice)
+    if choice in ("product", "workstream"):
+        for row in cfg.get(choice + "s") or []:
+            print(maintenance.cli._safe(f"{row['abbrev']}  {row.get('name', '')}  {row.get('product') or ''}"))
+        if not maintenance.consent("Add a " + choice + " to this profile?"):
+            return
+    return invoke(cfg, "setup", "--change", choice)
