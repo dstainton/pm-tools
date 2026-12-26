@@ -579,7 +579,7 @@ class ReportTests(CliTestCase):
             saved = json.load(fh)
         self.assertIn("_ran_at", saved["SDX"])
 
-        report = self.read_output(r"weekly_report_.*\.md")
+        report = self.read_output(r"update_.*\.md")
         self.assertIn("Fake model reply for the end-to-end test", report)
         self.assertIn("## Sources", report)
         self.assertNotIn("## References", report)
@@ -591,7 +591,7 @@ class ReportTests(CliTestCase):
 
     def test_confluence_decisions_are_gathered_from_space_and_labels(self):
         self.run_pm("report", "-w", "SDX")
-        report = self.read_output(r"weekly_report_.*\.md")
+        report = self.read_output(r"update_.*\.md")
         self.assertIn("Decision: certificate rotation cadence", report)
         self.assertIn("Risk: HSM capacity during rotation", report)
         # The other workstream's space stays out of it.
@@ -608,7 +608,7 @@ class ReportTests(CliTestCase):
 
     def test_leadership_hides_child_keys_and_names(self):
         self.run_pm("report", "--audience", "leadership", "--product", "IP")
-        report = self.read_output(r"weekly_report_leadership_.*\.md")
+        report = self.read_output(r"update_.*_leadership_.*\.md")
         self.assertIn("## Summary", report)
         self.assertIn("### Headline", report)
         self.assertIn("Signal", report)
@@ -621,7 +621,7 @@ class ReportTests(CliTestCase):
 
     def test_partner_report_names_only_visible_epics(self):
         self.run_pm("report", "--audience", "partner", "--product", "IP")
-        report = self.read_output(r"weekly_report_partner_.*\.md")
+        report = self.read_output(r"update_.*_partner_.*\.md")
         self.assertIn("Secure exchange platform", report)
         self.assertNotIn("Public API foundations", report)
         self.assertNotIn("A. Lee", report)
@@ -738,7 +738,7 @@ class ProductTests(CliTestCase):
 
     def test_weekly_report_has_a_portfolio_section(self):
         self.run_pm("report", "--product", "IP")
-        report = self.read_output(r"weekly_report_.*\.md")
+        report = self.read_output(r"update_.*\.md")
         self.assertIn("## At a glance", report)
         self.assertIn("Integration Platform (IP)", report)
 

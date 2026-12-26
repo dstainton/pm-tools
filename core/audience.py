@@ -102,6 +102,14 @@ def file_label(who):
 
 def output_name(cfg, who, date):
     template = (cfg.get("output") or {}).get("file") or "weekly_report_{date}.md"
+    if template == "weekly_report_{date}.md" and cfg.get("_workstreams"):
+        streams = cfg["_workstreams"]
+        code = cfg.get("_work_code") or (
+            streams[0]["abbrev"] if len(streams) == 1 else "all-workstreams")
+        if len(streams) > 1 and len(streams) != len(cfg.get("workstreams", [])) and code == "all-workstreams":
+            code = "-".join(w["abbrev"] for w in streams)
+        code = re.sub("[^a-z0-9-]+", "-", str(code).lower()).strip("-") or "selection"
+        return f"update_{code}_{file_label(who)}_{date}.md"
     if "{audience}" in template:
         return template.format(date=date, audience=who)
     if who == "pm":

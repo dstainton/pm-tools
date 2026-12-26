@@ -61,7 +61,7 @@ class HistoricalSprint(Journey):
 
     def test_report_and_local_replay(self):
         output = self.visit(words=self.report)
-        text = next(Path().glob("weekly*.md")).read_text(encoding="utf8")
+        text = next(Path().glob("update_*.md")).read_text(encoding="utf8")
         self.assert_activity(text, comments=False)
         self.assertNotIn("pm report", text)
         self.assertNotIn(self.dir, text)
@@ -72,8 +72,8 @@ class HistoricalSprint(Journey):
         command = next(line for line in output.splitlines() if line.startswith("  pm --config")
                        and "--sources full" in line)
         self.visit(words=shlex.split(command)[1:])
-        self.assertEqual(len(list(Path().rglob("weekly*.json"))), 2)
-        for path in Path().rglob("weekly*.json"):
+        self.assertEqual(len(list(Path().rglob("update_*.json"))), 2)
+        for path in Path().rglob("update_*.json"):
             raw = path.read_text(encoding="utf8")
             self.assert_activity(raw)
             data = json.loads(raw)
@@ -84,7 +84,7 @@ class HistoricalSprint(Journey):
             items = [item for epic in streams[0]["epics"] for item in epic["items"]]
             self.assertEqual([i["key"] for i in items if i["sprint_member"]], ["APS-10"])
         self.assertTrue(any("| Epic | Item |" in p.read_text(encoding="utf8")
-                            for p in Path().rglob("weekly*.md")))
+                            for p in Path().rglob("update_*.md")))
         self.assert_read_only()
 
     def test_catch_up_and_meeting(self):
@@ -112,7 +112,7 @@ class HistoricalSprint(Journey):
         self.settings(pages={"max_pages": 2})
         output = self.visible(words=self.report)
         self.assertIn("coverage incomplete", output)
-        raw = next(Path().glob("weekly*.json")).read_text(encoding="utf8")
+        raw = next(Path().glob("update_*.json")).read_text(encoding="utf8")
         self.assertNotIn("undated comment", raw)
         self.assertIn("eligible comment", raw)
         self.assertIn("Source coverage incomplete", raw)
@@ -128,7 +128,7 @@ class HistoricalSprint(Journey):
     def test_other_audiences_keep_period_and_recipient_privacy(self):
         for audience in ("work", "developer", "analyst", "service-designer", "partner", "leadership"):
             self.visit(words=self.report.replace("audience pm", "audience " + audience))
-        for path in [*Path().glob("*.md"), *Path().glob("weekly*.json")]:
+        for path in [*Path().glob("*.md"), *Path().glob("update_*.json")]:
             text = path.read_text(encoding="utf8")
             self.assertIn("2026-09-10", text)
             for phrase in ("late document", "winter document", "winter comment", "pm metrics",

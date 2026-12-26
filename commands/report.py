@@ -984,6 +984,8 @@ def run(cfg, args):
 
     if window.get("sprint_id"):
         window["label"] = periods.describe(window)
+    if not window["explicit"]:
+        window["label"] = "Changes since the last comparison for each workstream or first look"
     if cfg.get("registers"):
         progress.start("Reading registers")
     found_registers, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
@@ -1073,6 +1075,9 @@ def run(cfg, args):
         for epic in row.get("epics") or []:
             if epic.get("key") and not epic.get("url") and base:
                 epic["url"] = f"{base}/browse/{epic['key']}"
+    if privacy == "partner" and window["sprint_id"]:
+        # Keep the Sprint identity in private comparisons only.
+        window = dict(window, label=f"Activity from {window['start']} to {window['end']}")
     if privacy == "leadership":
         summaries = _audience_summaries(cfg, groups, prepared, sections, privacy)
         epic_keys = {e["key"] for _, row in prepared for e in row["epics"] if e.get("key")}
@@ -1123,6 +1128,8 @@ def run(cfg, args):
                            else "Register coverage incomplete. Some decisions or risks may be missing. Check access and search limits.")
     if window["explicit"]:
         period_note = prepared[0][1]["period_note"] if prepared else "Historical status unverified."
+        if privacy == "partner":
+            period_note = "Activity in the selected period. Status reflects the current check."
         report = report.replace("\n", "\n\n" + period_note + "\n", 1)
     else:
         report = _append_delivery(cfg, report, profile)
@@ -1149,12 +1156,34 @@ def run(cfg, args):
         if refs:
             from core import report_evidence
             report += "\n\n" + "\n".join(report_evidence.selected(evidence_cfg, refs, names)) + "\n"
+    from core import locations
+    comparisons = {}
+    starts = []
+    for ws, row in prepared:
+        code = ws["abbrev"]
+        comparisons[code] = new_state[code]["_ran_at"]
+        start = row.get("compared_from") or "first look"
+        if not window["explicit"]:
+            prior = (previous.get(code) or {})
+            token = prior.get("_ran_at") if isinstance(prior, dict) else None
+            print(f"{code} | " + artifacts.previous_link(cfg, "report", code, token, start))
+            starts.append(f"{code} from {start}")
+    if privacy != "partner":
+        scope = ", ".join(starts or comparisons)
+        report = report.replace("\n", f"\n\nWorkstreams | {scope}\n", 1)
+        if window["sprint_id"]:
+            sprint = locations.sprint(cfg, {"id": window["sprint_id"], "name": "Sprint issues"})
+            report = report.replace("\n", "\n" + sprint + "\n", 1)
+    naming = dict(cfg)
+    if getattr(args, "product", None) and not getattr(args, "workstream", None):
+        naming["_work_code"] = "-".join(p["abbrev"] for p, streams in groups)
     out_path = output.place(
-        cfg, audience.output_name(cfg, who, dt.date.today().isoformat()),
+        cfg, audience.output_name(naming, who, dt.date.today().isoformat()),
         getattr(args, "out", None))
     advance = not (window.get("explicit") or limited or cfg.get("_register_incomplete"))
     with artifacts.draft(cfg, args, out_path, "report", who, window.get("label"),
-                         state_path, expected, new_state if advance else None) as out_path:
+                         state_path, expected, new_state if advance else None,
+                         comparisons=comparisons if advance else {}, limited=bool(limitations)) as out_path:
         with output.required_file(out_path, state_path) as fh:
             fh.write(report)
 
@@ -1163,7 +1192,7 @@ def run(cfg, args):
             if privacy != "pm":
                 payload = _shared_export(who, window, report)
             else:
-                payload = {"audience": who, "window": window, "products": [],
+                payload = {"audience": who, "window": window, "products": [], "markdown": report,
                            "team_pages": team}
                 if window["explicit"]:
                     payload["period_note"] = period_note
@@ -1196,13 +1225,16 @@ def run(cfg, args):
         if not getattr(args, "journey", False):
             print(f"{calls} model call(s), {hits} already cached.")
         if not getattr(args, "result_json", False):
-            shown, rest = terminal.preview(report)
+            shown, rest = (report, 0) if getattr(args, "journey", False) else terminal.preview(report)
             print()
             terminal.show(shown, args)
             if rest:
                 print(f"\n({rest} more lines in the file.)")
         sys.stdout.flush()
-    print(f"\nDone. Report written to: {out_path}")
+    plain = getattr(args, "plain", False)
+    print("\nDone. Report written to: " + locations.file(out_path, plain))
+    if getattr(args, "json", False):
+        print("Companion JSON: " + locations.file(json_path, plain))
     if getattr(args, "result_json", False):
         from pathlib import Path
         args.result = dict(markdown=str(Path(out_path).absolute()), audience=who,
@@ -1217,6 +1249,8 @@ def run(cfg, args):
         _source_advice(cfg, args, who, window)
     if getattr(args, "publish", False):
         from commands import publish as pub
+        if limitations:
+            sys.exit("Incomplete report saved locally. Restore coverage before publishing.")
         print("Local report complete. Starting external publishing.")
         pub.publish_file(cfg, args, out_path, prepared=report,
                          labels=["pm-report", f"pm-audience-{who}"])

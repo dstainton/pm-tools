@@ -120,14 +120,14 @@ class Intentions(Journey):
 
     def test_audience_scope_and_revision_at_review(self):
         self.visit("report", "SDX", "Leadership", "", "both")
-        original = next(Path().glob("weekly_report_leadership*.md"))
+        original = next(Path().glob("update_*_leadership*.md"))
         old = original.read_bytes()
         self.visit("report", "ITK", "Leadership", "", "")
         self.visit("report", "SDX", "Partner", "", "")
         self.assertEqual(old, original.read_bytes())
         self.assertTrue(original.with_suffix(".json").is_file())
-        self.assertEqual(len(list(Path().glob("weekly_report*.md"))), 3)
-        self.assertNotEqual(old, next(Path().glob("weekly_report_partner*.md")).read_bytes())
+        self.assertEqual(len(list(Path().glob("update_*.md"))), 3)
+        self.assertNotEqual(old, next(Path().glob("update_*_partner*.md")).read_bytes())
         with patch("commands.publish.publish_file") as publish:
             self.visit("saved", "drafts", "3", "y")
             self.assertEqual(publish.call_args.args[2], str(original.absolute()))
@@ -193,7 +193,7 @@ class Roles(Journey):
         self.assertIn("Acting as", self.visit(words="ready -w ITK"))
         self.assertNotIn("Acting as", self.visit(words="show APS-20 --json"))
         self.assertIn("Leadership", self.visit("report", "SDX", "Leadership", "", ""))
-        self.assertNotIn(b"Acting as", next(Path().glob("weekly*.md")).read_bytes())
+        self.assertNotIn(b"Acting as", next(Path().glob("update_*.md")).read_bytes())
         with self.assertRaisesRegex(SystemExit, "already exists"):
             self.visit(words="role analyst --starts 2099-01-04")
         self.visit("y", words="role back")

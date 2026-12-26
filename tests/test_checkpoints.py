@@ -32,8 +32,8 @@ class RequiredOutputTests(CliTestCase):
     def test_unwritable_local_outputs_preserve_checkpoint(self):
         day = dt.date.today()
         for cmd, name, output in [
-            ("report", "report_state.json", f"weekly_report_{day}.md"),
-            ("report", "report_state.json", f"weekly_report_{day}.json"),
+            ("report", "report_state.json", f"update_sdx_product-management_{day}.md"),
+            ("report", "report_state.json", f"update_sdx_product-management_{day}.json"),
             ("changes", "changes.json", f"changes_{day}.md"),
         ]:
             with self.subTest(output=output):

@@ -692,13 +692,19 @@ def run_prep(cfg, args):
         text = text.replace("\n", "\n\n" + notice + "\n\n", 1)
     snapshot["_audience_level"] = privacy
     snapshot["_profile"] = level
+    token = dt.datetime.now(dt.timezone.utc).isoformat()
+    snapshot["_comparison_id"] = token
+    if not window["explicit"] and last:
+        print("Previous meeting | " + artifacts.previous_link(
+            cfg, "brief", audience, previous.get("_comparison_id"), str(last)))
     path = output.place(
         cfg, f"brief_{_slug(audience)}_{'partner-internal' if level == 'partner' else audience_core.file_label(level)}_{dt.date.today()}.md",
         getattr(args, "out", None))
     advance = not (window.get("explicit") or cfg.get("_brief_scope_changed")
                    or cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"))
     with artifacts.draft(cfg, args, path, "brief", level, window.get("label"),
-                         checkpoint, expected, snapshot if advance else None, meeting=audience) as path:
+                         checkpoint, expected, snapshot if advance else None, meeting=audience,
+                         comparisons={audience: token} if advance else {}) as path:
         with output.required_file(path, checkpoint) as fh:
             fh.write(text)
         terminal.show(text, args)

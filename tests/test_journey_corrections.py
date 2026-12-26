@@ -234,7 +234,7 @@ class Periods(Journey):
     def test_overdue_sprint_choice_cancel_return_and_reopen(self):
         self.assertIn("past its planned end", self.visible(words="task scrum -w SDX"))
         self.assertIn("past its planned end", self.visible("2", "q", words=self.report))
-        self.assertFalse(list(Path().glob("weekly*")))
+        self.assertFalse(list(Path().glob("update_*")))
         self.assertIn("Explicit window", self.visit("2", "", "date", "2026-09-01", words=self.report))
         self.assertFalse(Path("report_state.json").exists())
         result = self.visible("2", "1", words=self.meeting + " --save board")
@@ -301,7 +301,7 @@ class LocalDrafts(Journey):
         self.visit(words=self.meeting)
         cfg = config.load_config(self.file)
         checkpoint = Path(brief._state_path(cfg, "Board"))
-        paths = [Path("report_state.json"), checkpoint, *Path().glob("weekly*"), *Path().glob("brief_*")]
+        paths = [Path("report_state.json"), checkpoint, *Path().glob("update_*"), *Path().glob("brief_*")]
         original = {p: p.read_bytes() for p in paths}
         save = state.save_state
         def failed(path, *args, **kwargs):
@@ -317,7 +317,7 @@ class LocalDrafts(Journey):
         for task in (self.report, self.meeting):
             self.visit(words=task)
         for ext in ("json", "md"):
-            self.assertEqual(len(list(Path().glob("weekly*." + ext))), 3)
+            self.assertEqual(len(list(Path().glob("update_*." + ext))), 3)
         self.assertEqual(len(artifacts.catalogue(cfg, {"report", "brief"})), 4)
 
     def test_interrupted_json_never_registers_a_pair(self):
@@ -336,8 +336,8 @@ class LocalDrafts(Journey):
         self.assertEqual(Path("report_state.json").read_bytes(), prior)
         self.assertEqual(len(artifacts.catalogue(config.load_config(self.file), {"report"})), 1)
         self.visit(words=self.report)
-        self.assertEqual(len(list(Path().glob("weekly*.json"))), 2)
-        self.assertEqual(len(list(Path().glob("weekly*.md"))), 3)
+        self.assertEqual(len(list(Path().glob("update_*.json"))), 2)
+        self.assertEqual(len(list(Path().glob("update_*.md"))), 3)
 
     def test_interrupt_and_comparison_conflict(self):
         path = Path("report_state.json")

@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import sys
-import uuid
 from contextlib import contextmanager, ExitStack
 from pathlib import Path
 
@@ -52,6 +51,17 @@ def catalogue(cfg, kinds):
     return sorted(rows, key=lambda r: r["saved"], reverse=True)
 
 
+def previous_link(cfg, kind, code, token, date):
+    """Link only a verified copy of this exact comparison, in private output."""
+    from core import locations
+    if token:
+        for row in catalogue(cfg, {kind}):
+            if ((row.get("comparisons") or {}).get(code) == token
+                    and not os.path.islink(row["path"]) and resources.revision(row["path"]) == row["revision"]):
+                return locations.link(date, Path(row["path"]).as_uri())
+    return date
+
+
 def _available(path, paired):
     stem, ext = os.path.splitext(path)
     candidate = path
@@ -78,31 +88,21 @@ def destination(cfg, args, path, kind=None, audience="", period="", checkpoint=N
             if os.path.lexists(target) and (os.path.islink(target) or not os.path.isfile(target)):
                 sys.exit("Output requires a regular file. Check the destination. Previous memory unchanged.")
         scope = [w["abbrev"] for w in cfg.get("_workstreams", [])]
-        if kind == "report" and os.path.isfile(path):
-            # Preserve the customary latest name only for our own unchanged draft.
-            pointer = folder(cfg) / ("item-" + digest(os.path.abspath(path)) + ".json")
-            old = state.load_checkpoint(pointer)
-            if (old.get("kind") == "report" and old.get("scope_id") == scope_identity(cfg, scope)
-                    and old.get("scope") == scope and old.get("audience") == audience
-                    and old.get("period") == period and old.get("revision") == resources.revision(path)
-                    and not os.path.lexists(companion(path))):
-                archive = Path(path).parent / ".pm-revisions" / uuid.uuid4().hex
-                archive.mkdir(parents=True, mode=0o700)
-                prior = archive / Path(path).name
-                with resources.replacement(prior) as fh:
-                    fh.write(Path(path).read_text(encoding="utf-8"))
-                target = str(prior.absolute())
-                state.save_state(pointer.parent / ("item-" + digest(target) + ".json"),
-                                 dict(old, path=target, revision=resources.revision(target)))
-            else:
-                path = _available(path, paired)
-        else:
-            path = _available(path, paired)
+        path = _available(path, paired)
+        if checkpoint and any(resources.canonical(candidate) == resources.canonical(checkpoint)
+                              for candidate in ([path, companion(path)] if paired else [path])):
+            sys.exit("Output and checkpoint need different file names.")
         yield path
         if kind:
             root = folder(cfg)
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
             absolute = os.path.abspath(path)
+            if paired:
+                other = companion(absolute)
+                revision = resources.revision(other)
+                if not revision or os.path.islink(other):
+                    sys.exit("Companion missing or changed. Check the output folder.")
+                extra.update(companion=other, companion_revision=revision)
             item = dict(kind=kind, audience=audience, scope=scope, scope_id=scope_identity(cfg, scope),
                         period=period,
                         saved=dt.datetime.now().astimezone().isoformat(),

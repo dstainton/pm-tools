@@ -169,7 +169,7 @@ class Files(Journey):
     def test_failed_delivery_retains_exact_draft(self):
         self.settings(publish={"teams": {"enabled": True, "webhook": self.jira.url + "/teams/webhook"}})
         self.visit(words="task report --period comparison -w SDX --audience leadership --format markdown")
-        path = next(Path().glob("weekly*.md"))
+        path = next(Path().glob("update_*.md"))
         original = path.read_bytes()
         with patch("core.writes.send_action", side_effect=requests.Timeout()) as send:
             with self.assertRaisesRegex(SystemExit, "saved file remains"):
@@ -177,4 +177,4 @@ class Files(Journey):
             send.assert_called_once()
         self.assertEqual(original, path.read_bytes())
         self.assertIn(path.name, self.visit("1", "n", words="task drafts"))
-        self.assertEqual(len(list(Path().glob("weekly*.md"))), 1)
+        self.assertEqual(len(list(Path().glob("update_*.md"))), 1)
