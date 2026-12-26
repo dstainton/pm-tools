@@ -6,7 +6,7 @@ import sys
 
 from commands import awareness, credentials, publish
 from commands.knowledge import _safe
-from core import artifacts, config, health, knowledge_sources, private_context, resources
+from core import artifacts, config, health, knowledge_sources, private_context, resources, state
 
 
 def sprints(cfg, args):
@@ -28,8 +28,9 @@ def sprints(cfg, args):
         print("Current Sprints could not be verified. Choose another period or check access.")
         return None
     if not args.journey:
+        from core import locations
         for sprint in rows:
-            print(_safe(f"{sprint['name']} from {sprint['start']} to {sprint['end']} (id:{sprint['id']})"))
+            print(_safe(f"{locations.sprint(cfg, sprint)} from {sprint['start']} to {sprint['end']} (id:{sprint['id']})"))
     return rows
 
 
@@ -62,6 +63,8 @@ def action_label(item):
 def run(cfg, args):
     if not credentials.private():
         sys.exit("Open saved work in a private terminal.")
+    if (args.meeting or args.since or args.sprint) and (args.action != "notes" or not args.meeting):
+        sys.exit("Filter a meeting period with saved notes --for NAME.")
     if args.decision or args.until or args.from_list:
         if args.action != "actions":
             sys.exit("Use action choices only with saved actions.")
@@ -93,7 +96,12 @@ def run(cfg, args):
                 print("No matching actions in this profile and scope.")
         return rows, pins
     if args.action == "notes":
-        notes = awareness.notes(cfg, args, include_global=True)
+        if args.meeting:
+            from commands import brief
+            previous = state.load_checkpoint(
+                brief._meeting_path(cfg, args.meeting))
+            args.activity_window = brief.meeting_window(cfg, args, previous)
+        notes = awareness.notes(cfg, args)
         if not args.journey:
             for note in notes:
                 print(_safe(f"{note['n']}. {note['text']}"))

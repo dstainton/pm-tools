@@ -606,7 +606,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
                 print("Coverage incomplete. Check unavailable documents directly.")
         if selected:
             try:
-                active = {n["n"]: n for n in awareness.notes(cfg, args, include_global=True)}
+                active = {n["n"]: n for n in awareness.notes(cfg, args)}
             except SystemExit:
                 print("Inbox unavailable. Check this profile’s inbox.")
             else:
@@ -625,6 +625,19 @@ def _private_prep(cfg, args, sections, privacy, evidence):
         elif evidence:
             print(evidence)
         print("End of private preparation.", flush=True)
+
+
+def meeting_window(cfg, args, previous):
+    from core import window as window_core
+    try:
+        projects = []
+        if getattr(args, "sprint", None) is not None:
+            progress.start("Finding the meeting sprint")
+            projects = dict.fromkeys(workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"])
+        return window_core.resolve(cfg, args, default_start=window_core.parse_date(previous.get("_last")),
+                                     projects=[p for p in projects if p])
+    except window_core.WindowError as exc:
+        sys.exit(str(exc))
 
 
 def run_prep(cfg, args):
@@ -647,15 +660,7 @@ def run_prep(cfg, args):
                if level in report_profiles.PROFILES else level)
     print(f"Preparing the brief for {audience} ({level}) ...")
     from core import window as window_core
-    try:
-        projects = []
-        if getattr(args, "sprint", None) is not None:
-            progress.start("Finding the meeting sprint")
-            projects = dict.fromkeys(workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"])
-        window = window_core.resolve(cfg, args, default_start=window_core.parse_date(previous.get("_last")),
-                                     projects=[p for p in projects if p])
-    except window_core.WindowError as exc:
-        sys.exit(str(exc))
+    args.activity_window = window = meeting_window(cfg, args, previous)
     period = dict(kind="sprint" if window["sprint_id"] else "since" if args.since else "comparison",
                   start=str(window["start"]), end=str(window["end"]), sprint_id=window["sprint_id"])
     if window["sprint_id"]:
@@ -670,8 +675,11 @@ def run_prep(cfg, args):
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
     text = render_prep(audience, sections, last, level, cfg=cfg)
-    if window["explicit"]:
-        text = text.replace("\n", "\n\nPeriod | " + window["label"]
+    if privacy == "partner" and getattr(args, "publish", False):
+        sys.exit("Partner meeting briefs are for internal preparation only.")
+    if window["explicit"] or window.get("start"):
+        text = text.replace("\n", f"\n\nPrepared {dt.date.today()} | {report_profiles.display_name(cfg, level)}"
+                            + f"\nPeriod | {window['label']} ({window['start']} to {window['end']})"
                             + "\nCurrent status and outstanding matters are checked at preparation time.\n", 1)
     if getattr(args, "reopen", None):
         for line in text.splitlines():
@@ -685,7 +693,7 @@ def run_prep(cfg, args):
     snapshot["_audience_level"] = privacy
     snapshot["_profile"] = level
     path = output.place(
-        cfg, f"brief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
+        cfg, f"brief_{_slug(audience)}_{'partner-internal' if level == 'partner' else audience_core.file_label(level)}_{dt.date.today()}.md",
         getattr(args, "out", None))
     advance = not (window.get("explicit") or cfg.get("_brief_scope_changed")
                    or cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"))
@@ -711,8 +719,11 @@ def run_prep(cfg, args):
             print("Different meeting scope. Meeting memory unchanged.")
         elif cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"):
             print("Incomplete source coverage. Meeting memory unchanged.")
-    print(f"\nBrief written to: {path}")
+    from core import locations
+    print("\nBrief written to: " + locations.file(path, getattr(args, "plain", False)))
     if getattr(args, "publish", False):
+        if cfg.get("_brief_incomplete") or cfg.get("_register_incomplete"):
+            sys.exit("Incomplete brief saved locally. Restore coverage before publishing.")
         from commands import publish as pub
         public_args = type(args)(**{k: v for k, v in vars(args).items()
                                    if k not in ("topic", "note", "retrieval", "documents", "save_private", "reopen")})

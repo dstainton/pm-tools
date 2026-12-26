@@ -177,10 +177,13 @@ class PersonalTests(unittest.TestCase):
             cfg = f.cfg
             cfg["_workstreams"] = cfg["workstreams"]
             cfg["output"] = self.cfg["output"]
-            inbox.run_note(cfg, self.parse(["note", "First private thought", "--follow-up"]))
-            inbox.run_note(cfg, self.parse(["note", "Second private thought"]))
+            inbox.run_note(cfg, self.parse(["note", "First private thought", "-w", "W", "--follow-up"]))
+            inbox.run_note(cfg, self.parse(["note", "Second private thought", "-w", "W"]))
             args = self.parse(["brief", "--for", "Board", "--note", "1", "--topic", "Juniper",
                                "--lexical", "--publish"])
+            # The synthetic Juniper revisions were recorded in March 2024.
+            from core import state
+            state.save_state(brief._state_path(cfg, "Board"), {"_last": "2024-03-01"})
             with patch("commands.publish.publish_file") as publish, patch("core.model.call_model") as model, \
                     patch("core.workstreams.scope_jql", return_value=None), \
                     patch("core.pages.gather", return_value=[]), patch("core.epics.build", return_value=[]), \

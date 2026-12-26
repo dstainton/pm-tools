@@ -387,7 +387,7 @@ def _gaps(question, citations):
 
 
 def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval="auto",
-        limit=5, note=lambda message: None, **scope):
+        limit=5, note=lambda message: None, activity_window=None, **scope):
     """Select an authorized retrieval path without refreshing the snapshot."""
     if retrieval == "lexical" and assist:
         raise InputError("Use --lexical without --assist to keep model requests off.")
@@ -499,6 +499,18 @@ def ask(db, cfg, question, *, as_of=None, context=None, assist=False, retrieval=
     if not coverage or any(state["status"] != "complete" for state in coverage.values()):
         gaps.append("Coverage incomplete. Unverified sources withheld.")
         result["next_action"] = "Check pm knowledge status and run pm knowledge sync."
+    if activity_window:
+        from core.window import contains
+
+        def matches_period(row):
+            meta = row["metadata"]
+            fields = ("event_at",) if row["kind"] == "event" else ("updated_at", "created_at")
+            return any(contains(activity_window, meta.get(field)) for field in fields)
+
+        eligible = [row for row in rows if matches_period(row)]
+        if len(eligible) != len(rows):
+            gaps.append("Only matches with verified activity in this period are shown.")
+        rows = eligible
     events = [r for r in rows if r["kind"] == "event"]
     if events:
         if any(not r["metadata"].get("event_at") for r in events):

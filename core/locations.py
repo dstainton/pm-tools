@@ -14,5 +14,11 @@ def link(label, url, plain=False):
     return f"{label} <{url}>"
 
 
+def sprint(cfg, row):
+    base = (cfg.get("jira") or {}).get("base_url", "").rstrip("/")
+    url = base + "/issues/?jql=sprint%3D" + str(int(row["id"])) if base else None
+    return link(row["name"], url, plain=True)
+
+
 def file(path, plain=False):
     return link(path, Path(path).expanduser().absolute().as_uri(), plain)

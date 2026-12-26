@@ -26,7 +26,11 @@ def scoped_registers(cfg, window, previous, *, current_only=False, reserved=None
 def notes(cfg, args, *, include_global=False):
     """An untagged note belongs to the whole inbox, never to an inferred product."""
     active = [n for n in inbox._load(cfg)["notes"] if not n.get("dropped")]
-    if not (getattr(args, "product", None) or getattr(args, "workstream", None)):
+    period = getattr(args, "activity_window", None)
+    if period:
+        from core.window import contains
+        active = [n for n in active if any(contains(period, n.get(field)) for field in ("at", "due"))]
+    if not (getattr(args, "product", None) or getattr(args, "workstream", None)) and not period:
         return active
     groups = products.group_workstreams(cfg, cfg["_workstreams"])
 
@@ -82,6 +86,11 @@ def snapshot(cfg, args):
                            for v in (getattr(args, "product", None) or "").split(",") if v.strip()]
             streams = [knowledge_cli._scope(cfg["workstreams"], v.strip())
                        for v in (getattr(args, "workstream", None) or "").split(",") if v.strip()]
+            period = getattr(args, "activity_window", None)
+            if period and not products_in and not streams:
+                streams = [w["abbrev"] for w in cfg["_workstreams"]]
+                if not streams:
+                    raise ValueError
             scopes = [dict(product=p) for p in products_in] or [{}]
             if streams:
                 scopes = [dict(workstream=w["abbrev"], product=w.get("product") if products_in else None)
@@ -90,7 +99,7 @@ def snapshot(cfg, args):
             if not scopes:
                 raise ValueError
             results = [answers.ask(db, cfg, topic, retrieval=getattr(args, "retrieval", None) or "auto",
-                                   note=progress.note, **scope) for scope in scopes]
+                                   note=progress.note, activity_window=period, **scope) for scope in scopes]
             return results[0] if len(results) == 1 else results
     except ValueError:
         return "Knowledge unavailable. Check the topic, check the selected scopes and check source freshness in this profile."

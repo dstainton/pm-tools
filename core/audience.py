@@ -96,6 +96,10 @@ def state_path(cfg, who, args):
     return output.place(cfg, name, getattr(args, "out", None) if args else None)
 
 
+def file_label(who):
+    return {"pm": "product-management", "work": "team", "analyst": "business-analyst"}.get(who, who)
+
+
 def output_name(cfg, who, date):
     template = (cfg.get("output") or {}).get("file") or "weekly_report_{date}.md"
     if "{audience}" in template:

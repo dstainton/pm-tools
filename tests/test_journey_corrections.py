@@ -261,7 +261,7 @@ class Periods(Journey):
         row = dict(id=11, name="Review", state="active", start=str(now), end=str(now))
         self.assertIn("Current", window.currency(row))
         with patch("core.sources.fetch_sprints", return_value=[row]):
-            self.assertIn("Current by Jira", self.visible("2", words=self.report))
+            self.assertIn("Current by Jira", self.visible("2", "1", words=self.report))
         with patch("core.sources.fetch_sprints", return_value=[row, dict(row, id=12)]):
             self.assertIn("Which Jira Sprint", self.visit("2", "q", words=self.report))
             with self.assertRaisesRegex(SystemExit, "ambiguous"):

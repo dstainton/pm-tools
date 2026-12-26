@@ -229,6 +229,7 @@ def _audience(cfg, requested):
             if working.normalize(requested) in (key, working.normalize(name)):
                 return key
         sys.exit("Unknown audience. Choose " + ", ".join(AUDIENCES.values()) + ".")
+    print("Saved audience: " + AUDIENCES[report_profiles.resolve(cfg, None)])
     return choose("Who will read this?", [(v, k) for k, v in AUDIENCES.items()],
                   default=report_profiles.resolve(cfg, None))
 
@@ -244,11 +245,9 @@ def _sprint(cfg, args):
     rows = invoke(cfg, "sprints", *_flags(args, ("product", "workstream")))
     if not rows:
         return None
-    options = [(f"{s['name']} | {s['start']} to {s['end']} | ID {s['id']} | {window.currency(s)}",
+    from core import locations
+    options = [(f"{locations.sprint(cfg, s)} | {s['start']} to {s['end']} | ID {s['id']} | {window.currency(s)}",
                 "id:" + str(s["id"])) for s in rows]
-    if len(rows) == 1 and window.calendar_state(rows[0]) == "current":
-        print(_safe(options[0][0]))
-        return options[0][1]
     return choose("Which Jira Sprint? Check the dates.", options + [("Another period", "other")],
                   default="other")
 
@@ -503,17 +502,32 @@ def run(explicit, args):
             args.project = args.project.upper()
         if interactive and len(projects) > 1 and not args.project:
             args.project = choose("Check an entire Jira space", [(p, p) for p in projects])
+    if key == "report":
+        print("You’ll get a draft on this computer. Nothing will be sent.")
+    if key == "overview":
+        print("This creates a Product management report. It uses the same comparison as a Product management update.")
     if key in SCOPED:
         _scope(cfg, args, interactive, key)
-    if key in WINDOWED and interactive:
-        _period(cfg, args, key)
-    if key in ("report", "meeting"):
-        if not interactive and not args.audience:
-            sys.exit("Choose an audience in a terminal or supply --audience.")
+    if key in ("report", "meeting") and not interactive and not args.audience:
+        sys.exit("Choose an audience in a terminal or supply --audience.")
+    if key == "report":
         args.audience = _audience(cfg, args.audience)
-        if key == "report" and interactive and not args.format and not args.out:
-            args.format = choose("Local output", [("Markdown draft", "markdown"),
-                                 ("Markdown and companion JSON", "both")], default="markdown")
+    if key == "meeting" and interactive and not args.meeting:
+        print("The meeting name appears in the audience brief and file name. Use a shareable name.")
+        args.meeting = _ask("Meeting name")
+        args.prepare_privately = True
+    if key in WINDOWED and interactive:
+        if key in ("meeting", "report", "overview") and not (args.since or args.period or args.sprint):
+            print("The first comparison establishes a baseline. A date or Sprint leaves that baseline unchanged.")
+        _period(cfg, args, key)
+    if key == "meeting":
+        args.audience = _audience(cfg, args.audience)
+    if key == "report":
+        if args.audience == "pm" and args.format != "markdown":
+            print("Product management JSON can include names and additional source detail.")
+        if interactive and not args.format:
+            args.format = choose("Local output", [("Editable Markdown draft", "markdown"),
+                                 ("Markdown and companion JSON for import", "both")], default="markdown")
     return _execute(cfg, args, key, interactive)
 
 
@@ -564,17 +578,25 @@ def _execute(cfg, args, key, interactive):
                 sys.exit("Choose a meeting name in a terminal or use --for.")
             name = args.meeting or _ask("Meeting name")
             print("Private preparation stays on screen. The audience draft excludes private notes.")
-            if interactive and not args.meeting:
+            if getattr(args, "prepare_privately", False):
                 topic = _ask("Private question for the brief ([Enter] skips)", True)
                 if topic:
                     flags.append("--topic=" + topic)
-                notes = invoke(cfg, "saved", "notes", *scope)
+                notes = invoke(cfg, "saved", "notes", "--for=" + name, *scope, *window)
                 if notes:
-                    selected = choose("Include a private note or commitment?", [("Skip", "skip")] +
-                                      [(("Follow-up | " if n.get("follow_up") else "") + n["text"][:68],
-                                        str(n["n"])) for n in notes], default="skip")
-                    if selected != "skip":
-                        flags.append("--note=" + selected)
+                    print("Private notes added or due in this period. Follow-ups will stay open.")
+                    for i, n in enumerate(notes, 1):
+                        label = "Follow-up" if n.get("follow_up") else "Note"
+                        print(f"{i}. {label} | " + _safe(n["text"][:68]))
+                    while True:
+                        value = _ask("Choose numbers separated by commas. [Enter] skips.", True)
+                        if not value:
+                            break
+                        numbers = [v.strip() for v in value.split(",")]
+                        if all(v.isdecimal() and 1 <= int(v) <= len(notes) for v in numbers):
+                            flags.extend("--note=" + str(notes[int(v)-1]["n"]) for v in dict.fromkeys(numbers))
+                            break
+                        print("Use the numbers shown or [Enter] to skip.")
                 args.save = _save_name(cfg, args, "meeting")
             if args.save:
                 flags.append("--save-private=" + args.save)
@@ -582,7 +604,7 @@ def _execute(cfg, args, key, interactive):
         if args.format == "both":
             flags.append("--json")
         result = invoke(cfg, "report", "--audience=" + level, *flags)
-        print("Draft retained locally. Choose Saved work to review it or approve distribution.")
+        print("Draft retained locally. Choose Return to saved work (8) to review it or approve distribution.")
         return result
     if key in ("assignments", "issue"):
         issue = args.issue

@@ -196,6 +196,10 @@ def build_parser():
     saved_cmd.add_argument("--from-list", choices=("today", "triage"))
     saved_cmd.add_argument("--decision", choices=("later", "handled", "dismiss", "outstanding"))
     saved_cmd.add_argument("--until")
+    saved_cmd.add_argument("--for", dest="meeting", help="Filter notes for this meeting")
+    saved_when = saved_cmd.add_mutually_exclusive_group()
+    saved_when.add_argument("--since")
+    saved_when.add_argument("--sprint")
     saved_cmd.add_argument("--kind", choices=("planning", "worksheet", "report", "brief"))
     saved_cmd.add_argument("--audience")
     saved_cmd.add_argument("--companion", action="store_true")
@@ -1093,7 +1097,7 @@ def _configured(args, chosen, journey, expected):
         if expected and profile["_revision"] != expected:
             sys.exit("Settings changed. Open settings again.")
         return args.func(profile, args)
-    private_read = command == "saved" and args.action != "actions"
+    private_read = command == "saved" and args.action != "actions" and not args.sprint
     if private_read or command == "note" or command == "inbox" and args.action in ("list", "edit", "drop"):
         from commands import preferences
         local_cfg = preferences.profile(chosen)
