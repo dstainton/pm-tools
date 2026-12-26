@@ -20,6 +20,7 @@ pull in", red means "needs work first, here's exactly what".
 """
 
 import datetime as dt
+import requests
 
 import sys
 
@@ -300,21 +301,40 @@ def _points(issue):
 
 
 def _recent_throughput(cfg):
-    """Recent done-per-week, when the metrics fetch works. Never a commitment."""
-    try:
-        from commands import metrics as metrics_cmd
-        groups = metrics_cmd.gather(cfg, 8)
-    except Exception:                              # noqa: BLE001
-        return []
-    rates = []
-    for product, rows in groups:
-        for row in rows:
-            rates.append({
-                "product": product.get("abbrev") or "",
-                "workstream": row.get("workstream") or "",
-                "weekly_rate": row.get("weekly_rate") or 0,
-            })
-    return rates
+    from commands import metrics
+    groups = []
+    for ws in cfg["_workstreams"]:
+        project = workstreams.project_of(cfg, ws)
+        jql = workstreams.scope_jql(cfg, ws, "lint", overrides={"status": "any", "sprint": "any"})
+        if not jql:
+            return None
+        try:
+            issues = metrics._history(cfg, project, jql)
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            return None
+        groups.append(issues)
+    return delivery_history(groups)
+
+
+def delivery_history(groups, today=None):
+    """Assign each observed completion to one calendar week across the selection."""
+    from core import metrics
+    today = today or dt.date.today()
+    dates, estimates = {}, {}
+    for issues in groups:
+        for item in issues:
+            day = metrics.done_on(item)
+            if day and day <= today:
+                key = item["key"]
+                dates[key] = min(day, dates.get(key, day))
+                estimates.setdefault(key, set()).add(None if item.get("estimate_unverified") else _positive_points(item))
+    buckets = metrics.throughput_by_week([], 8, today=today)
+    for bucket in buckets:
+        bucket["end"] = min(str(today), bucket["end"])
+        keys = [k for k, day in dates.items() if bucket["start"] <= str(day) <= bucket["end"]]
+        known = [next(iter(estimates[k])) for k in keys if len(estimates[k]) == 1 and None not in estimates[k]]
+        bucket.update(done=len(keys), points=sum(known), missing=len(keys)-len(known))
+    return buckets
 
 
 def _verdict_ref(verdict, issue=None):
@@ -332,83 +352,78 @@ def render_plan(cfg, plan_rows, throughput=None):
         "Sprint commitment and not a recommendation._",
         "",
     ]
-    ready_points = 0
-    ready_count = 0
-    by_epic = {}
-    blocked_lines = []
-    sample = ""
-    members, estimates, dependencies = {}, {}, []
-    for ws, _, issues in plan_rows:
-        for issue in issues:
-            key = issue["key"]
+    by_epic, members, estimates, facts = {}, {}, {}, {}
+    blocked_lines, dependencies = [], []
+    for ws, verdicts, issues in plan_rows:
+        records = {i["key"]: i for i in issues}
+        for verdict in verdicts:
+            key = verdict["key"]
+            issue = records.get(key, {})
             members.setdefault(key, set()).add(ws["abbrev"])
-            estimates.setdefault(key, set()).add(_positive_points(issue))
+            estimates.setdefault(key, set()).add(None if issue.get("estimate_unverified") else _positive_points(issue))
+            fact = facts.setdefault(key, dict(verdict=verdict, reasons=[], blocked=False,
+                                               ready=True, issue=issue, epics=set()))
+            fact["epics"].add(issue.get("epic") or "No Epic")
+            fact["ready"] &= verdict["ready"]
+            fact["blocked"] |= blocked_core.is_blocked(issue, cfg)
+            fact["reasons"].extend(item.get("reason") or item.get("criterion")
+                                   for item in verdict.get("failed") or [])
             dependencies.extend(context(issue, cfg))
     lines.append("Planning scope: " + ", ".join(w["abbrev"] for w, _, _ in plan_rows))
     lines.append("Counts use distinct Jira keys. Workstream totals can overlap.")
     lines.append("Cached observations may be older than Jira. Verify current fields before committing.")
-    for key, names in members.items():
-        if len(names) > 1:
-            lines.append(f"- Shared membership {key}: " + ", ".join(sorted(names)))
-    missing = [k for k, values in estimates.items() if None in values or len(values) > 1]
+    labels = ("Ready", "Blocked", "Needs refinement")
+    for key, item in facts.items():
+        if len(members[key]) > 1:
+            lines.append(f"- Shared membership {key}: " + ", ".join(sorted(members[key])))
+        values = estimates[key]
+        item["points"] = next(iter(values)) if len(values) == 1 else None
+        item["status"] = "Blocked" if item["blocked"] else "Ready" if item["ready"] else "Needs refinement"
+        epic = next(iter(item["epics"])) if len(item["epics"]) == 1 else "Epic unverified"
+        by_epic.setdefault(epic, []).append(key)
+
+    def totals(label, keys):
+        points = sum(facts[k]["points"] or 0 for k in keys)
+        ready = sum(facts[k]["points"] or 0 for k in keys if facts[k]["status"] == "Ready")
+        missing = sum(facts[k]["points"] is None for k in keys)
+        return f"{label}: {len(keys)} items | {points:g} known points | {ready:g} ready points | {missing} missing or conflicting"
+
+    lines.append(totals("Selection", facts))
+    for status in labels:
+        lines.append(totals(status, [k for k in facts if facts[k]["status"] == status]))
+    missing = [key for key, item in facts.items() if item["points"] is None]
+    ready = [k for k in facts if facts[k]["status"] == "Ready"]
     if missing:
         lines.append("Missing or conflicting estimates: " + ", ".join(missing))
-    selected = {v["key"]: v for v in unique_verdicts([(w, vs) for w, vs, _ in plan_rows])}
-    for ws, verdicts, issues in plan_rows:
-        by_key = {issue.get("key"): issue for issue in issues}
-        for verdict in verdicts:
-            if selected.get(verdict["key"]) is not verdict:
-                continue
-            del selected[verdict["key"]]
-            issue = by_key.get(verdict["key"]) or {}
-            sample = sample or verdict.get("url") or issue.get("url") or ""
-            epic = issue.get("epic") or "No Epic"
-            bucket = by_epic.setdefault(epic, {"ready": [], "not": []})
-            points = _points(issue)
-            if verdict["ready"]:
-                ready_count += 1
-                ready_points += points
-                bucket["ready"].append((verdict, points))
-            else:
-                reasons = ". ".join(
-                    item.get("reason") or item.get("criterion") or ""
-                    for item in verdict.get("failed") or [])
-                if points:
-                    reasons = f"{points:g} pt. " + reasons
-                bucket["not"].append((verdict, reasons))
-            if blocked_core.is_blocked(issue, cfg):
-                blocked_lines.append(
-                    f"- {_verdict_ref(verdict, issue)} {verdict.get('title') or ''} "
-                    f"({ws.get('abbrev')}) is blocked")
-    if missing or any(item.get("estimate_unverified") for _, _, issues in plan_rows for item in issues):
-        lines.append(f"Ready to plan: {ready_count} item(s). Point totals unverified. Check the Jira field.")
+        lines.append(f"Ready to plan: {len(ready)} item(s). Point totals unverified. Check the Jira field.")
     else:
-        lines.append(f"Ready to plan: {ready_count} item(s), {ready_points:g} point(s).")
-    lines.append("")
-    lines.append("### By Epic")
-    lines.append("")
+        lines.append(f"Ready to plan: {len(ready)} item(s), {sum(facts[k]['points'] for k in ready):g} point(s).")
+    lines.extend(["", "### By Epic", ""])
     if not by_epic:
         lines.append("_No items in the ready scope._")
-        lines.append("")
-    for epic, bucket in by_epic.items():
+    for epic, keys in by_epic.items():
         shown = epic
         if epic not in ("No Epic", "Epic unverified"):
-            shown = render.markdown_link(epic, render.browse_url(cfg, epic, sample))
-        labels = sorted({name for status in ("ready", "not") for row, _ in bucket[status]
-                         for name in members.get(row["key"], [])})
-        lines.append(f"**{shown}** ({', '.join(labels)})")
-        lines.append("")
-        if bucket["ready"]:
-            lines.append("Ready:")
-            for verdict, points in bucket["ready"]:
-                point_bit = f", {points:g} pt" if points else ""
-                lines.append(f"- {_verdict_ref(verdict)} {verdict.get('title') or ''}{point_bit}")
-            lines.append("")
-        if bucket["not"]:
-            lines.append("Needs refinement:")
-            for verdict, reasons in bucket["not"]:
-                why = f" ({reasons})" if reasons else ""
-                lines.append(f"- {_verdict_ref(verdict)} {verdict.get('title') or ''}{why}")
+            shown = render.markdown_link(epic, render.browse_url(cfg, epic, facts[keys[0]]["verdict"].get("url")))
+        names = sorted(set().union(*(members[key] for key in keys)))
+        lines.extend([f"**{shown}** ({', '.join(names)})", totals("Epic", keys), ""])
+        for status in labels:
+            group = [k for k in keys if facts[k]["status"] == status]
+            if not group:
+                continue
+            lines.append(totals(status, group))
+            for key in group:
+                item = facts[key]
+                verdict, points = item["verdict"], item["points"]
+                ref = _verdict_ref(verdict, item["issue"])
+                value = f", {points:g} pt" if points else ", estimate missing or conflicting"
+                lines.append(f"- {ref} {verdict.get('title') or ''}{value}")
+                if item["blocked"]:
+                    lines.append(f"  What will unblock {ref}?")
+                if not points:
+                    lines.append(f"  Who can confirm the estimate for {ref}?")
+                for reason in dict.fromkeys(filter(None, item["reasons"])):
+                    lines.append(f"  How will the team address this gap for {ref}? {reason}")
             lines.append("")
     blocked_lines.extend(dict.fromkeys(dependencies))
     if blocked_lines:
@@ -419,6 +434,18 @@ def render_plan(cfg, plan_rows, throughput=None):
     if throughput:
         lines.append("### Recent throughput over eight weeks")
         lines.append("")
+        if "start" in throughput[0]:
+            total = sum(r["done"] for r in throughput)
+            lines.append("| Week | Completed | Known points | Missing estimates |")
+            lines.append("|---|---:|---:|---:|")
+            for i, row in enumerate(throughput):
+                label = "Week to date" if i == 7 else "Full week"
+                lines.append(f"| {label} {row['start']} to {row['end']} | {row['done']} | {row['points']:g} | {row['missing']} |")
+            lines.append(f"Distinct completions: {total}. Seven full weeks averaged "
+                         f"{sum(r['done'] for r in throughput[:-1])/7:.1f} items per week.")
+            lines.append("Completion dates use recorded transitions or the last update for completed issues. "
+                         "Historical items per week cannot establish future capacity.")
+            return "\n".join(lines)
         lines.append("| Workstream | Done per week |")
         lines.append("|------------|-------------:|")
         for row in throughput:
@@ -567,12 +594,20 @@ def run(cfg, args):
         progress.start("Checking delivery history and membership")
         history_limits = set()
         history = _recent_throughput(dict(cfg, jira=dict(cfg["jira"], _report_limits=history_limits)))
-        if history_limits:
+        if history_limits or not history:
             limits.add("delivery history")
             history = []
         plan = render_plan(cfg, plan_rows, history) + "\n" + "\n".join(membership(cfg)) + "\n"
     notice = coverage(limits)
-    out_path = artifacts.save(cfg, args, path, notice + plan + report)
+    from core import locations, citations
+    text = notice + plan + report
+    if planning:
+        known = {i["key"]: (i["key"], i.get("url") or render.browse_url(cfg, i["key"]))
+                 for _, _, issues in plan_rows for i in issues}
+        text = citations.link_keys(text, known)
+        plan = citations.link_keys(plan, known)
+    out_path = artifacts.save(cfg, args, path, text, "planning" if planning else None,
+                              period=str(dt.date.today()), limited=bool(limits))
     if getattr(args, "result_json", False):
         from pathlib import Path
         args.result = dict(markdown=str(Path(out_path).absolute()), limited=bool(limits))
@@ -580,7 +615,7 @@ def run(cfg, args):
         terminal.show(notice + plan, args)
     elif notice:
         print(notice)
-    print(f"\nDone. Readiness report written to: {out_path}")
+    print("\nDone. Readiness report written to: " + locations.file(out_path, args.plain))
 
     fail_under = getattr(args, "fail_under", None)
     if fail_under is not None:

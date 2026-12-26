@@ -82,3 +82,23 @@ class Retention(unittest.TestCase):
         change = actions.reconcile(partial, again, {"APP-1": "blocked"}, numbered)
         self.assertIn("#17", change["APP-1"])
         self.assertEqual(again["actions"][0]["n"], 21)
+
+
+class Planning(unittest.TestCase):
+    def test_by_epic_and_calendar_week(self):
+        from commands import ready
+
+        items = [dict(key=f"APS-{n}", story_points=points, status="Blocked" if n == 2 else "Open",
+                      epic="APS-21") for n, points in enumerate([2, 3, 3, 2, None])]
+        verdicts = [dict(key=item["key"], ready=n < 3) for n, item in enumerate(items)]
+        def done(n):
+            return dict(key=f"D-{n}", status_category="done", updated="2026-12-21", story_points=1)
+        weeks = ready.delivery_history([[done(n) for n in range(28)], [done(n) for n in range(27, 43)]],
+                                       dt.date(2026, 12, 24))
+        text = ready.render_plan(dict(jira=dict(base_url="https://example.org")),
+                                 [(dict(abbrev="API"), verdicts, items)], weeks)
+        self.assertIn("Selection: 5 items | 10 known points | 5 ready points | 1 missing", text)
+        self.assertIn("Blocked: 1 items | 3 known points", text)
+        self.assertIn("Needs refinement: 2 items | 2 known points", text)
+        self.assertIn("Distinct completions: 43", text)
+        self.assertEqual([0]*7 + [43], [row["done"] for row in weeks])
