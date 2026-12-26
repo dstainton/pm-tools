@@ -686,7 +686,7 @@ def run_prep(cfg, args):
     label = window["label"]
     if window["sprint_id"]:
         from core import locations
-        label = locations.sprint(cfg, dict(name=label, id=window["sprint_id"]))
+        label = locations.sprint(cfg, dict(name=label, id=window["sprint_id"]), markdown=True)
     text = text.replace("\n", f"\n\nPrepared {dt.date.today()} | {report_profiles.display_name(cfg, level)}"
                         + f"\nPeriod | {label} ({window['start']} to {window['end']})"
                         + "\nCurrent status and outstanding matters are checked at preparation time.\n", 1)

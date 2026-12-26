@@ -341,7 +341,8 @@ def run(cfg, args):
                                     lambda rows: today_cmd._reserve_numbers(path, rows))
         for key, change in changes.items():
             if change != "Rechecked":
-                print(key, change)
+                from core import locations
+                print(locations.link(key, render_core.browse_url(cfg, key), getattr(args, 'plain', False)), change)
         actions = [a for a in actions if history.disposition(cfg, record["actor"], a) == "outstanding"]
         print(render(actions, links=render_core.terminal_links()
                      and not render_core.plain_requested(args), cfg=cfg, args=args), flush=True)

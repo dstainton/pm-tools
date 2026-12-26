@@ -355,6 +355,16 @@ def _check_destinations(cfg, text):
     from core import citations, knowledge_sources
     if re.search(r"(?i)file://|\]\((?!https?://)[^)]*\)|(?:^|\s)(?:[A-Za-z]:\\|/(?:Users|home|tmp)/)", text):
         sys.exit("Remove private paths or repair incomplete links before sharing. Nothing sent.")
+    for match in _LINK.finditer(text):
+        url = match[2]
+        try:
+            site = urlsplit(url)
+            valid = (site.scheme in ("http", "https") and site.hostname and site.username is None
+                     and not any(c.isspace() or not c.isprintable() for c in url))
+        except ValueError:
+            valid = False
+        if not valid:
+            sys.exit("A link is incomplete or unsafe. Check the original destination. Nothing sent.")
     projects = set(knowledge_sources.projects(cfg))
     remaining = citations._MD_LINK.sub("", text)
     if any(key.split("-")[0] in projects for key in citations._BARE_KEY.findall(remaining)):
@@ -382,8 +392,7 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
         markdown = fh.read()
     if prepared is not None and prepared != markdown:
         sys.exit("Report changed before publishing. Review the saved file first.")
-    if prepared is not None:
-        _check_destinations(cfg, markdown)
+    _check_destinations(cfg, markdown)
     title = title or os.path.basename(path)
     # First heading wins as the page title when the caller did not set one.
     if title == os.path.basename(path):
@@ -415,7 +424,8 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     if not actions:
         sys.exit("Nothing to publish. Enable publish.confluence and/or "
                  "publish.teams in config.")
-    print(f"Publishing {path} ({len(actions)} destination(s))\n")
+    from core import locations
+    print(f"Publishing {locations.file(path)} ({len(actions)} destination(s))\n")
     operations = []
     destinations = []
     for action in actions:
@@ -486,7 +496,21 @@ def run(cfg, args):
     # A generated copy must retain its original eligibility and audience.
     if str(path).lower().endswith(".json"):
         sys.exit("Companion data is for local use only.")
-    pointer = artifacts.folder(cfg) / ("item-" + artifacts.digest(os.path.abspath(path)) + ".json")
-    if pointer.exists():
-        sys.exit("Use pm saved drafts to review this copy. Only complete audience reports are eligible.")
+    # A second spelling or filesystem link must not change the original eligibility.
+    if os.path.islink(path):
+        sys.exit("Review the original file before publishing. Nothing sent.")
+    for pointer in artifacts.folder(cfg).glob("item-*.json"):
+        record = state.load_checkpoint(pointer)
+        for name in ("path", "companion"):
+            original = record.get(name)
+            if not original:
+                continue
+            try:
+                same = os.path.samefile(path, original)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                sys.exit("Cannot verify the saved file. Check local access. Nothing sent.")
+            if same:
+                sys.exit("Use pm saved drafts to review this copy. Only complete audience reports are eligible.")
     publish_file(cfg, args, path)

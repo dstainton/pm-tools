@@ -179,12 +179,12 @@ def daily(cfg, args, bundle, actions, knowledge_status):
     full = getattr(args, "all", False)
     lines = ["CURRENT MATTERS (read only)"]
 
-    def show(rows, count=2):
+    def show(rows, count=2, target=lines):
         for row in rows if full else rows[:count]:
-            lines.append("  " + knowledge_cli._safe(row))
+            target.append("  " + knowledge_cli._safe(row))
         if not full and len(rows) > count:
             bundle["more_matters"] = True
-            lines.append(f"  {len(rows) - count} more.")
+            target.append(f"  {len(rows) - count} more.")
 
     records = scoped_registers(cfg, {}, {}, current_only=True)
     if not cfg.get("registers"):
@@ -209,9 +209,10 @@ def daily(cfg, args, bundle, actions, knowledge_status):
                     continue
                 label = "Outstanding" if state == "outstanding" else "Verify"
                 title = row.get("title") or "Untitled"
-                ref = f"page {row['page_id']}"
+                from core import locations
+                ref = locations.link(f"page {row['page_id']}", row.get("url"), plain=True)
                 if full:
-                    ref += f" v{row.get('version') or '?'} {row.get('url') or ''}"
+                    ref += f" v{row.get('version') or '?'}"
                 from core import report_render
                 requested = report_render._marked_for(row, "leadership")
                 if requested:
@@ -222,8 +223,20 @@ def daily(cfg, args, bundle, actions, knowledge_status):
         show([line for _, _, line in sorted(current)])
     dates, links, warnings = delivery(cfg, bundle["open_items"], {a["key"] for a in actions},
                                       detail=full)
-    show(dates)
-    show(links)
+    from core import citations, locations, render
+    targets = {}
+    for issue in bundle["open_items"]:
+        for item in [issue, *(issue.get("links") or [])]:
+            key = item.get("key")
+            if key and citations.is_issue_key(key):
+                targets[key] = item.get("url") or render.browse_url(cfg, key)
+
+    def linked(line):
+        return citations._BARE_KEY.sub(
+            lambda m: locations.link(m[1], targets.get(m[1]), plain=True), line)
+
+    show([linked(line) for line in dates])
+    show([linked(line) for line in links])
     show(warnings)
     try:
         active = notes(cfg, args)
@@ -240,10 +253,11 @@ def daily(cfg, args, bundle, actions, knowledge_status):
             group = "Scoped reminders" if scope else "Global reminders"
             label = " | ".join(filter(None, (why, scope, f"Follow-up #{n['n']}", text)))
             groups[group].append((rank, day, n["n"], label))
+        reminders = bundle.get("priorities", lines)
         for title, rows in groups.items():
             if rows:
-                lines.append("  " + title)
-                show([row[-1] for row in sorted(rows)])
+                reminders.append("  " + title)
+                show([row[-1] for row in sorted(rows)], target=reminders)
     except SystemExit:
         lines.append("  Inbox unavailable. Check this profile’s inbox for recovery instructions.")
     lines.extend(["  " + freshness(cfg), "  " + knowledge_status])

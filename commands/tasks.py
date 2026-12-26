@@ -84,7 +84,7 @@ def help_page(topic, prefix):
                 + "\n".join(f"{key:<14} {label}" for key, label in TASKS.items()) + "\n")
     effect = {"planning": "Group candidates by verified Epic, explain readiness, and check delivery history.",
               "refinement": "Save a worksheet. Use --facts to skip AI. Changing working roles keeps edits. Review before a Jira write.",
-              "meeting": "Check Sprint dates and save private preparation. Reopen from Saved work with the same Sprint ID."}
+              "meeting": "Check Sprint dates and save an audience brief. Optionally save private choices. Reopen from Saved work with the same Sprint ID."}
     return f"{TASKS[key]}\n{effect[key]}\n" + (f"{prefix} task {key}\n" if prefix else "Keep this profile and open task.\n")
 
 
@@ -107,12 +107,48 @@ def guidance(cfg):
     elif topic == "tasks":
         group = choose("Find a task", [(g, g) for g in PURPOSES])
         key = choose(group, [(TASKS[k], k) for k in PURPOSES[group].split()])
-        need = ("A Jira space and selected work" if key in SCOPED else
-                "A private terminal and permission for the selected work")
-        result = ("A local file and a preview" if key in ("meeting", "planning", "report", "overview", "refinement")
-                  else "Review the result in this terminal. Check the destination before approving any change.")
-        print(f"pm > Find another task > {group} > {TASKS[key]}\n{need}.\n"
-              f"  pm task {key}\n{TASKS[key]}. {result}")
+        need = "Use a private terminal and the original profile."
+        if key in ("assignments", "issue", "assess", "coverage"):
+            need = "Connect a Jira space. You can start before adding a workstream."
+        elif key in ("risks", "investigate"):
+            need = "Use the profile with permission to search the selected local evidence."
+        elif key in SCOPED or key == "action":
+            need = "Connect Jira and choose a workstream you can read."
+        result = {
+            "day": "See priorities here. Review retained suggestions in Saved work.",
+            "assignments": "See assigned work and a link to the local view.",
+            "issue": "Read the current issue and open its Jira link here.",
+            "changes": "Open the local catch-up file. A complete default check updates catch-up history.",
+            "triage": "Review numbered proposals here. Only an approved change goes to Jira.",
+            "action": "Find a saved number. A reminder stays local. Check Jira after an approved change.",
+            "overview": "Find the Product management report in Saved work. It shares update history.",
+            "summary": "Read the local overview here without contacting services.",
+            "planning": "Find the planning report in Saved work. Jira stays unchanged.",
+            "refinement": "Edit the worksheet locally. Return to Saved work to review changes before sending.",
+            "scrum": "Open the local Daily Scrum file from the link shown here.",
+            "meeting": "Find the audience brief in Saved work. Private preparation appears separately here.",
+            "report": "Find the audience draft in Saved work. Distribution needs separate approval.",
+            "note": "Find the note in this profile’s inbox. Check whether that folder is shared.",
+            "commitment": "Find the new follow-up in the inbox and Saved work.",
+            "notes": "Read the inbox here. Changes to a reminder stay in that inbox.",
+            "commitments": "Review open follow-ups here. Completing one updates the inbox.",
+            "drafts": "Open a saved copy here. Sharing and applying edits are separate choices.",
+            "saved": "Open the original copy here. Reopening a question checks evidence again.",
+            "investigate": "Read the answer and citations here. Save the question to ask again later.",
+            "risks": "Review leads here. Verify current risks in the original register.",
+            "assess": "Open the local backlog assessment from the link shown here.",
+            "coverage": "Check overlaps and unclaimed work here. Jira stays unchanged.",
+            "setup": "Review proposed settings before saving them in this profile.",
+            "signin": "Verify access here. Keep credentials in the protected store.",
+            "status": "Check local coverage and omissions here without refreshing the index.",
+            "refresh": "Read a source here or approve an index update. Resume unfinished checks from Saved work.",
+            "repair": "Review diagnostics here. Check which sources a proposed repair affects.",
+            "schedule": "Check saved times here and verify registration in the operating system.",
+            "model": "Review local drafting settings in this profile. Search has separate permission.",
+            "role": "Choose one task or confirm a profile change. Check the role at the next menu.",
+            "software": "Check the build and launcher here before replacement. Review settings separately.",
+        }[key]
+        print(f"pm > Find another task > {group} > {TASKS[key]}\n{need}\n  pm task {key}\n{result}")
     else:
         return invoke(cfg, "help", topic)
 
@@ -127,13 +163,17 @@ def _ask(label, optional=False):
         print("Enter a value or [Q] to leave.")
 
 
-def _selection(view, configured, grouped, search):
+def primary_tasks(view, configured, grouped):
     first = FIRST[view].split()
     if not configured:
         first = ["setup", "note", "commitment", "saved", "role"]
     elif not grouped:
         first = ["assess", "assignments", "note", "setup", "investigate", "saved", "commitment"]
-    first = list(dict.fromkeys(first + ["role", "saved"]))
+    return list(dict.fromkeys(first + ["role", "saved"]))
+
+
+def _selection(view, configured, grouped, search):
+    first = primary_tasks(view, configured, grouped)
     rows = [(TASKS[k], k) for k in first]
     while True:
         key = choose("What would you like to accomplish?", rows, page_size=len(rows),
@@ -644,7 +684,9 @@ def _execute(cfg, args, key, interactive):
         if args.format == "both":
             flags.append("--json")
         result = invoke(cfg, "report", "--audience=" + level, *flags)
-        print("Draft retained locally. Choose Return to saved work (8) to review it or approve distribution.")
+        view = working.resolve(cfg, args.view or args.perspective).effective
+        number = primary_tasks(view, True, True).index("saved") + 1
+        print(f"Draft retained locally. Choose Return to saved work ({number}) to review it or approve distribution.")
         return result
     if key in ("assignments", "issue"):
         issue = args.issue

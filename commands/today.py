@@ -619,16 +619,14 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             lines.append("     " + bundle["changes"][action["key"]])
     for key, change in bundle.get("changes", {}).items():
         if change.startswith("Closed"):
-            lines.append("  " + key + " | " + change)
+            url = next((r.get("url") for r in bundle.get("open_items", []) if r["key"] == key), None)
+            lines.append("  " + locations.link(key, url, plain=not links) + " | " + change)
     lines.append("")
 
+    if bundle.get("priorities"):
+        lines[2:2] = ["MY FOLLOW-UPS", *bundle["priorities"], ""]
     if bundle.get("current"):
-        priorities, other = [], []
-        for line in bundle["current"]:
-            (priorities if "Follow-up #" in line else other).append(line)
-        if priorities:
-            lines[2:2] = ["MY FOLLOW-UPS", *priorities, ""]
-        lines.extend(other)
+        lines.extend(bundle["current"])
         lines.append("")
 
     lines.extend(sprint_lines)
@@ -669,6 +667,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             f"  {key} {issue.get('status')} {row['age']} days, "
             f"untouched {row['age']} — {_short(issue.get('summary'), 36)}"
             f"{('  (' + loc + ')') if loc else ''}")
+        if issue.get("url") and not links:
+            lines.append("  " + issue["url"])
     lines.append("")
 
     lines.append("REFINEMENT GAPS | Retrieved lint scope. Planning checks ready scope.")
@@ -790,6 +790,7 @@ def run_today(cfg, args):
         bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
                                                      getattr(args, "workstream", None)))) or "All configured workstreams"
         bundle["guide"] = "Ongoing needs. Movement is separate from your catch-up history."
+        bundle["priorities"] = []
         bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
         text = render_screen(bundle, actions, aging, cfg=cfg,
                              links=terminal_links() and not getattr(args, "plain", False),

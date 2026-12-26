@@ -203,7 +203,7 @@ def run(cfg, args):
             context.append(f"{project} has multiple Sprint records. Confirm the team’s Sprint.")
         from core import locations
         for sprint in sprints:
-            label = locations.sprint(cfg, sprint)
+            label = locations.sprint(cfg, sprint, markdown=True)
             context.append(f"{project} | {label} | {window.currency(sprint)} | "
                            f"{sprint.get('start') or '?'} to {sprint.get('end') or '?'} | "
                            f"Recorded goal: {sprint.get('goal') or 'unavailable'}")

@@ -27,6 +27,18 @@ class Navigation(Journey):
             self.assertIn("Nothing changed", self.visit("", words="role analyst --usual"))
         self.assertEqual(before, self.file.read_bytes())
 
+    def test_every_help_path_remains_offline_with_learning_off(self):
+        self.settings(learn_commands=False)
+        before = self.file.read_bytes()
+        with patch("core.sources.send", side_effect=AssertionError), patch("core.vault.backend", side_effect=AssertionError):
+            for group, keys in enumerate(tasks.PURPOSES.values(), 1):
+                for i, key in enumerate(keys.split()):
+                    answers = ["1", str(group)] + ["m"] * (i // 6) + [str(i % 6 + 1)]
+                    self.assertIn("pm task " + key, self.visit(*answers, words="task help"))
+            for answers in (["2"], ["3"], ["4", "triage"], ["5"], ["6"]):
+                self.visit(*answers, words="task help")
+        self.assertEqual(before, self.file.read_bytes())
+
     def test_menu_styles_and_destinations(self):
         with patch.dict(os.environ, TERM="xterm", TERM_PROGRAM="vscode", NO_COLOR="", FORCE_HYPERLINK="1"):
             menu = self.visit("")
@@ -150,6 +162,20 @@ class SavedWork(Journey):
             self.assertIn("No matching", self.visit(words="saved drafts -w ITK"))
             with self.assertRaises(SystemExit):
                 self.visit(words="saved send 2 -w SDX --kind planning")
+
+    def test_alias_cannot_change_planning_distribution_eligibility(self):
+        self.visit(words="ready --plan -w SDX")
+        path, = Path().glob("sprint_plan*.md")
+        os.link(path, "alias.md")
+        with patch("commands.publish.publish_file", side_effect=AssertionError):
+            with self.assertRaisesRegex(SystemExit, "saved drafts"):
+                self.visit(words="publish alias.md --dry-run")
+
+    def test_saved_work_shortcut_uses_role_number(self):
+        self.settings(perspective="service-designer")
+        self.assertIn("6. Return to saved work", self.visit(""))
+        out = self.visit(words="task report -w SDX --audience developer --format markdown --period comparison --facts")
+        self.assertIn("Return to saved work (6)", out)
 
     def test_pairs_and_comparison(self):
         import json
