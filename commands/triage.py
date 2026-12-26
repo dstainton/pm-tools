@@ -316,13 +316,13 @@ def run(cfg, args):
                       binding=proposals.identity(cfg), actions=actions)
         changes = history.reconcile(previous, record, cfg.get("_seen", {}),
                                     lambda rows: today_cmd._reserve_numbers(path, rows))
-        today_cmd.save_actions(path, record, expected=previous)
         for key, change in changes.items():
             if change != "Rechecked":
                 print(key, change)
         actions = [a for a in actions if history.disposition(cfg, record["actor"], a) == "outstanding"]
         print(render(actions, links=render_core.terminal_links()
-                     and not render_core.plain_requested(args), cfg=cfg, args=args))
+                     and not render_core.plain_requested(args), cfg=cfg, args=args), flush=True)
+        today_cmd.save_actions(path, record, expected=previous)
         print(f"\nActions saved to {path}.")
         return [dict(a, route="triage", choice="outstanding") for a in actions]
     revision = resources.revision(path)
@@ -344,5 +344,13 @@ def run(cfg, args):
             if writes._fill_current_user(cfg, preview) != approved:
                 sys.exit("Jira identity changed. Review triage again.")
             history.reserve(cfg, actor, item, commit=True)
+            # Keep older readers aware of an attempt, even after a rollback.
+            current = state.load_checkpoint(path)
+            for action in current["actions"]:
+                if action["n"] == n:
+                    action["attempted"] = True
+            if "generation" in current:
+                current["generation"] = history.generation(current)
+            state.save_state(path, current)
 
     return writes.apply_action(cfg, args, preview, before_send=reserve)

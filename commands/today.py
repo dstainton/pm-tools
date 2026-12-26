@@ -568,7 +568,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     if limited:
         lines.insert(0, "Jira incomplete. Check access and limits, then retry with --refresh.")
 
-    from core import window
+    from core import window, locations
+    sprint_start = len(lines)
     visible = bundle["sprints"]
     if not visible:
         lines.append("No active Sprint verified.")
@@ -577,6 +578,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     for sprint in visible:
         project = sprint.get("project") or ""
         label = sprint.get("name") or "Sprint"
+        if cfg and str(sprint.get("id", "")).isdigit():
+            label = locations.sprint(cfg, dict(sprint, name=label))
         state = window.calendar_state(sprint, today)
         unique = sum((s.get("project") or "") == project for s in visible) == 1
         current = unique and state == "current"
@@ -594,6 +597,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             lines.append(f"  Planned end: {sprint['end']}")
         lines.append("")
 
+    sprint_lines = lines[sprint_start:]
+    del lines[sprint_start:]
     shown, total = len(actions), bundle.get("needs_total", len(actions))
     extra = f" of {total}" if total > shown else ""
     lines.append(f"NEEDS YOU ({shown}{extra})")
@@ -626,6 +631,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         lines.extend(other)
         lines.append("")
 
+    lines.extend(sprint_lines)
     moved = bundle["moved"][: bundle["opts"]["max_moved"]]
     lines.append(f"MOVED SINCE YESTERDAY ({len(moved)}"
                  f"{'' if len(bundle['moved']) <= len(moved) else ' of ' + str(len(bundle['moved']))})")
@@ -748,7 +754,7 @@ def _retain(cfg, args, bundle, actions, started):
             kind = classify_need(issue, bundle["opts"]["untouched_days"], cfg=cfg)
             observations[issue["key"]] = kind or "clear"
     changes = history.reconcile(previous, record, observations, lambda rows: _reserve_numbers(path, rows))
-    save_actions(path, record, expected=previous)
+    bundle["previous_actions"] = previous
     bundle["changes"] = changes
     bundle["choices"] = {a["key"]: history.disposition(cfg, bundle["actor"], a) for a in actions}
     return record
@@ -786,6 +792,7 @@ def run_today(cfg, args):
                              width=terminal_width())
     print(text, flush=True)
     path = bundle["opts"]["state_file"]
+    save_actions(path, record, expected=bundle["previous_actions"])
     if not machine:
         print("\nActions saved." if cfg.get("_journey") else f"\nActions saved to {path}.")
         _next_actions(cfg, args, bundle, actions)
