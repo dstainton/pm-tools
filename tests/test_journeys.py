@@ -28,7 +28,8 @@ class Journey(cli.CliTestCase):
         data = fake_jira.link_parents(cli.backlog())
         self.issues = {r["key"]: r for r in data}
         for p in (patch.object(fake_jira._Handler, "backlog", data),
-                  patch.dict(os.environ, HOME=self.dir, USERPROFILE=self.dir, PM_CONFIG=str(self.file)),
+                  patch.dict(os.environ, HOME=self.dir, USERPROFILE=self.dir, PM_CONFIG=str(self.file),
+                             NO_COLOR="1"),
                   patch("commands.setup._tty", return_value=True),
                   patch.object(sys, "stdin", Terminal())):
             p.start()
