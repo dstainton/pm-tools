@@ -6,7 +6,7 @@ import sys
 
 from commands import awareness, credentials, publish
 from commands.knowledge import _safe
-from core import artifacts, config, health, knowledge_sources, private_context, resources, state
+from core import artifacts, config, locations, products, health, knowledge_sources, private_context, resources, state
 
 
 def sprints(cfg, args):
@@ -60,7 +60,45 @@ def action_label(item):
                  f"last check {item['checked']}{verified}") + " " + locations.link(item["key"], item.get("url"))
 
 
+def _belongs(cfg, args, name, kind):
+    if not (args.product or args.workstream):
+        return True
+    data = private_context.load(cfg, name, kind)
+    scope = data.get("scope") or data
+    selected = {w["abbrev"] for w in cfg["_workstreams"]}
+    streams = set(data.get("streams") or [])
+    if not streams and scope.get("workstream"):
+        streams = set(scope["workstream"].split(","))
+    if streams:
+        return streams <= selected
+    if scope.get("product") and not args.workstream:
+        return scope["product"] in {products.product_abbrev_of(w) for w in cfg["_workstreams"]}
+    return False
+
+
+def files(cfg, args):
+    selected = {w["abbrev"] for w in cfg["_workstreams"]}
+    kinds = {args.kind} if args.kind else {"worksheet", "report", "brief", "planning"}
+    rows = []
+    for item in artifacts.catalogue(cfg, kinds):
+        if args.audience and args.audience != item["audience"]:
+            continue
+        if (args.workstream or args.product) and (not item["scope"] or not set(item["scope"]) <= selected):
+            continue
+        if args.companion and not item.get("companion"):
+            continue
+        if item["kind"] == "worksheet":
+            item["revision"] = resources.revision(item["path"])
+        rows.append(item)
+    pin = artifacts.digest(rows)
+    return [dict(item, selection=artifacts.digest([pin, index])) for index, item in enumerate(rows)]
+
+
 def run(cfg, args):
+    if args.companion and args.action not in ("list", "drafts", "open"):
+        sys.exit("Companion JSON is for local review only.")
+    if args.revision and args.action not in ("open", "send"):
+        sys.exit("Use the revision with saved open or saved send.")
     if not credentials.private():
         sys.exit("Open saved work in a private terminal.")
     if (args.meeting or args.since or args.sprint) and (args.action != "notes" or not args.meeting):
@@ -106,33 +144,54 @@ def run(cfg, args):
             for note in notes:
                 print(_safe(f"{note['n']}. {note['text']}"))
         return notes
-    rows = artifacts.catalogue(cfg, {"worksheet", "report", "brief"})
+    rows = files(cfg, args)
     if args.action == "list":
-        saved = private_context.catalogue(cfg)
-        notes = awareness.notes(cfg, args, include_global=True)
-        pending = health.summary(cfg) if cfg.get("jira") else ""
+        saved = [r for r in private_context.catalogue(cfg) if _belongs(cfg, args, *r[1:])]
+        notes = awareness.notes(cfg, args)
+        try:
+            actions = action_rows(cfg)[0] if cfg.get("jira") else []
+            count = len({(a["key"], a["kind"]) for a in actions if a["choice"] == "outstanding"})
+        except (SystemExit, OSError):
+            count = "unavailable"
+        try:
+            coverage = health.inspect(cfg) if cfg.get("jira") else {}
+            if args.product or args.workstream:
+                relevant = {name for w in cfg["_workstreams"] for name in knowledge_sources.relevant(
+                    cfg, coverage, dict(workstream=w["abbrev"]) if args.workstream else
+                    dict(product=products.product_abbrev_of(w)))}
+                coverage = {k: v for k, v in coverage.items() if k in relevant}
+            pending = [item for item in health.concerns(cfg, coverage) if item.source in coverage] if coverage else []
+            checks = len(pending)
+        except (OSError, ValueError, KeyError, TypeError):
+            checks = "unavailable"
         if not args.journey:
-            print(f"{len(notes)} notes, {len(rows)} drafts and {len(saved)} saved questions or meetings.")
+            print(f"{count} outstanding actions, {sum(bool(n.get('follow_up')) for n in notes)} follow-ups, "
+                  f"{len(notes)} notes, {len(rows)} drafts, {len(saved)} saved questions or meetings, "
+                  f"{checks} unfinished checks.")
             for label, _, _ in saved:
                 print(_safe(label))
-            if pending:
-                print(_safe(pending))
-        return saved, notes, rows, pending
+        return saved, notes, rows, checks, count
     if args.action == "drafts":
         if not args.journey:
             for number, draft in enumerate(rows, 1):
-                print(number, _safe(Path(draft["path"]).name), _safe(draft["audience"]))
+                print(number, draft["kind"], locations.file(draft["path"], args.plain), _safe(draft["audience"]))
+                if draft.get("companion"):
+                    print("Companion JSON", locations.file(draft["companion"], args.plain))
+                print("--revision=" + draft["selection"])
+            if not rows:
+                print("No matching saved files.")
         return rows
     if not args.number or not 1 <= args.number <= len(rows):
         sys.exit("Choose a number from pm saved drafts.")
     row = rows[args.number - 1]
-    if args.selection is not None and row != args.selection:
+    if ((args.selection is not None and row != args.selection)
+            or (args.revision and row["selection"] != args.revision)):
         sys.exit("The draft list changed. Reopen the draft before continuing.")
-    path = Path(row["path"])
-    revision = resources.revision(path)
-    if path.is_symlink() or (revision != row["revision"] and row["kind"] != "worksheet"):
+    path = Path(row["companion" if args.companion else "path"])
+    revision = row["companion_revision" if args.companion else "revision"]
+    if not revision or path.is_symlink() or revision != resources.revision(path):
         sys.exit("Draft changed. Review the file privately and prepare a fresh draft before distributing.")
-    print("Saved file at " + _safe(path))
+    print("Saved file at " + locations.file(path, args.plain))
     text = path.read_text(encoding="utf-8")
     resources.check(path, revision)
     print("Saved copy only. Check current sources and disclosure permission before sharing.")
@@ -140,8 +199,8 @@ def run(cfg, args):
         for line in text.splitlines():
             print(_safe(line))
     if args.action == "send":
-        if row["kind"] != "report":
-            sys.exit("Only a reviewed report can be distributed here.")
+        if row["kind"] != "report" or row.get("limited", True):
+            sys.exit("Only a complete, reviewed audience report can be distributed here.")
         resources.check(path, revision)
         verified = config.load_config(cfg["_config_path"], services=config.services("publish", args))
         resources.check(cfg["_config_path"], cfg["_revision"])

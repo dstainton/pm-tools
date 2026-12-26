@@ -53,7 +53,7 @@ class Menu(Journey):
             self.assertIn("General shows tasks", out)
             self.assertEqual(calls, [["note"]])
             self.assertFalse(Path(".pm-tools/config.yaml").exists())
-            output, calls = self.trace("saved", "1", "1", "y")
+            output, calls = self.trace("saved", "3", "1", "y")
             self.assertIn("Personal canary", output)
             self.assertEqual(calls, [["saved", "list"], ["saved", "notes"],
                                      ["inbox", "edit", "1", "--follow-up"]])

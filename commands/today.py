@@ -932,6 +932,8 @@ def run_do(cfg, args, *, expected=None):
     if expected:
         resources.check(path, expected)
     from core import actions as history
+    if revision is None:
+        sys.exit("No numbered list. Review pm today first.")
     saved = history.select(state.load_checkpoint(path), args.number)
     scoped, action = _daily_target(cfg, args, saved)
     token = artifacts.digest([saved["jira_site"], saved["actor"], action["revision"], action["kind"]])

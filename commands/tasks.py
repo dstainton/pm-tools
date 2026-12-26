@@ -319,13 +319,16 @@ def drafts(cfg, scope=()):
                                          ", ".join(row["scope"]), row["period"], Path(row["path"]).name]))
     row = choose("Choose a private draft", [(label(row), row) for row in rows])
     number = str(rows.index(row) + 1)
-    invoke(cfg, "saved", "open", number, *scope, selection=row)
+    pinned = [*scope, "--revision=" + row["selection"]]
+    invoke(cfg, "saved", "open", number, *pinned, selection=row)
     path = Path(row["path"])
+    if "--companion" in scope:
+        return
     if row["kind"] == "worksheet":
         if consent("Review Jira changes? Edit and save the displayed file first."):
             return invoke(cfg, "refine", "--apply", "--workstream=" + row["scope"][0], "--worksheet=" + str(path))
-    elif row["kind"] == "report" and consent("Review distribution destinations? No send until approval."):
-        return invoke(cfg, "saved", "send", number, *scope, selection=row)
+    elif row["kind"] == "report" and not row.get("limited", True) and consent("Review distribution destinations? No send until approval."):
+        return invoke(cfg, "saved", "send", number, *pinned, selection=row)
     print("Draft retained. Nothing sent.")
 
 
@@ -374,7 +377,8 @@ def _validate(args, key):
             (args.workstream or args.product, SCOPED | {"note", "commitment", "action", "saved", "drafts", "notes", "commitments"}),
             (args.due or args.review, {"commitment", "note"}),
             (args.lexical, {"risks", "investigate"}),
-            (args.project, {"investigate", "risks", "assess", "coverage"}), (args.audience, {"report", "meeting"}),
+            (args.project, {"investigate", "risks", "assess", "coverage"}), (args.audience, {"report", "meeting", "saved", "drafts"}),
+            (args.kind or args.companion, {"saved", "drafts"}),
             (args.format, {"report"}), (args.meeting, {"meeting"}), (args.save, {"meeting", "investigate"}),
             (args.issue, {"issue"}), (args.period or args.since or args.sprint, WINDOWED),
             (args.days is not None, {"scrum", "assignments"})]:
@@ -458,12 +462,15 @@ def run(explicit, args):
     if key in ("saved", "notes", "commitments", "drafts", "signin", "investigate", "refresh",
                "schedule", "action", "model", "repair") and not interactive:
         sys.exit("Use a private interactive terminal for this task.")
-    if key == "saved":
-        return intentions.resume(cfg, _flags(args, ("workstream", "product")))
+    if key in ("saved", "drafts"):
+        if args.audience:
+            args.audience = _audience(cfg, args.audience)
+        filters = _flags(args, ("workstream", "product", "kind", "audience"))
+        if args.companion:
+            filters.append("--companion")
+        return intentions.resume(cfg, filters) if key == "saved" else drafts(cfg, filters)
     if key in ("notes", "commitments"):
         return notes(cfg, key == "commitments", _flags(args, ("workstream", "product")))
-    if key == "drafts":
-        return drafts(cfg, _flags(args, ("workstream", "product")))
     if key == "schedule":
         return maintenance.action(cfg, "timer", [], {})
     if key == "signin":

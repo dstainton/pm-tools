@@ -230,7 +230,9 @@ def build_parser():
     task.add_argument("intent", nargs="*", help="Intention, such as planning or meeting")
     task.add_argument("--perspective", dest="view", type=working.normalize, choices=VIEWS)
     task.add_argument("--format", choices=("markdown", "both"), help="Markdown or Markdown with JSON for an update")
-    task.add_argument("--audience", help="Report or meeting audience")
+    task.add_argument("--audience", help="Report, meeting or saved file audience")
+    task.add_argument("--kind", choices=("planning", "worksheet", "report", "brief"))
+    task.add_argument("--companion", action="store_true", help="Open saved companion JSON")
     task.add_argument("--project", help="Project to assess or search")
     task.add_argument("--period", choices=("snapshot", "comparison"), help="Use the default period directly")
     task.add_argument("--since", help="Start on YYYY-MM-DD")
@@ -973,6 +975,10 @@ def _main(argv=None, *, journey=False, expected=None, selection=None):
         return _help(parser, topic, advanced, explicit, view)
     args = parser.parse_args(words)
     command = args.command
+    for field in ("workstream", "product", "project"):
+        value = getattr(args, field, None)
+        if isinstance(value, str) and not all(part.strip() for part in value.split(",")):
+            sys.exit("Empty scope. Choose a specific name or omit the filter.")
     chosen = selected_config(args)
     from commands import credentials, home
     if args.help_requested:

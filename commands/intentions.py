@@ -10,26 +10,25 @@ def _input(label):
 
 
 def resume(cfg, scope=()):
-    saved, active, drafts, pending = maintenance.invoke(cfg, "saved", "list", *scope)
+    saved, active, drafts, checks, count = maintenance.invoke(cfg, "saved", "list", *scope)
     notes = [n for n in active if n.get("follow_up")]
-    items = []
-    if pending:
-        items.append(("Check maintenance and pending verification", "health"))
-    if notes:
-        items.append((f"Confirmed follow-ups ({len(notes)})", "notes"))
-    if saved:
-        items.append((f"Saved investigations and meetings ({len(saved)})", "saved"))
-    if active:
-        items.append(("All notes and reminders", "inbox"))
-    if drafts:
-        items.append(("Drafts, briefs, and worksheets", "drafts"))
-    if not items:
-        print("No saved selections or pending work found.")
-        return
-    kind = maintenance.choose("Return to work", items)
+    work = [arg for arg in scope if arg.startswith(("--product=", "--workstream="))]
+    items = [(f"Outstanding actions ({count})", "actions"),
+             (f"My follow-ups ({len(notes)})", "notes"),
+             (f"Notes and reminders ({len(active)})", "inbox"),
+             (f"Saved files, reports, briefs and worksheets ({len(drafts)})", "drafts"),
+             (f"Saved questions and meeting choices ({len(saved)})", "saved"),
+             (f"Unfinished checks ({checks})", "health")]
+    kind = maintenance.choose("Return to work", items, shortcuts={
+        "all notes": "inbox", "follow": "notes", "investigations": "saved"})
+    from commands import tasks
+    if kind == "actions":
+        if not count:
+            print("No outstanding actions. Use pm saved actions to review personal choices.")
+            return
+        return tasks.review_action(cfg, work)
     if kind in ("inbox", "drafts", "notes"):
-        from commands import tasks
-        return tasks.drafts(cfg) if kind == "drafts" else tasks.notes(cfg, commitments=kind == "notes")
+        return tasks.drafts(cfg, scope) if kind == "drafts" else tasks.notes(cfg, kind == "notes", work)
     if kind == "health":
         return maintenance.invoke(cfg, "doctor", "--guided")
     label, name, saved_kind = maintenance.choose("Saved privately. Reopening rechecks current evidence.",
