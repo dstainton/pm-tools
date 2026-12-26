@@ -1,5 +1,6 @@
 """Public command outcomes and retained selections on a disposable profile."""
 import datetime as dt
+import os
 from pathlib import Path
 from unittest.mock import patch
 import unittest
@@ -25,6 +26,33 @@ class Navigation(Journey):
             self.assertIn("Scrum Master", self.visit("3", "4", "", words="role"))
             self.assertIn("Nothing changed", self.visit("", words="role analyst --usual"))
         self.assertEqual(before, self.file.read_bytes())
+
+    def test_menu_styles_and_destinations(self):
+        with patch.dict(os.environ, TERM="xterm", TERM_PROGRAM="vscode", NO_COLOR="", FORCE_HYPERLINK="1"):
+            menu = self.visit("")
+            self.assertIn("\x1b[1;33m11.\x1b[0m Get help", menu)
+            self.assertIn("\x1b[1;33m[Enter]", menu)
+            planning = self.visit("planning", "SDX")
+            self.assertIn("\x1b[1;36mpm ", planning)
+            self.assertIn("\x1b]8;;file:", planning)
+        plain = self.visit("planning", "SDX")
+        self.assertNotIn("\x1b", plain)
+        self.assertIn("<file:", plain)
+
+    def test_back_and_retry_keep_task_search(self):
+        with patch("core.sources.send", side_effect=AssertionError):
+            shown = self.visit("/planning", "/nomatch", "1", "b", "q", words="task find")
+            self.assertEqual(shown.count("Results for planning"), 3)
+            self.assertIn("No match for nomatch", shown)
+            self.assertEqual(self.visit("2", "b", "").count("What would you like to accomplish?"), 2)
+
+    def test_unavailable_inbox_does_not_hide_other_groups(self):
+        with patch("commands.inbox._load", side_effect=SystemExit("Unreadable")):
+            counts = self.visit(words="saved list")
+            self.assertIn("unavailable notes", counts)
+            self.assertIn("0 drafts", counts)
+            self.assertIn("This group is unavailable", self.visit("3", words="task saved"))
+            self.assertIn("No saved drafts", self.visit("4", words="task saved"))
 
     def test_explicit_space_and_audience(self):
         with self.assertRaises(SystemExit) as unclaimed:
@@ -171,6 +199,23 @@ class SavedWork(Journey):
 
 
 class Compatibility(Journey):
+    def test_settings_review_can_stop_without_filling_defaults(self):
+        original = self.file.read_bytes()
+        for answers in (["m", "11", "q"], ["m", "11", "", "q", ""]):
+            with patch("commands.credentials.hidden", side_effect=lambda prompt: input(prompt)):
+                self.assertIn("Nothing was written.", self.visit(*answers, words="task settings"))
+            self.assertEqual(self.file.read_bytes(), original)
+
+    def test_saved_review_preserves_list_and_workstream(self):
+        self.visit(words="today -w SDX")
+        self.visit(words="triage -w SDX")
+        until = str(dt.date.today() + dt.timedelta(days=2))
+        self.visit("1", "2", until, "y", words="task action -w SDX")
+        self.assertEqual(self.visit(words="saved actions -w SDX").count("later until " + until), 2)
+        rows = state.load_checkpoint("today.json")["actions"]
+        with patch("core.writes.execute", side_effect=AssertionError):
+            self.assertIn("Would PUT", self.visit(str(len(rows)+1), "1", "n", words="task action"))
+
     def test_legacy_triage_can_be_previewed_and_rechecked(self):
         self.visit(words="triage -w SDX")
         path = Path("triage.json")

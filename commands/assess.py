@@ -283,6 +283,7 @@ def run(cfg, args):
     target = output.place(cfg, filename, getattr(args, "out", None))
     target = artifacts.save(cfg, args, target, markdown(results))
     progress.finish()
-    print("Detailed report: " + target)
+    from core import locations
+    print("Detailed report: " + locations.file(target, getattr(args, "plain", False)))
     if any(not result["complete"] for _, result in results):
         sys.exit(1)

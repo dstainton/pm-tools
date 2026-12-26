@@ -139,6 +139,7 @@ def visible(cfg, record, actor):
         verified = item["status"] == "active" and context.get("complete") and row.get("verified")
         verified = verified and not row.get("attempted") and context["date"] == str(dt.date.today())
         yield dict(row, checked=row.get("last_verified") or context["date"], available=bool(verified),
+                   review_scope=context["scope"],
                    choice=disposition(cfg, actor, row))
 
 

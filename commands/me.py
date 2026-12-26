@@ -171,7 +171,8 @@ def _write(cfg, args, name, text):
     path = artifacts.personal(cfg, args, path, text)
     terminal.show(text, args)
     print()
-    print(f"Written to {path}")
+    from core import locations
+    print("Written to " + locations.file(path, getattr(args, "plain", False)))
 
 
 def _subject(person):

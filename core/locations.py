@@ -15,9 +15,11 @@ def link(label, url, plain=False):
 
 
 def sprint(cfg, row):
-    base = (cfg.get("jira") or {}).get("base_url", "").rstrip("/")
+    if not re.fullmatch("[1-9][0-9]*", str(row.get("id", ""))):
+        return str(row.get("name") or "Sprint")
+    base = ((cfg.get("jira") or {}).get("base_url") or "").rstrip("/")
     url = base + "/issues/?jql=sprint%3D" + str(int(row["id"])) if base else None
-    return link(row["name"], url, plain=True)
+    return link(row.get("name") or "Sprint", url, plain=True)
 
 
 def file(path, plain=False):

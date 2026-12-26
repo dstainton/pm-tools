@@ -17,6 +17,8 @@ In a private terminal, type `pm`. Choose by number or type the name shown. `pm t
 
 Choose **Find another task**, type `/summary`, then choose **Review my saved overview** to read saved information without contacting services (`pm overview`). Choose **Review product delivery and risks** for a new product report (`pm task overview`).
 
+Choose **Review new or changed settings** on page two to inspect defaults. Stopping before an answer leaves the file alone. If a review proposes file changes, check the effect on other tasks before saving. [Enter] at the save prompt declines.
+
 ## Choose your working role
 
 **Working role** changes what appears first. **Scope** selects the work. **Audience** determines what may appear in a draft. Leadership and Partner are audiences. A Scrum Master uses an existing audience. Changing roles cannot grant access, impersonate a colleague, or approve a write.

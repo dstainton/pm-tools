@@ -57,7 +57,7 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
             if offset or options is not all_options:
                 options, offset = all_options, 0
                 continue
-            raise Back("leave")
+            raise Back("back")
         if not answer and default is not None:
             return default
         if not answer:
@@ -325,17 +325,18 @@ def purge(cfg):
 
 
 def describe(cfg):
-    print(f"Settings selected by {cfg.get('_selection', 'path')} at {cli._safe(cfg['_config_path'])}")
+    from core import locations
+    print(f"Settings selected by {cfg.get('_selection', 'path')} at " + locations.file(cfg["_config_path"]))
     print("Selection order is --config, PM_CONFIG, current folder, home, installation.")
     from core import paths
-    print("Personal files", cli._safe(paths.local_dir(cfg)))
-    print("Inbox", cli._safe(paths.shared_dir(cfg)))
+    print("Personal files", locations.file(paths.local_dir(cfg)))
+    print("Inbox", locations.file(paths.shared_dir(cfg)))
     print("Projects " + (", ".join(knowledge_sources.projects(cfg)) or "None configured"))
     print("Sources " + (", ".join(map(cli._safe, knowledge_sources.configured(cfg))) or "None configured"))
     embeddings = (cfg.get("knowledge") or {}).get("allow_embeddings") is True
     print("Local embeddings " + ("authorized" if embeddings else "off"))
     for root in cfg.get("file_roots") or []:
-        print(cli._safe(f"{root['name']} includes subfolders of {root['path']}"))
+        print(cli._safe(root["name"]) + " includes subfolders of " + locations.file(root["path"]))
 
 
 def action(cfg, name, items, states):

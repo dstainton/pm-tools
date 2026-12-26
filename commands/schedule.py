@@ -236,7 +236,8 @@ def _add(cfg, args):
         else:
             print("Registered with Task Scheduler.")
     else:
-        print(f"Crontab snippet written to {cron}.")
+        from core import locations
+        print("Crontab snippet written to " + locations.file(cron))
     print("Nothing that writes to Jira will run on this timer.")
 
 
@@ -279,7 +280,8 @@ def _remove(cfg, args):
     cron = _write_cron(cfg, store)
     print(f"Removed {name}.")
     if os.name != "nt":
-        print(f"Crontab snippet updated at {cron}. Remove the matching entry from your crontab.")
+        from core import locations
+        print("Crontab snippet updated at " + locations.file(cron) + ". Remove the matching entry from your crontab.")
 
 
 def run(cfg, args):

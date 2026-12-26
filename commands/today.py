@@ -798,7 +798,8 @@ def run_today(cfg, args):
     path = bundle["opts"]["state_file"]
     save_actions(path, record, expected=bundle["previous_actions"])
     if not machine:
-        print("\nActions saved." if cfg.get("_journey") else f"\nActions saved to {path}.")
+        from core import locations
+        print("\nActions saved to " + locations.file(path, getattr(args, "plain", False)))
         _next_actions(cfg, args, bundle, actions)
         return [dict(a, route="today", choice=bundle["choices"][a["key"]]) for a in actions]
 

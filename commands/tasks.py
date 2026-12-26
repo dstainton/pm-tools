@@ -127,7 +127,7 @@ def _ask(label, optional=False):
         print("Enter a value or [Q] to leave.")
 
 
-def _selection(view, configured, grouped):
+def _selection(view, configured, grouped, search):
     first = FIRST[view].split()
     if not configured:
         first = ["setup", "note", "commitment", "saved", "role"]
@@ -141,14 +141,13 @@ def _selection(view, configured, grouped):
         if key != "more" and not key.startswith("/"):
             return key
         try:
-            return find(key[1:] if key.startswith("/") else "")
+            return find(key[1:] if key.startswith("/") else "", search=search)
         except Back as stop:
             if not stop.args:
                 raise
 
 
-def find(word=""):
-    group = None
+def find(word="", group=None, search=None):
     while True:
         if not group and not word:
             group = choose("Find another task", [(k, k) for k in PURPOSES],
@@ -176,8 +175,14 @@ def find(word=""):
                 group = None
             continue
         if key.startswith("/") or key == "more":
-            word = key[1:] if key != "more" else ""
+            query = key[1:] if key != "more" else ""
+            if query and not any(query in (label + " " + name).casefold() for name, label in TASKS.items()):
+                print("No match for " + _safe(query) + ". Try another word.")
+                continue
+            word = query
             continue
+        if search is not None:
+            search.update(group=group, word=word)
         return key
 
 
@@ -313,13 +318,14 @@ def notes(cfg, commitments=False, scope=()):
 
 
 def drafts(cfg, scope=()):
+    from core import locations
     rows = invoke(cfg, "saved", "drafts", *scope)
     if not rows:
         print("No saved drafts for this profile. Prepare an update, meeting, or refinement first.")
         return
     def label(row):
         return " | ".join(filter(None, [row["saved"][:19], row["kind"], row.get("meeting"), row["audience"],
-                                         ", ".join(row["scope"]), row["period"], Path(row["path"]).name]))
+                                         ", ".join(row["scope"]), row["period"], locations.file(row["path"], plain=True)]))
     row = choose("Choose a private draft", [(label(row), row) for row in rows])
     number = str(rows.index(row) + 1)
     pinned = [*scope, "--revision=" + row["selection"]]
@@ -363,17 +369,19 @@ def review_action(cfg, scope, route=None, listed=None):
         options.insert(0, ("Open issue and review a change", "take"))
     decision = choose("What would you like to do?", options)
     if decision == "take":
-        invoke(cfg, "show", *scope, "--refresh", "--", item["key"])
+        original = item["review_scope"]
+        work = scope or ["--workstream=" + ",".join(original)]
+        invoke(cfg, "show", *work, "--refresh", "--", item["key"])
         if route == "triage":
-            return invoke(cfg, "triage", "--apply", number, *scope, selection=pins[route])
-        return invoke(cfg, "do", number, *scope, selection=pins[route])
+            return invoke(cfg, "triage", "--apply", number, *work, selection=pins[route])
+        return invoke(cfg, "do", number, *work, selection=pins[route])
     if decision == "commitment":
         return invoke(cfg, "note", "--follow-up", "--workstream=" + item["workstream"],
                       "--linked-issue=" + item["key"])
     later = ["--until=" + _ask("Reminder date YYYY-MM-DD")] if decision == "later" else []
     if consent("Save this personal choice? It leaves Jira unchanged."):
         return invoke(cfg, "saved", "actions", number, *scope, "--from-list=" + route,
-                      "--decision=" + decision, *later, selection=pins)
+                      "--decision=" + decision, *later, selection={route: pins[route]})
 
 
 def _validate(args, key):
@@ -403,6 +411,18 @@ def _validate(args, key):
 
 
 def run(explicit, args):
+    from copy import copy
+    search = {}
+    while True:
+        try:
+            # Re-read the profile and discard unfinished arguments on Back.
+            return _run(explicit, copy(args), search)
+        except Back as stop:
+            if stop.args != ("back",) or (args.intent and not search):
+                raise
+
+
+def _run(explicit, args, search):
     interactive = credentials.private()
     from commands import preferences
     cfg = preferences.profile(explicit)
@@ -418,14 +438,22 @@ def run(explicit, args):
         print(role.reminder(cfg))
     key = " ".join(args.intent).casefold().replace("-", " ")
     key = ALIASES.get(key, key)
+    if search:
+        prior = search.copy()
+        search.clear()
+        try:
+            key = find(**prior, search=search)
+        except Back as stop:
+            if args.intent or not stop.args:
+                raise
     if not key:
         if not interactive:
             sys.exit("Open pm task in a terminal to choose, or give a task. See pm help tasks.")
-        key = _selection(role.effective, connected, cfg["workstreams"])
+        key = _selection(role.effective, connected, cfg["workstreams"], search)
     if key == "find":
         if not interactive:
             sys.exit("Open pm task find in a terminal or use pm help tasks.")
-        key = find()
+        key = find(search=search)
     if key == "exit":
         return
     if key not in TASKS and key not in ("settings", "help"):

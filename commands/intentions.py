@@ -11,17 +11,22 @@ def _input(label):
 
 def resume(cfg, scope=()):
     saved, active, drafts, checks, count = maintenance.invoke(cfg, "saved", "list", *scope)
-    notes = [n for n in active if n.get("follow_up")]
+    from commands.saved import size
+    notes = [n for n in active if n.get("follow_up")] if active is not None else None
     work = [arg for arg in scope if arg.startswith(("--product=", "--workstream="))]
     items = [(f"Outstanding actions ({count})", "actions"),
-             (f"My follow-ups ({len(notes)})", "notes"),
-             (f"Notes and reminders ({len(active)})", "inbox"),
-             (f"Saved files, reports, briefs and worksheets ({len(drafts)})", "drafts"),
-             (f"Saved questions and meeting choices ({len(saved)})", "saved"),
+             (f"My follow-ups ({size(notes)})", "notes"),
+             (f"Notes and reminders ({size(active)})", "inbox"),
+             (f"Saved files, reports, briefs and worksheets ({size(drafts)})", "drafts"),
+             (f"Saved questions and meeting choices ({size(saved)})", "saved"),
              (f"Unfinished checks ({checks})", "health")]
     kind = maintenance.choose("Return to work", items, shortcuts={
         "all notes": "inbox", "follow": "notes", "investigations": "saved"})
     from commands import tasks
+    if ({"notes": notes, "inbox": active, "drafts": drafts, "saved": saved}.get(kind, []) is None
+            or (kind == "actions" and count == "unavailable") or (kind == "health" and checks == "unavailable")):
+        print("This group is unavailable. Check local storage and permissions. Other groups remain available.")
+        return
     if kind == "actions":
         if not count:
             print("No outstanding actions. Use pm saved actions to review personal choices.")
@@ -90,11 +95,11 @@ def refresh(cfg):
             return
         flags = ["--folder=" + name, "--document=" + path]
     elif kind == "scope":
-        options = [(key.title() + " • " + (row.get("name") or row["abbrev"]), [f"--{key}=" + row["abbrev"]])
-                   for key in ("product", "workstream") for row in cfg.get(key+"s", [])]
+        from commands import tasks
+        options, headings = tasks.scope_choices(cfg)
         if not options:
             return maintenance.action(cfg, "setup", [], {})
-        flags = maintenance.choose("Read current Jira work", options)
+        flags = ["--" + maintenance.choose("Read current Jira work", options, headings=headings)]
     elif kind == "register":
         options = [(r["name"], ["--register=" + r["name"]]) for r in registers.settings(cfg)]
         if not options:

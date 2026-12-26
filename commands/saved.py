@@ -94,6 +94,10 @@ def files(cfg, args):
     return [dict(item, selection=artifacts.digest([pin, index])) for index, item in enumerate(rows)]
 
 
+def size(rows):
+    return len(rows) if rows is not None else "unavailable"
+
+
 def run(cfg, args):
     if args.companion and args.action not in ("list", "drafts", "open"):
         sys.exit("Companion JSON is for local review only.")
@@ -144,14 +148,21 @@ def run(cfg, args):
             for note in notes:
                 print(_safe(f"{note['n']}. {note['text']}"))
         return notes
-    rows = files(cfg, args)
     if args.action == "list":
-        saved = [r for r in private_context.catalogue(cfg) if _belongs(cfg, args, *r[1:])]
-        notes = awareness.notes(cfg, args)
+        # A damaged inbox must not hide independent work or look like an empty inbox.
+        def available(read):
+            try:
+                return read()
+            except (SystemExit, OSError, ValueError, KeyError, TypeError):
+                return None
+
+        rows = available(lambda: files(cfg, args))
+        saved = available(lambda: [r for r in private_context.catalogue(cfg) if _belongs(cfg, args, *r[1:])])
+        notes = available(lambda: awareness.notes(cfg, args))
         try:
             actions = action_rows(cfg)[0] if cfg.get("jira") else []
             count = len({(a["key"], a["kind"]) for a in actions if a["choice"] == "outstanding"})
-        except (SystemExit, OSError):
+        except (SystemExit, OSError, ValueError, KeyError, TypeError):
             count = "unavailable"
         try:
             coverage = health.inspect(cfg) if cfg.get("jira") else {}
@@ -162,15 +173,17 @@ def run(cfg, args):
                 coverage = {k: v for k, v in coverage.items() if k in relevant}
             pending = [item for item in health.concerns(cfg, coverage) if item.source in coverage] if coverage else []
             checks = len(pending)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (SystemExit, OSError, ValueError, KeyError, TypeError):
             checks = "unavailable"
         if not args.journey:
-            print(f"{count} outstanding actions, {sum(bool(n.get('follow_up')) for n in notes)} follow-ups, "
-                  f"{len(notes)} notes, {len(rows)} drafts, {len(saved)} saved questions or meetings, "
+            follow = sum(bool(n.get("follow_up")) for n in notes) if notes is not None else "unavailable"
+            print(f"{count} outstanding actions, {follow} follow-ups, "
+                  f"{size(notes)} notes, {size(rows)} drafts, {size(saved)} saved questions or meetings, "
                   f"{checks} unfinished checks.")
-            for label, _, _ in saved:
+            for label, _, _ in saved or []:
                 print(_safe(label))
         return saved, notes, rows, checks, count
+    rows = files(cfg, args)
     if args.action == "drafts":
         if not args.journey:
             for number, draft in enumerate(rows, 1):
