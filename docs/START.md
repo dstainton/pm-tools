@@ -1,6 +1,6 @@
 # Your first working session
 
-[Install the candidate from `main`](../INSTALL.md#development-version-on-main) · [Connect Jira](../README.md#set-it-up) · [Guide index](README.md)
+[Check the review build](../INSTALL.md#try-the-task-menu) · [Connect Jira](../README.md#set-it-up) · [Guide index](README.md)
 
 Type `pm` in a private terminal. To try a task before connecting, choose **Capture a thought**. Use **Return to saved work** to find the note in the same account and folder.
 
@@ -10,13 +10,13 @@ If a task is missing, choose **Find another task**. Type a slash and a word such
 
 1. Choose **Connect a project or change scope and sources**. Paste the project link and check the destination before agreeing to connect.
 2. Enter your email. Press [Enter] for private token entry or type the name of the variable supplied by your organization. The program checks access.
-3. If asked whether to learn commands, press [Enter] to see them or choose **No, keep them hidden**. An earlier choice carries over. To change it later choose **Change or update settings**, then **Show or hide commands**.
-4. Review the connection. Approve saving only if the project and sign-in method are correct. A settings update before connection keeps your personal choices. Check locations even before connection under **Change or update settings**. Type `/storage` and choose **Check settings and storage locations**.
+3. If asked whether to learn commands, press [Enter] to see them or choose **No, keep them hidden**. An earlier choice carries over. To change it later choose **Manage settings and connections**, then **Show the commands pm-tools runs for me**.
+4. Review the connection. Approve saving only if the project and sign-in method are correct. A settings update before connection keeps your personal choices. Check locations even before connection under **Manage settings and connections**. Type `/storage` and choose **See where settings and work are stored**.
 5. Stop there or approve a local assessment. Choose **Add a product** if useful, then **Add a workstream**. Check membership and approve the daily list to open Today. At the setup menu [Enter] finishes setup.
 
 The shortcuts `pm setup` and `pm setup --guided` also start this journey.
 
-To personalize this profile, choose **Try, change, or schedule a working role** in `pm` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
+To personalize this profile, choose **Change my working role** in `pm` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
 
 ## Continue from the last saved step
 
@@ -53,7 +53,7 @@ If no local AI server answers, start an approved server and choose **[R]** to sc
 
 ## Restore sign-in
 
-In `pm` choose **Change or update settings**, then **Manage sign-ins and move passwords out of settings**. The shortcut is `pm signin`. In guided Doctor you can also press [S].
+In `pm` choose **Manage settings and connections**, then **Manage sign-ins and move passwords out of settings**. The shortcut is `pm signin`. In guided Doctor you can also press [S].
 
 For a new secret, select private entry. Check the service, account and address before agreeing to a read. After a successful check approve saving the reference. Windows uses Credential Manager, macOS uses Keychain and Linux needs an unlocked Secret Service. If access fails, unlock the store or ask IT for an approved environment variable.
 
@@ -83,7 +83,7 @@ If an explicit file is missing, restore its path. [Check the settings location](
 
 ## Start each day
 
-Choose **Review my day** in `pm`. Select scope, read the priorities, and check omissions. Choose **Review a saved daily action** later to inspect an exact change. Each new daily list reserves new numbers. The direct read is `pm today --plain`.
+Choose **Review today’s priorities and follow-ups** in `pm`. Select scope, read the priorities, and check omissions. Choose **Review a saved daily action** later to inspect an exact change. Matching suggestions keep their numbers. Check the separate Today and triage lists. The direct read is `pm today --plain`.
 
 ## Remember something
 
@@ -95,4 +95,4 @@ Choose **Investigate a decision**. Enter the subject and optionally a private na
 
 ## Prepare and report
 
-Choose **Prepare a private meeting brief** for your own questions. Choose **Prepare an update** for an audience draft. Review saved files and recipients separately. [Everyday work](EVERYDAY.md) · [Role guides](roles/README.md) · [Optional inference](../INSTALL.md#local-model)
+Choose **Prepare a meeting brief** for your own questions. Choose **Prepare an update** for an audience draft. Review saved files and recipients separately. [Everyday work](EVERYDAY.md) · [Role guides](roles/README.md) · [Optional inference](../INSTALL.md#local-model)

@@ -25,9 +25,15 @@ The overview shows up to three distinct next actions. Urgent source recovery tak
 
 [Manage working roles](JOURNEYS.md#choose-your-working-role) with `pm role`. `--once` opens one overview. `--usual` saves `perspective`. Supplying `--starts` or `--ends` creates temporary coverage. One optional `acting_role` string stores the role identifier, local start date, and inclusive end date or `open`. Cancellation writes `none`. No timer runs. `--yes` explicitly approves a fully specified settings change. The setting `role` still selects a default reporting profile.
 
+Use `pm task find` to browse by purpose and `pm task help` for offline help. `pm task settings` shows the current values, six at a time. `pm setup --change audience` changes the usual update audience. The older `role` setting still takes precedence over `audiences.default`. Use `pm coverage --project=APS` to check one Jira space. Unclaimed issues have no matching workstream. A workstream without a product still has its own membership rules.
+
+`pm task overview --product JUN --since 2026-12-01` prepares Product management Markdown. `pm task summary` and `pm overview` read local state. [Return to saved work](JOURNEYS.md#return-to-saved-work) covers filters and versioned copies.
+
 ## Review proposals safely
 
-`pm triage --workstream RT` reserves fresh numbers. Use the same profile, folder, and scope to apply one. For example, if the displayed number is 7, `pm triage --workstream RT --apply 7 --dry-run` previews it. A stale, replaced, ambiguous, or attempted selection requires a new review. A queue and a daily list have separate counters.
+`pm triage --workstream RT` retains numbers for matching proposals. Use the same profile, folder, and scope to apply one. For example, if the displayed number is 7, `pm triage --workstream RT --apply 7 --dry-run` previews it. A stale, replaced, ambiguous, or attempted selection requires a new review. A queue and a daily list have separate counters.
+
+`pm task action -w RT` opens saved suggestions. For example, if Today shows 18, `pm saved actions 18 -w RT --from-list today --decision later --until 2027-01-15` saves a reminder. Choose a future date. Other choices are `handled`, `dismiss` and `outstanding` without a date. These commands affect personal review only. For a Jira proposal, use the original list and number. A live check precedes the preview and another follows approval.
 
 `pm refine --facts --workstream RT` prepares a worksheet. Earlier unbound worksheets remain readable. Compare them with a new worksheet before applying edits. With several revisions, use the draft picker or supply `--worksheet` with the exact path and a single workstream on `pm refine --apply`. Keep the original reference and headings. Only allowed fields with real values can be proposed. An uncertain or partial send leaves attempted items recorded. Verify the audit and Jira before preparing further changes.
 
@@ -45,7 +51,7 @@ Use `pm doctor` to identify missing settings and next steps. Project-only checks
 
 ### Keeping your token out of the file
 
-Use [the sign-in guide](START.md#restore-sign-in) for each service. SharePoint and Teams use a matching environment variable. They have no live sign-in test here. Prefer **Manage sign-ins** under **Change or update settings**. `pm signin` offers verification, replacement, approved migration from a file and removal of stored entries. A `${STORE:…}` reference belongs to this settings path, service, account and destination. Moving a profile or changing those fields can require a new sign-in. Never copy a reference between services. Unlock the operating system store or use a variable. Secret flags `--token` and `--model-api-key` are refused. Use `--token-env` or `--model-api-key-env` with a name only. Keep environment references for approved automation and integrations without interactive sign-in. Protect the settings file itself against edits that change destinations.
+Use [the sign-in guide](START.md#restore-sign-in) for each service. SharePoint and Teams use a matching environment variable. They have no live sign-in test here. Prefer **Manage sign-ins** under **Manage settings and connections**. `pm signin` offers verification, replacement, approved migration from a file and removal of stored entries. A `${STORE:…}` reference belongs to this settings path, service, account and destination. Moving a profile or changing those fields can require a new sign-in. Never copy a reference between services. Unlock the operating system store or use a variable. Secret flags `--token` and `--model-api-key` are refused. Use `--token-env` or `--model-api-key-env` with a name only. Keep environment references for approved automation and integrations without interactive sign-in. Protect the settings file itself against edits that change destinations.
 
 Any setting can read its value from your computer's environment instead of
 the file. Write it like this:
@@ -324,7 +330,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm role` | Try a working role, set a default, cover a colleague, or return early. |
 | `pm today` | Your morning screen. [Current matters](EVERYDAY.md#current-matters) are read only. `--all` includes private follow-up text, details, mentions and new bugs. |
 | `pm changes` | Compare the current selection with its own last catch-up. `--since` and `--sprint` do not move that memory. |
-| `pm do 17` or `pm today --do 17` | Recheck a number from today’s latest successful list in this profile. Add `--dry-run` for preview only. New lists reserve new numbers, so gaps are normal. |
+| `pm do 17` or `pm today --do 17` | Recheck a number from Today in this profile after a successful check. Add `--dry-run` for preview only. A changed proposal gets a fresh number. Gaps are normal. |
 | `pm show KEY` | One ticket on screen. |
 | `pm note "..."` | Saves a quick note for later. |
 | `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
@@ -425,7 +431,7 @@ set with `--section confluence`. `pm update` takes `--config FILE`.
 | Record of Jira writes and delivery attempts | `~/.pm-tools/write-log.jsonl` |
 | Triage actions and counter | `~/.pm-tools/triage.json` and `triage.json.numbers` unless `triage.state_file` overrides the path |
 | Saved draft references and proposal history | `drafts/` under `state.local_path`, separated by profile |
-| Daily actions, counter, and attempted writes | `~/.pm-tools/today.json` and `today.json.numbers`. Back up both. |
+| Daily actions, counter, and attempted writes | `~/.pm-tools/today.json` and `today.json.numbers`. Keep these with triage, the audit log and the profile’s `action-choices-*` files. |
 | Catch-up history | `~/.pm-tools/changes.json` and separate files with suffixes for filtered views |
 | Private questions and meetings | `~/.pm-tools/private/saved-NAME.json`. Forget separately after purging evidence. |
 | Report comparisons | `report_state.json` and profile variants under the output directory |

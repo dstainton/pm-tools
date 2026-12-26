@@ -13,10 +13,10 @@ pm-tools helps delivery teams turn Jira work, project documents and personal rem
 
 ## Install
 
-**Choose a version first.** The menu and sign-in instructions below describe the unpublished **0.19.0rc1 candidate** on `main`. Other builds can have the same version number. Check the selected commit.
+**Choose a version first.** The menu and sign-in instructions below describe the unpublished **0.19.0rc1 candidate**. The [guided work changes](INSTALL.md#try-the-task-menu) require this revision. Other builds can have the same version number. Check the selected commit.
 
 - **Published 0.18.0**. Use the [standard installer](INSTALL.md#what-you-need). Start with `pm help`. This release predates the task menu.
-- **Try the menu**. With permission to test development software, [install from `main`](INSTALL.md#development-version-on-main) on Windows, macOS or Linux.
+- **Try the menu**. With permission to test development software, [check the build first](INSTALL.md#try-the-task-menu) on Windows, macOS or Linux.
 - **Already installed?** [Protect your data and select an update](INSTALL.md#update-an-existing-installation). Check for a downgrade before approving.
 
 You need Python 3.9 or later, a private account and permission to install software. For project work, have your Jira Cloud project link and approved sign-in ready. You can capture a thought without Jira. Local artificial intelligence (AI) is optional.
@@ -41,13 +41,13 @@ Your role puts likely tasks first. General shows a mix. Choose **Find another ta
 
 | Your work | Try this task | What to check |
 |---|---|---|
-| [Product Manager](docs/roles/product-manager.md) | Review my day | Commitments and numbered actions |
+| [Product Manager](docs/roles/product-manager.md) | Review today’s priorities and follow-ups | Commitments and numbered actions |
 | [Business Analyst](docs/roles/analyst.md) | Prepare for refinement | Missing criteria and proposed edits |
 | [Scrum Master](docs/roles/scrum-master.md) | Prepare for Daily Scrum | Recent movement and blockers |
 | [Developer](docs/roles/developer.md) | Inspect an issue | Your assignment, its parent and dependencies |
 | [Service Designer](docs/roles/service-designer.md) | Investigate a decision | Citations, conflicting accounts and unanswered questions |
 
-Choose **Change or update settings** to set your role, cover a colleague or manage sign-ins. By default you see the commands pm-tools runs for you. You can try them later or choose **Show or hide commands** to turn them off. For example, `pm overview` shows saved information without collecting new data. `pm today` checks the day’s work and replaces earlier action numbers.
+Choose **Manage settings and connections** to set your role, cover a colleague or manage sign-ins. By default you see the commands pm-tools runs for you. You can try them later or choose **Show the commands pm-tools runs for me** to turn them off. For example, `pm overview` shows saved information without collecting new data. `pm today` checks the day’s work and rechecks matching actions. Use `pm task saved` to return to actions, follow-ups, notes, files, questions, meeting choices and unfinished checks.
 
 ## Find answers and use AI
 
@@ -57,7 +57,7 @@ Search works by matching words and links. You can separately authorize local AI 
 
 ## Help and next steps
 
-Choose **Get help with commands** for offline help. For missing access choose **Repair access**. After an interrupted change, check the original before retrying.
+Choose **Get help** for offline help. For missing access choose **Repair access**. After an interrupted change, check the original before retrying.
 
 [All guides](docs/README.md) · [Choose a task](docs/JOURNEYS.md) · [Commands and storage](docs/REFERENCE.md) · [Local AI](INSTALL.md#local-model) · [Uninstall](INSTALL.md#uninstall)
 

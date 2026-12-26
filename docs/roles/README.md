@@ -1,8 +1,8 @@
 # Choose a workflow
 
-The task menu is in the [unpublished candidate on `main`](../../INSTALL.md#development-version-on-main). For published 0.18.0, start with `pm help`.
+The task menu is in the [unpublished review build](../../INSTALL.md#try-the-task-menu). For published 0.18.0, start with `pm help`.
 
-Type `pm` to see tasks for your role. Choose **Find another task** for anything off the first page. For a saved overview without live checks use `pm overview`. General works without a saved role. Choose **Try, change, or schedule a working role** for a one-time view, a usual role, or temporary cover. [Working roles and dates](../JOURNEYS.md#choose-your-working-role) explains `pm role back`. Use the original profile and folder on return.
+Type `pm` to see tasks for your role. Choose **Find another task** for anything off the first page. For a saved overview without live checks use `pm overview`. General works without a saved role. Choose **Change my working role** for a one-time view, a usual role, or temporary cover. [Working roles and dates](../JOURNEYS.md#choose-your-working-role) explains `pm role back`. Use the original profile and folder on return.
 
 [Guide index](../README.md) · [Connect Jira and add a workstream](../../README.md#set-it-up)
 
@@ -28,6 +28,5 @@ The overview keeps urgent recovery visible. It can withhold the usual live comma
 - [Partners](partner.md) · Read a narrower update covering work approved for that audience.
 
 Recipients need only the reviewed file. The person preparing it checks coverage, content, and permission to share.
-Use `pm report --facts` for factual output. To change default help and reporting, choose **More options**
-in `pm setup --guided`, then **Choose default help and report style**. A one-time `--audience` overrides that choice.
+Use `pm report --facts` for factual output. For the usual report audience, choose **Manage settings and connections** and **Choose the usual audience for updates**. A one-time `--audience` overrides that choice.
 The Scrum Master workflow uses existing commands. No separate role setting is required.

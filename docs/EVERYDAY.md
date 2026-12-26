@@ -1,6 +1,6 @@
 # Everyday commands
 
-Type `pm` and choose **Review my day**, **Catch up on changes**, or **Triage issues**. Daily priorities and saved commitments can predate the comparison period. Triage has its own numbers. Select the proposal, check the exact payload, and decline or approve. A changed, ambiguous, or replaced action requires a fresh review.
+Type `pm` and choose **Review today’s priorities and follow-ups**, **Catch up on changes**, or **Review issues that need attention**. Daily priorities and saved commitments can predate the comparison period. Triage has its own numbers. Select the proposal, check the exact payload, and decline or approve. A changed, ambiguous, or replaced action requires a fresh review.
 
 For a team meeting choose **Prepare for Sprint Planning**, **Prepare for refinement**, or **Prepare for Daily Scrum**. Each produces its own result. [Find the outcome you need](JOURNEYS.md) or use the direct commands below.
 
@@ -17,7 +17,7 @@ Choose **Capture a thought** or **Capture a commitment or follow-up** to save so
 
 After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` for a workstream or `pm assess` for a project.
 
-- `pm today` each morning. Use `pm do 17` only if 17 is the action on your latest list. `pm changes` shows changes since your last catch-up for that selection. A new product or workstream subset starts from the existing full comparison if available, then keeps its own date. It leaves the full comparison unchanged. If an older filtered run may have moved the shared date, use `pm changes --since YYYY-MM-DD` from the last known full review. `--since` and `--sprint` do not move comparison memory.
+- `pm today` each morning. Use `pm do 17` only after checking the saved Today action numbered 17. `pm changes` shows changes since your last catch-up for that selection. A new product or workstream subset starts from the existing full comparison if available, then keeps its own date. It leaves the full comparison unchanged. If an older filtered run may have moved the shared date, use `pm changes --since YYYY-MM-DD` from the last known full review. `--since` and `--sprint` do not move comparison memory.
 - `pm lint` prints the findings, then writes the file. Severity is a word (`Error`, `Warn`, `Review`).
 - `pm ready` is the team's working agreement, as a pass or a fail.
 - `pm refine` is the queue for titles, criteria, and estimates.
@@ -35,7 +35,7 @@ The [personal summary](#check-assignments-and-blockers) uses the selected sprint
 
 Start with `pm today`. Use the number shown beside an action. Check the separate current matters before reading recent movement. A Jira target on a numbered action is the recorded date. The proposed change still needs review. A blocking link identifies both tickets even when neither has a Blocked label. An unconfirmed link records the relationship. Check the named tickets in Jira before treating it as an outstanding blocker. Either endpoint can need verification. The view uses the configured workstream queries and accessible links. It cannot establish that every commitment is recorded.
 
-Wait for the daily list to finish before using its numbers. Each run reserves new numbers, so gaps are normal. If another run replaces your list, review the new list before acting. Never substitute the same position in a new list. The screen or JSON must print successfully before pm-tools replaces the action list. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
+Wait for the daily list to finish before using its numbers. Matching actions keep their numbers. Changed or recurring conditions receive fresh numbers. Check the current selection and scope before acting. Never substitute the same position in a new list. The screen or JSON must print successfully before pm-tools replaces the action list. If the run stops or saving fails, the previous selections remain. Fix any reported storage problem and run `pm today` again before acting. For JSON, check that the command exited successfully.
 
 The screen shows up to two additional dates, links, risks, decisions and follow-ups each. Use `pm today --all` for the remaining retrieved items and Confluence references. The catalogue limit still applies. Leadership requests and urgent deadlines appear ahead of lower priority entries within their groups. Check missing sources directly. Use `--refresh` for operational reads and `pm knowledge status` for the separate local snapshot. The daily screen itself never synchronizes or searches knowledge. Run `pm knowledge sync --source jira` separately only when authorized to index Jira. `--json` stays actions only.
 
