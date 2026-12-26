@@ -613,10 +613,10 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             f"  {action['n']:<2} {key} {_short(action['summary'])}{loc}")
         lines.append(f"     {action['tags']}")
         lines.append(f"     {action['description']}")
-        if bundle.get("changes", {}).get(action["key"]):
-            lines.append("     " + bundle["changes"][action["key"]])
         if action.get("url") and not links:
             lines.append("     " + action["url"])
+        if bundle.get("changes", {}).get(action["key"]):
+            lines.append("     " + bundle["changes"][action["key"]])
     for key, change in bundle.get("changes", {}).items():
         if change.startswith("Closed"):
             lines.append("  " + key + " | " + change)
@@ -652,6 +652,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         key = _issue_cell(card.get("key"), card.get("url"), 8, links)
         lines.append(
             f"  {key} {arrow}{who}{stamp}  {_short(card.get('summary'), 40)}")
+        if card.get("url") and not links:
+            lines.append("  " + card["url"])
     lines.append("")
 
     aging_rows, aging_total = aging
@@ -782,7 +784,8 @@ def run_today(cfg, args):
         record = _retain(cfg, args, bundle, actions, started)
         if not getattr(args, "all", False):
             actions = [a for a in actions if bundle["choices"][a["key"]] == "outstanding"]
-        actions.sort(key=lambda a: bundle["changes"].get(a["key"]) == "Rechecked" and a["kind"] != "overdue")
+        actions.sort(key=lambda a: bundle["changes"].get(a["key"]) == "Rechecked"
+                     and a["kind"] not in ("blocked", "overdue"))
         bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
                                                      getattr(args, "workstream", None)))) or "All configured workstreams"
         bundle["guide"] = "Ongoing needs. Movement is separate from your catch-up history."
@@ -943,6 +946,10 @@ def run_do(cfg, args, *, expected=None):
     resources.check(path, revision)
     print("Jira account", cfg["jira"].get("email"), "|", action.get("url"))
     print("Verified today for " + ", ".join(saved["scope"]))
+    if action["kind"] == "overdue":
+        print("Current deadline | " + action["tags"])
+    elif action["kind"] == "unassigned":
+        print("Current assignee | Unassigned")
 
     def reserve(approved):
         with resources.guard(path, "daily actions"):

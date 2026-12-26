@@ -99,6 +99,8 @@ def render(reports, links=False):
         for issue in unclaimed:
             key = render_core.issue_cell(issue.get("key"), issue.get("url"), 8, links)
             lines.append(f"  {key} {issue.get('summary') or ''}")
+            if not links and issue.get("url"):
+                lines.append("  " + issue["url"])
         lines.append("")
         overlap = report["overlap"]
         lines.append(f"Claimed by more than one workstream ({len(overlap)})")
@@ -109,6 +111,8 @@ def render(reports, links=False):
             lines.append(
                 f"  {render_core.issue_cell(issue.get('key'), issue.get('url'), 8, links)} "
                 f"{issue.get('summary') or ''}  ({owners})")
+            if not links and issue.get("url"):
+                lines.append("  " + issue["url"])
         lines.append("")
         unused = report["unused"]
         lines.append(f"Components no workstream names ({len(unused)})")

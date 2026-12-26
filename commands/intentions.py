@@ -30,6 +30,11 @@ def resume(cfg, scope=()):
     if kind in ("inbox", "drafts", "notes"):
         return tasks.drafts(cfg, scope) if kind == "drafts" else tasks.notes(cfg, kind == "notes", work)
     if kind == "health":
+        if not checks:
+            print("No unfinished checks in the selection.")
+            return
+        if work and not maintenance.consent("Open diagnostics for the whole profile?"):
+            return
         return maintenance.invoke(cfg, "doctor", "--guided")
     label, name, saved_kind = maintenance.choose("Saved privately. Reopening rechecks current evidence.",
                                                   [(row[0], row) for row in saved])

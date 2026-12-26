@@ -477,6 +477,8 @@ def context(issue, cfg):
         lines.append(f"- {key} dependencies unverified")
     for link in issue.get("links", []):
         other = link.get("key") or "unknown target"
+        if link.get("key"):
+            other = render.markdown_link(other, link.get("url") or render.browse_url(cfg, other))
         status = link.get("status_category") or "status unverified"
         lines.append(f"- {key} {link.get('relation') or 'linked to'} {other} ({status})")
     return lines
@@ -507,7 +509,8 @@ def membership(cfg):
                          f"Unclaimed: {len(unclaimed)}. Overlap: {len(shared)}.")
             for label, rows in (("Unclaimed", unclaimed), ("Overlap", shared)):
                 if rows:
-                    lines.append(f"{label} (first 10): " + ", ".join(rows[:10]))
+                    lines.append(f"{label} (first 10): " + ", ".join(
+                        render.markdown_link(k, render.browse_url(cfg, k)) for k in rows[:10]))
             if not result["complete"]:
                 lines.append("Incomplete project inventory. Counts cover retrieved keys only.")
         except Exception:

@@ -168,7 +168,7 @@ PROJECT_COMPONENTS = {"APS": ["Secure Data Exchange", "API Platform",
 
 def pages():
     return [
-        {"id": "1001", "space": "SDX", "labels": ["decision"],
+        {"id": "1001", "space": "SDX", "labels": ["decision", "needs-pm"],
          "title": "Decision: certificate rotation cadence",
          "body": "Rotate every 90 days, automated from October.",
          "when": stamp(1)},

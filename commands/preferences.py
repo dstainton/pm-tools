@@ -94,7 +94,34 @@ def show(cfg, words):
         action = words[0]
         if action == "knowledge":
             action += " " + next((w for w in words if w in ("ask", "resume", "forget", "show")), "")
-        print(f"Running {action.strip()} for you. Private details or approval withheld. This is not a complete command.")
+        print("\nRunning this pm-tools command for you")
+        # Show only the command actually dispatched. Values entered at the
+        # prompt stay out of shell history. Do not teach an approval override.
+        if "--yes" in words or action not in ("brief", "saved", "knowledge ask"):
+            print(f"  {action.strip()} (private arguments withheld)")
+            return
+        masked = {"--for": "Meeting", "--topic": "Question", "--save": "New name",
+                  "--save-private": "New name", "--note": "Note number", "--reopen": "Saved name"}
+        parts = ["pm"]
+        if cfg.get("_config_path") and not automatic(cfg["_config_path"], words[0]):
+            parts.extend(["--config", "(Read-Host 'Settings path')"])
+        previous = None
+        for index, word in enumerate(words):
+            flag, sep, value = word.partition("=")
+            if action == "knowledge ask" and index == len(words) - 1:
+                parts.append("(Read-Host 'Question')")
+            elif previous == "--reopen":
+                parts.append("(Read-Host 'Saved name')")
+            elif flag in masked and sep:
+                parts.append("('" + flag + "=' + (Read-Host '" + masked[flag] + "'))")
+            elif (word.startswith(private_flags) and word != "--reopen") or not re.fullmatch(r"[\w./:=+,-]+", word):
+                print(f"  {action.strip()} (private arguments withheld)")
+                return
+            else:
+                parts.append(word)
+            previous = word
+        print("PowerShell equivalent with private prompts. Private values withheld.")
+        print("  " + " ".join(parts))
         return
     args = ["pm"]
     path = cfg.get("_config_path")

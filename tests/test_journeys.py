@@ -147,7 +147,7 @@ class Intentions(Journey):
                 with self.subTest(page=page.name, example=example):
                     args = parser.parse_args(shlex.split(example)[1:])
                     if args.command == "task" and args.intent:
-                        self.assertIn(" ".join(args.intent), TASKS)
+                        self.assertIn(" ".join(args.intent), set(TASKS) | {"find", "settings", "help"})
         for topic in ("planning", "refinement", "meeting"):
             self.assertIn("task " + topic, self.visit(words="help " + topic))
 

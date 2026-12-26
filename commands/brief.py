@@ -272,6 +272,8 @@ def gather(cfg, audience_name, window=None, author=True):
     if privacy:
         found = report._report_registers(cfg, found, reserved)
         cfg["_register_memory"] = registers.snapshot(found)
+    if cfg.get("_draft_audience"):
+        found = [report.attributed(record, cfg["_draft_audience"]) for record in found]
     for section in sections:
         docs = section["pages"]
         section["documents"] = [p for p in docs if str(p["page_id"]) not in registered]
@@ -489,7 +491,10 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
                 if k in ("overdue", "blocked")]
         needed = [(k, i) for k, i in section["needs"]
                   if k not in ("overdue", "blocked")]
-        lines.append("### What you owe the room")
+        focus = {"work": "Blockers and next steps", "analyst": "Requirements and open questions",
+                 "developer": "Technical dependencies and blockers",
+                 "service-designer": "Research and service changes"}
+        lines.append("### " + focus.get(level, "What you owe the room"))
         lines.append("")
         if level == "leadership":
             overdue = sum(1 for kind, _issue in section["needs"] if kind == "overdue")
@@ -506,7 +511,7 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
                         f"- {_issue_ref(issue)}: {issue.get('summary')} "
                         f"({kind} — {today_cmd.describe_action(kind, issue)})")
         lines.append("")
-        lines.append("### What you need from the room")
+        lines.append("### Current issues to review")
         lines.append("")
         if not needed:
             lines.append("_Nothing waiting on this room._")
@@ -672,15 +677,19 @@ def run_prep(cfg, args):
     evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg.get("workstreams", [])])
     if privacy in ("leadership", "partner"):
         cfg = report._report_config(cfg, privacy)
+    cfg["_draft_audience"] = level
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
     text = render_prep(audience, sections, last, level, cfg=cfg)
     if privacy == "partner" and getattr(args, "publish", False):
         sys.exit("Partner meeting briefs are for internal preparation only.")
-    if window["explicit"] or window.get("start"):
-        text = text.replace("\n", f"\n\nPrepared {dt.date.today()} | {report_profiles.display_name(cfg, level)}"
-                            + f"\nPeriod | {window['label']} ({window['start']} to {window['end']})"
-                            + "\nCurrent status and outstanding matters are checked at preparation time.\n", 1)
+    label = window["label"]
+    if window["sprint_id"]:
+        from core import locations
+        label = locations.sprint(cfg, dict(name=label, id=window["sprint_id"]))
+    text = text.replace("\n", f"\n\nPrepared {dt.date.today()} | {report_profiles.display_name(cfg, level)}"
+                        + f"\nPeriod | {label} ({window['start']} to {window['end']})"
+                        + "\nCurrent status and outstanding matters are checked at preparation time.\n", 1)
     if getattr(args, "reopen", None):
         for line in text.splitlines():
             print(knowledge_cli._safe(line))

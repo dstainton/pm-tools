@@ -727,4 +727,5 @@ def run(cfg, args):
             print("Catch-up comparison saved for this scope.")
         else:
             print("Previous catch-up comparison unchanged.")
-    print(f"\nDone. Changes written to: {out_path}")
+    from core import locations
+    print("\nDone. Changes written to: " + locations.file(out_path, getattr(args, "plain", False)))

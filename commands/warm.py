@@ -44,12 +44,14 @@ def _prepare_report(cfg, author, privacy):
     from core import registers
     from core import window as window_core
     cfg = report_cmd._report_config(cfg, privacy)
-    state_path = output.place(
-        cfg, cfg["output"].get("state_file", "report_state.json"), None)
+    from core import audience
+    who = cfg.get("_draft_audience", privacy)
+    state_path = audience.state_path(cfg, who, None)
     previous = state.load_state(state_path)
     window = window_core.resolve(cfg, None, default_start=None, projects=[])
     found_registers, skip_ids = registers.gather(cfg, window, previous)
-    found_registers = report_cmd._report_registers(cfg, found_registers, skip_ids)
+    found_registers = [report_cmd.attributed(record, who)
+                       for record in report_cmd._report_registers(cfg, found_registers, skip_ids)]
     prepared = []
     streams = cfg["_workstreams"]
     for index, ws in enumerate(streams, 1):
@@ -89,12 +91,14 @@ def _warm_report(cfg, levels):
     """Cache the same section prompt `pm report` will send for each profile."""
     from commands import report as report_cmd
     from core import report_profiles
-    prepared_by_privacy = {}
+    prepared_by_audience = {}
 
-    def prepared_for(privacy):
-        if privacy not in prepared_by_privacy:
-            prepared_by_privacy[privacy] = _prepare_report(cfg, privacy == "pm", privacy)
-        return prepared_by_privacy[privacy]
+    def prepared_for(profile):
+        who = profile["id"]
+        if who not in prepared_by_audience:
+            prepared_by_audience[who] = _prepare_report(
+                dict(cfg, _draft_audience=who), profile["privacy"] == "pm", profile["privacy"])
+        return prepared_by_audience[who]
 
     cached = {}
     profiles = []
@@ -106,20 +110,21 @@ def _warm_report(cfg, levels):
     for profile in profiles:
         roles = report_profiles.sections(profile["id"])
         names = report_profiles.names_people(profile["id"])
-        key = (names, roles)
+        key = (profile["id"], names, roles)
         if not roles or key in cached:
             continue
-        prepared, groups = prepared_for(profile["privacy"])
+        prepared, groups = prepared_for(profile)
         cached[key] = (prepared, groups, _infer_sections(cfg, prepared, names, roles))
     for profile in profiles:
         if profile["id"] not in ("leadership", "partner"):
             continue
         names = False
         roles = report_profiles.sections(profile["id"])
-        if (names, roles) in cached:
-            prepared, groups, sections = cached[(names, roles)]
+        key = (profile["id"], names, roles)
+        if key in cached:
+            prepared, groups, sections = cached[key]
         else:
-            prepared, groups = prepared_for(profile["privacy"])
+            prepared, groups = prepared_for(profile)
             sections = [(ws, "") for ws, _row in prepared]
         report_cmd._audience_summaries(
             cfg, groups, prepared, sections, profile["privacy"])

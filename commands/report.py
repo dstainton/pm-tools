@@ -150,8 +150,36 @@ def _visible_issues(cfg, issues):
     return visible
 
 
+def requested(entry, who):
+    """Only a linked, explicit request can call for an audience decision."""
+    if not re.match(r"^https?://[^/\s]+/", entry.get("url") or ""):
+        return False
+    roles = {who, audience.file_label(who)}
+    for key, value in (entry.get("fields") or {}).items():
+        if str(key).strip().casefold() in {"needed from", "decision by", "input from", "escalate to"}:
+            if str(value).strip().casefold().replace(" ", "-") in roles:
+                return True
+    if who == "leadership" and report_render._marked_for(entry, who):
+        return True
+    tags = {str(tag).strip().casefold() for tag in entry.get("labels") or []}
+    return any({f"needs-{r}", f"{r}-needed", f"{r}-decision"} & tags for r in roles)
+
+
+def attributed(record, who):
+    if record["type"] != "decision":
+        return record
+    output = dict(record)
+    for field in ("catalog", "entries", "removed"):
+        output[field] = [item for item in record.get(field, []) if requested(item, who)]
+    output["total"] = len(output["catalog"])
+    return output
+
+
 def _report_pages(cfg, pages, reserved=None):
     privacy = cfg.get("_report_privacy")
+    who = cfg.get("_draft_audience")
+    if who:
+        pages = [p for p in pages if str(p.get("kind", "")).casefold() != "decision" or requested(p, who)]
     if cfg.get("_register_incomplete") and privacy in ("leadership", "partner"):
         # Unidentified register entries must never fall through to general summaries.
         pages = [p for p in pages if p.get("source") == "SharePoint"]
@@ -965,6 +993,7 @@ def run(cfg, args):
                             _report_cached=bool(getattr(args, "cached", False)),
                             _report_stream_filter=bool(getattr(args, "workstream", None)))
     cfg = model.optional_drafting(_report_config(cfg, privacy), args)
+    cfg["_draft_audience"] = who
     cfg["_products"] = [p for p, _ in product_core.group_workstreams(cfg, selected)]
     state_path = audience.state_path(cfg, who, args)
     expected = resources.revision(state_path)
@@ -991,7 +1020,7 @@ def run(cfg, args):
     found_registers, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
     register_memory = registers.saved_memory(cfg, found_registers)
     cfg.pop("_register_memory", None)
-    found_registers = _report_registers(cfg, found_registers, skip_ids)
+    found_registers = [attributed(record, who) for record in _report_registers(cfg, found_registers, skip_ids)]
     prepared = []
     total = len(selected)
     for index, ws in enumerate(selected, 1):

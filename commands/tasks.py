@@ -210,6 +210,9 @@ def _scope(cfg, args, interactive, key):
         projects = knowledge_sources.projects(cfg)
         if len(projects) > 1:
             args.project = choose("Which Jira space?", [(p, p) for p in projects])
+    if len(cfg["workstreams"]) == 1 and key in ("investigate", "risks", "meeting"):
+        args.workstream = cfg["workstreams"][0]["abbrev"]
+        print("Using only " + _safe(args.workstream) + ".")
     if len(cfg["workstreams"]) > 1:
         label = "All workstreams"
         if key in ("assignments", "issue"):

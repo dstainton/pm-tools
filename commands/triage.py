@@ -323,7 +323,8 @@ def run(cfg, args):
         print(render(actions, links=render_core.terminal_links()
                      and not render_core.plain_requested(args), cfg=cfg, args=args), flush=True)
         today_cmd.save_actions(path, record, expected=previous)
-        print(f"\nActions saved to {path}.")
+        from core import locations
+        print("\nActions saved to " + locations.file(path, getattr(args, "plain", False)))
         return [dict(a, route="triage", choice="outstanding") for a in actions]
     revision = resources.revision(path)
     if getattr(args, "selection", None):
@@ -333,6 +334,8 @@ def run(cfg, args):
     actor = saved.get("actor") or today_cmd.daily_actor(cfg)
     history.reserve(cfg, actor, item)
     print("Jira account", cfg["jira"].get("email"), "|", item.get("url"))
+    if item["kind"] in ("unassigned", "new-bug", "overdue"):
+        print("Current values | " + item["tags"])
     preview = dict(item["preview"])
     for field in ("key", "summary", "kind"):
         preview.setdefault(field, item[field])

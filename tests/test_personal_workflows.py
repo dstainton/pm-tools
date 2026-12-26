@@ -116,10 +116,12 @@ class PersonalTests(unittest.TestCase):
                 dict(page_id="33", title="Public decision"),
                 dict(page_id="34", title="Check APP-2")]
         for page in docs:
-            page.update(kind="decision", version="1", body_text=page["title"])
+            page.update(kind="decision", version="1", body_text=page["title"],
+                        url="https://wiki.example/pages/" + page["page_id"], labels=page.get("labels", []) + ["needs-leadership"])
         entries = [dict(page_id="71", title="Secret entry", status="Open", labels=["staff"]),
                    dict(page_id="72", title="Secret restriction", status="Open", restricted=True),
-                   dict(page_id="73", title="Public entry", status="Open")]
+                   dict(page_id="73", title="Public entry", status="Open", url="https://wiki.example/pages/73",
+                        fields={"Needed from": "Leadership"})]
         record = dict(type="decision", scope={}, root=dict(page_id="70"), name="Register",
                       catalog=entries, entries=entries, total=3)
         args = self.parse(["brief", "--for", "Board", "--audience", "leadership", "--publish", "--documents"])

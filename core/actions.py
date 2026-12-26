@@ -86,7 +86,11 @@ def reconcile(previous, record, observations, allocate):
         row["n"] = None
     for number, old in sorted(list(prior.items()), key=lambda pair: int(pair[0])):
         context, row = old["context"], old["row"]
-        if context.get("owner") != owner or context.get("actor") != actor or row.get("workstream") not in scope:
+        if context.get("owner") != owner or row.get("workstream") not in scope:
+            continue
+        if not actor and old["status"] == "active":
+            old["status"] = "unverified"
+        if context.get("actor") != actor:
             continue
         key = row["key"]
         new = current.get(key)
@@ -94,10 +98,12 @@ def reconcile(previous, record, observations, allocate):
             if new:
                 changes[key] = f"Recurrence after #{number}"
             continue
-        if not complete or key not in observations:
+        if not complete or key not in observations or (new and not new.get("verified")):
             old["status"] = "unverified"
-            if new and new["n"] is None and row["kind"] == new["kind"] and row.get("source") == new.get("source"):
+            if new and new["n"] is None and row["kind"] == new["kind"]:
                 new["n"] = row["n"]
+                new["verified"] = False
+                new["last_verified"] = row.get("last_verified", context.get("date"))
                 del prior[number]
             continue
         if new is None:
@@ -107,11 +113,9 @@ def reconcile(previous, record, observations, allocate):
             else:
                 old["status"] = "unverified"
             continue
-        if not new.get("verified"):
-            old["status"] = "unverified"
-            continue
-        if (row["kind"] == new["kind"] and row.get("source") == new.get("source")
-                and new["n"] is None):
+        if (row["kind"] == new["kind"] and new["n"] is None
+                and (row.get("source") == new.get("source")
+                     or (not row.get("verified") and row.get("revision") == new.get("revision")))):
             new["n"] = row["n"]
             del prior[number]
             changes[key] = "Rechecked"
@@ -132,7 +136,8 @@ def visible(cfg, record, actor):
                 or row.get("workstream") not in selected or item["status"] in ("closed", "replaced")):
             continue
         verified = item["status"] == "active" and context.get("complete") and row.get("verified")
-        yield dict(row, checked=context["date"], available=bool(verified),
+        verified = verified and not row.get("attempted") and context["date"] == str(dt.date.today())
+        yield dict(row, checked=row.get("last_verified") or context["date"], available=bool(verified),
                    choice=disposition(cfg, actor, row))
 
 

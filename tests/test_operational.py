@@ -69,11 +69,12 @@ class Memory(unittest.TestCase):
             cfg = dict(state=dict(local_path=d), _workstreams=[])
             inbox.run_note(cfg, parse(["note", "Ask supplier"]))
             inbox.run_inbox(cfg, parse(["inbox", "edit", "1", "--review", "2099-01-02"]))
-            def screen():
-                return " ".join(awareness.daily(cfg, parse(["today", "-p", "P"]),
+            def screen(*scope):
+                return " ".join(awareness.daily(cfg, parse(["today", *scope]),
                                                 {"open_items": []}, [], ""))
             self.assertNotIn("Follow-up #1", screen())
             inbox.run_inbox(cfg, parse(["inbox", "edit", "1", "--due", "2020-01-01"]))
+            self.assertNotIn("Global reminders", screen("-p", "P"))
             self.assertIn("Global reminders", screen())
             self.assertIn("Overdue", screen())
             self.assertNotIn("supplier", screen())
