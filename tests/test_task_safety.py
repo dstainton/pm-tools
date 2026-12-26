@@ -70,7 +70,7 @@ class Preparation(Journey):
             issue["story_points"] = 2
         text = self.visit(words="ready --plan --refresh")
         self.assertIn("Selection: 8 items | 16 known points | 14 ready points", text)
-        self.assertIn("Blocked: 1 items | 2 known points", text)
+        self.assertIn("Blocked: 1 item | 2 known points", text)
         self.assertIn("Ready to plan: 7 item(s), 14 point(s)", text)
         self.assertIn("items per week", text)
         self.file.write_bytes(self.file.read_bytes().replace(b"max_results: 500", b"max_results: 2"))

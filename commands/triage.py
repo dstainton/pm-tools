@@ -65,6 +65,8 @@ def _mentioned(issue, me, within_days, jira_cfg, cfg=None):
     except Exception:                              # noqa: BLE001
         if jira_cfg.get("_require_complete_keys"):
             sys.exit("Cannot verify the current discussion. Check Jira before acting.")
+        if "_report_limits" in jira_cfg:
+            jira_cfg["_report_limits"].add("discussion")
         return False
     matched = None
     for comment in thread:
@@ -101,6 +103,8 @@ def _blocked_by_link(issue, jira_cfg, cfg=None):
     except Exception:                              # noqa: BLE001
         if jira_cfg.get("_require_complete_keys"):
             sys.exit("Cannot verify current dependencies. Check Jira before acting.")
+        if "_report_limits" in jira_cfg:
+            jira_cfg["_report_limits"].add("dependencies")
         return None
     for link in links:
         if _is_blocked_by(link, cfg):
@@ -213,7 +217,10 @@ def gather(cfg):
         actions.append({
             "n": n,
             "key": issue["key"],
-            "source": artifacts.digest([issue, me.get("accountId")]),
+            # Keep the legacy source fingerprint. The new completeness check is
+            # a separate precondition, not a Jira field.
+            "source": artifacts.digest([{k: v for k, v in issue.items() if k != "_daily_fields"},
+                                        me.get("accountId")]),
             "revision": artifacts.digest([issue.get("_record_id"), issue.get("updated")]),
             "verified": bool(issue.get("_record_id") and issue.get("updated") and me.get("accountId")
                              and issue.get("_daily_fields") and not issue.get("restricted")),
@@ -314,7 +321,23 @@ def run(cfg, args):
                       scope=[w["abbrev"] for w in cfg["_workstreams"]],
                       complete=bool(not getattr(args, "cached", False) and cfg.get("_actor") and not cfg["jira"]["_report_limits"]),
                       binding=proposals.identity(cfg), actions=actions)
-        changes = history.reconcile(previous, record, cfg.get("_seen", {}),
+        if ("owner" not in previous and previous.get("binding") == record["binding"]
+                and record["actor"] and record["complete"]):
+            # Only attach legacy proposals that match this account, scope and
+            # original evidence exactly. Keep all other numbers unavailable.
+            live = {a["key"]: a for a in actions if a["verified"]}
+            matched, other = [], {}
+            for old in previous.get("actions", []):
+                now = live.get(old["key"])
+                if now and not old.get("attempted") and now["source"] == old["source"] and now["kind"] == old["kind"]:
+                    matched.append(old)
+                else:
+                    other[str(old["n"])] = dict(row=old, status="unverified", context={})
+            previous_for_match = dict(previous, actions=matched, retained=other, owner=record["owner"],
+                                      actor=record["actor"])
+        else:
+            previous_for_match = previous
+        changes = history.reconcile(previous_for_match, record, cfg.get("_seen", {}),
                                     lambda rows: today_cmd._reserve_numbers(path, rows))
         for key, change in changes.items():
             if change != "Rechecked":
@@ -356,4 +379,5 @@ def run(cfg, args):
                 current["generation"] = history.generation(current)
             state.save_state(path, current)
 
-    return writes.apply_action(cfg, args, preview, before_send=reserve)
+    return writes.apply_action(cfg, args, preview, before_send=reserve,
+                               confirmed=lambda: history.reserve(cfg, actor, item, confirmed=True))

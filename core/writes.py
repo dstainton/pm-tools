@@ -147,7 +147,7 @@ class InboxWriteError(Exception):
     """A filing attempt reached Jira or its outcome cannot be confirmed."""
 
 
-def apply_action(cfg, args, action, *, before_send=None):
+def apply_action(cfg, args, action, *, before_send=None, confirmed=None):
     """Preview, confirm, send, log. Returns the response or None."""
     action = _fill_current_user(cfg, action)
     preview(action)
@@ -174,6 +174,8 @@ def apply_action(cfg, args, action, *, before_send=None):
             raise
         outcome = f"Jira created {created}." if created else "Jira returned no issue key."
         raise InboxWriteError(f"{outcome} Could not save the local write log.") from None
+    if confirmed:
+        confirmed()
     if action.get("kind") == "inbox-create":
         # Reserve None for a non-send. JSON null after POST has no usable key.
         return {} if result is None else result

@@ -1,6 +1,7 @@
 """Independent reads of private selections. Revalidate the selection before distribution."""
 from pathlib import Path
 from types import SimpleNamespace
+import os
 import re
 import sys
 
@@ -54,10 +55,9 @@ def action_rows(cfg, actor=None, route=None):
 
 
 def action_label(item):
-    from core import locations
     verified = "" if item["available"] else " | unverified, writes blocked"
     return _safe(f"{item['route']} #{item['n']} | {item['summary']} | {item['choice']} | "
-                 f"last check {item['checked']}{verified}") + " " + locations.link(item["key"], item.get("url"))
+                 f"last check {item['checked']}{verified}") + " " + locations.link(item["key"], item.get("url"), plain=True)
 
 
 def _belongs(cfg, args, name, kind):
@@ -88,7 +88,7 @@ def files(cfg, args):
         if args.companion and not item.get("companion"):
             continue
         if item["kind"] == "worksheet":
-            item["revision"] = resources.revision(item["path"])
+            item["revision"] = None if os.path.islink(item["path"]) else resources.revision(item["path"])
         rows.append(item)
     pin = artifacts.digest(rows)
     return [dict(item, selection=artifacts.digest([pin, index])) for index, item in enumerate(rows)]

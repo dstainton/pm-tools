@@ -91,7 +91,7 @@ def run(path, args):
     if not interactive and not args.yes:
         sys.exit("Review the role change in a terminal or explicitly confirm with --yes.")
     def save(key, value, message):
-        print(message)
+        print("Proposed change. " + message)
         if interactive and not maintenance.consent("Save this role change for this profile?"):
             print("Nothing changed.")
             return
@@ -107,13 +107,15 @@ def run(path, args):
         else:
             preferences.save(path, raw, key, value)
         print("Role settings saved.")
+        if key == "perspective":
+            print("Your usual role is now " + NAMES[value] + ".")
 
     if mode == "back":
-        return save("acting_role", "none", "Coverage cancelled. Working as " + NAMES[current.usual] + ".")
+        return save("acting_role", "none", "Cancel coverage and return to " + NAMES[current.usual] + ".")
     if mode == "usual":
         if current.cover:
             print("Existing coverage stays in effect for its scheduled dates.")
-        return save("perspective", name, "Your usual role is now " + NAMES[name] + ".")
+        return save("perspective", name, "Your usual role will be " + NAMES[name] + ".")
     if current.cover:
         if not getattr(args, "replace", False):
             sys.exit("An assignment already exists. Use pm role back with this profile first or review --replace.")

@@ -292,6 +292,8 @@ def _actions(cfg, ws, record, planned):
 
 def apply_sheet(cfg, args, ws, path):
     revision = resources.revision(path)
+    if getattr(args, "selection", None) and args.selection != revision:
+        sys.exit("The worksheet changed. Reopen it and review this revision.")
     ledger, record, planned = _read(cfg, ws, path)
     if not planned:
         print("No proposed values. Nothing sent.")

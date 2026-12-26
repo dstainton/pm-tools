@@ -305,7 +305,8 @@ def folders(cfg):
         print(cli._safe(name), locations.file(root["path"]))
         choices.append((" | ".join([name, root.get("purpose") or "Purpose unspecified",
                         root.get("workstream") or root.get("product") or root.get("project") or "All approved work",
-                        status.get("status", "not collected")]), i))
+                        status.get("status", "not collected"),
+                        str(status.get("indexed", 0)) + " indexed"]), i))
     choices.append(("Add a folder", None))
     index = choose("Knowledge folders", choices)
     remove = False

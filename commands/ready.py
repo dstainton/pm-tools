@@ -386,7 +386,8 @@ def render_plan(cfg, plan_rows, throughput=None):
         points = sum(facts[k]["points"] or 0 for k in keys)
         ready = sum(facts[k]["points"] or 0 for k in keys if facts[k]["status"] == "Ready")
         missing = sum(facts[k]["points"] is None for k in keys)
-        return f"{label}: {len(keys)} items | {points:g} known points | {ready:g} ready points | {missing} missing or conflicting"
+        noun = "item" if len(keys) == 1 else "items"
+        return f"{label}: {len(keys)} {noun} | {points:g} known points | {ready:g} ready points | {missing} missing or conflicting"
 
     lines.append(totals("Selection", facts))
     for status in labels:

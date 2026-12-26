@@ -98,7 +98,7 @@ class Planning(unittest.TestCase):
         text = ready.render_plan(dict(jira=dict(base_url="https://example.org")),
                                  [(dict(abbrev="API"), verdicts, items)], weeks)
         self.assertIn("Selection: 5 items | 10 known points | 5 ready points | 1 missing", text)
-        self.assertIn("Blocked: 1 items | 3 known points", text)
+        self.assertIn("Blocked: 1 item | 3 known points", text)
         self.assertIn("Needs refinement: 2 items | 2 known points", text)
         self.assertIn("Distinct completions: 43", text)
         self.assertEqual([0]*7 + [43], [row["done"] for row in weeks])
@@ -168,3 +168,70 @@ class SavedWork(Journey):
         self.assertEqual(inbox.read_bytes(), before)
         self.assertIn("meeting", self.visit(words="saved list -w SDX"))
         self.assertNotIn("Board", self.visit(words="saved list -w ITK"))
+
+
+class Compatibility(Journey):
+    def test_legacy_triage_can_be_previewed_and_rechecked(self):
+        self.visit(words="triage -w SDX")
+        path = Path("triage.json")
+        current = state.load_checkpoint(path)
+        legacy = {k: current[k] for k in ("date", "generated_at", "binding", "actions")}
+        for row in legacy["actions"]:
+            row.pop("revision")
+        state.save_state(path, legacy)
+        self.assertIn("Would PUT", self.visit(words="triage -w SDX --apply 1 --dry-run"))
+        self.visit(words="triage -w SDX")
+        self.assertEqual([r["n"] for r in state.load_checkpoint(path)["actions"]],
+                         [r["n"] for r in legacy["actions"]])
+
+    def test_missing_discussion_cannot_retire_a_condition(self):
+        import requests
+        with patch("core.sources.fetch_issue_links", side_effect=requests.Timeout):
+            self.assertIn("Incomplete triage", self.visit(words="triage -w SDX"))
+        with self.assertRaisesRegex(SystemExit, "Stale"):
+            self.visit(words="triage -w SDX --apply 1 --dry-run")
+
+    def test_software_targets_only_previewed_before_consent(self):
+        from commands import update
+        original = self.file.read_bytes()
+        with patch.object(update, "upgrade_code", return_value="preview") as upgrade:
+            for answers, expected in [(("1",), "release"), (("2",), "main"),
+                                      (("3", "feat/check"), "branch")]:
+                self.visit(*answers, "", words="task software")
+                self.assertTrue(upgrade.call_args.kwargs["dry_run"])
+                self.assertTrue(getattr(upgrade.call_args.kwargs["args"], expected))
+        self.assertEqual(upgrade.call_count, 3)
+        self.assertEqual(original, self.file.read_bytes())
+
+    def test_shared_decision_requires_link_and_explicit_request(self):
+        from commands import report
+        entry = dict(title="Request for Leadership", url="https://wiki.example/pages/53",
+                     fields={"Needed from": "Business analyst"})
+        self.assertFalse(report.requested(entry, "leadership"))
+        self.assertTrue(report.requested(entry, "analyst"))
+        self.assertFalse(report.requested(dict(entry, url=""), "analyst"))
+        self.assertFalse(report.requested(dict(entry, fields={}, labels=["no-leadership"]), "leadership"))
+
+    def test_reports_for_each_audience(self):
+        from core import audience
+        for who in tasks.AUDIENCES:
+            with self.subTest(audience=who):
+                self.visit(words=f"task report --audience {who} -w SDX --period comparison --facts --format both")
+                path, = Path().glob(f"update_sdx_{audience.file_label(who)}_*.md")
+                self.assertTrue(path.with_suffix(".json").is_file())
+                self.assertIn(path.name, self.visit(words=f"saved drafts --audience {who} -w SDX"))
+                if who != "pm":
+                    for file in (path, path.with_suffix(".json")):
+                        self.assertNotIn("A. Lee", file.read_text(encoding="utf8"))
+
+    def test_find_routes_to_every_task_without_running_a_search_result(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from commands import maintenance
+        for group, keys in enumerate(tasks.PURPOSES.values(), 1):
+            for i, key in enumerate(keys.split()):
+                answers = [str(group)] + ["m"] * (i // 6) + [str(i % 6 + 1)]
+                with self.subTest(task=key), redirect_stdout(StringIO()), patch("builtins.input", side_effect=answers), \
+                        patch.object(maintenance, "invoke", side_effect=AssertionError):
+                    self.assertEqual(tasks.find(), key)
+        self.assertIn("Results for planning", self.visit("/planning", "q", words="task find"))

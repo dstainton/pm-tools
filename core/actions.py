@@ -107,7 +107,8 @@ def reconcile(previous, record, observations, allocate):
                 del prior[number]
             continue
         if new is None:
-            if observations[key] == "clear":
+            complete_check = row["kind"] not in ("mention", "new-bug") or record.get("expanded", True)
+            if observations[key] == "clear" and complete_check:
                 old.update(status="closed", checked=record["date"])
                 changes[key] = f"Closed #{number}. The checked condition cleared."
             else:
@@ -141,14 +142,21 @@ def visible(cfg, record, actor):
                    choice=disposition(cfg, actor, row))
 
 
-def reserve(cfg, actor, row, *, commit=False):
+def reserve(cfg, actor, row, *, commit=False, confirmed=False):
     """One reservation per issue revision and operation across both review paths."""
     path = choices(cfg).with_suffix(".attempts")
     token = artifacts.digest([actor, row["key"], row.get("revision"), row["preview"]])
+    pending = "pending-" + identity(cfg, actor, row)
     with resources.guard(path, "attempts"):
         attempts = state.load_checkpoint(path)
-        if token in attempts:
+        if confirmed:
+            if attempts.get(pending) == token:
+                del attempts[pending]
+                state.save_state(path, attempts)
+            return
+        if token in attempts or pending in attempts:
             sys.exit("Already attempted. Reconcile the result in Jira and the write log before another change.")
         if commit:
             attempts[token] = str(dt.date.today())
+            attempts[pending] = token
             state.save_state(path, attempts)

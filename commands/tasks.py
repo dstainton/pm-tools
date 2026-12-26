@@ -328,8 +328,9 @@ def drafts(cfg, scope=()):
     if "--companion" in scope:
         return
     if row["kind"] == "worksheet":
-        if consent("Review Jira changes? Edit and save the displayed file first."):
-            return invoke(cfg, "refine", "--apply", "--workstream=" + row["scope"][0], "--worksheet=" + str(path))
+        if consent("Review Jira changes in this revision? Reopen the worksheet after any edits."):
+            return invoke(cfg, "refine", "--apply", "--workstream=" + row["scope"][0],
+                          "--worksheet=" + str(path), selection=row["revision"])
     elif row["kind"] == "report" and not row.get("limited", True) and consent("Review distribution destinations? No send until approval."):
         return invoke(cfg, "saved", "send", number, *pinned, selection=row)
     print("Draft retained. Nothing sent.")
@@ -437,6 +438,7 @@ def run(explicit, args):
             sys.exit("Open settings in a private terminal.")
         return preferences.settings(cfg)
     if key == "summary":
+        print("Saved overview. No service checks or comparison changes.")
         return invoke(cfg, "overview")
     if key == "software":
         if not interactive:
@@ -640,7 +642,9 @@ def _execute(cfg, args, key, interactive):
                 rows = invoke(cfg, "me", *flags)
                 if key == "assignments" or not rows:
                     return
-                issue = choose("Inspect an assignment", [(r["key"] + " " + r["summary"], r["key"]) for r in rows])
+                from core import locations
+                issue = choose("Inspect an assignment", [
+                    (locations.link(r["key"], r.get("url"), True) + " " + r["summary"], r["key"]) for r in rows])
         if issue.upper().rsplit("-", 1)[0] not in knowledge_sources.projects(cfg):
             sys.exit("Choose an issue in a configured project. No issue retrieved.")
         return invoke(cfg, "show", *scope, *common, "--", issue)

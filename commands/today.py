@@ -752,7 +752,8 @@ def _retain(cfg, args, bundle, actions, started):
     previous = state.load_checkpoint(path)
     observations = {}
     for issue in bundle["open_items"]:
-        if issue.get("_daily_fields") and issue.get("_record_id") and issue.get("updated") and not issue.get("restricted"):
+        if (issue.get("_daily_fields") and issue.get("_record_id") and _parse_datetime(issue.get("updated"))
+                and not issue.get("restricted") and issue.get("status_category") and issue.get("issuetype")):
             kind = classify_need(issue, bundle["opts"]["untouched_days"], cfg=cfg)
             observations[issue["key"]] = kind or "clear"
     changes = history.reconcile(previous, record, observations, lambda rows: _reserve_numbers(path, rows))
@@ -960,7 +961,8 @@ def run_do(cfg, args, *, expected=None):
             _attempt(path, token, reserve=True)
             history.reserve(cfg, saved["actor"], action, commit=True)
 
-    return writes.apply_action(scoped, args, preview, before_send=reserve)
+    return writes.apply_action(scoped, args, preview, before_send=reserve,
+                               confirmed=lambda: history.reserve(cfg, saved["actor"], action, confirmed=True))
 
 
 def run(cfg, args):
