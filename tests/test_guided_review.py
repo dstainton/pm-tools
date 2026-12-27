@@ -18,7 +18,7 @@ class Disclosure(Journey):
     def mixed(self):
         cfg = yaml.safe_load(self.file.read_bytes())
         cfg["products"].append(dict(name="HiddenProduct", abbrev="ST"))
-        cfg["workstreams"][2]["product"] = "ST"
+        cfg["workstreams"][2].update(product="ST", name="PrivateStream")
         self.settings(**cfg)
         self.issues["APS-1"]["summary"] = "Exchange [staff](https://staff.invalid/private) https://hr.invalid/a APS-55"
 
@@ -33,7 +33,7 @@ class Disclosure(Journey):
             self.visit(words="saved send 1")
         for text in (model.call_args.args[2], preview, path.read_text(encoding="utf8"),
                      path.with_suffix(".json").read_text(encoding="utf8"), send.call_args.kwargs["prepared"]):
-            self.assertNotRegex(text, "HiddenProduct|staff.invalid|hr.invalid|APS-55")
+            self.assertNotRegex(text, "HiddenProduct|PrivateStream|ITK|staff.invalid|hr.invalid|APS-55")
             self.assertIn("Exchange", text)
         self.assertNotIn("ITK", json.loads(Path("report_state_partner.json").read_bytes()))
 
@@ -231,7 +231,7 @@ class Distribution(Journey):
         with patch("commands.report._attach_product_pages", side_effect=requests.Timeout):
             out = self.visit(words="report --facts --json --audience partner")
         self.assertIn("Source coverage incomplete", out)
-        self.assertNotRegex(out, "staff.invalid|HiddenProduct")
+        self.assertNotRegex(out, "staff.invalid|HiddenProduct|PrivateStream")
         self.visit(words="saved drafts")
         with patch("core.writes.send_action", side_effect=AssertionError), self.assertRaisesRegex(SystemExit, "complete"):
             self.visit(words="saved send 1")
@@ -250,7 +250,7 @@ class Distribution(Journey):
         send.assert_called_once()
         payload = str(send.call_args.args[1])
         self.assertIn("Exchange", payload)
-        self.assertNotRegex(out + payload, "HiddenProduct|staff.invalid|hr.invalid|APS-55")
+        self.assertNotRegex(out + payload, "HiddenProduct|PrivateStream|ITK|staff.invalid|hr.invalid|APS-55")
 
 
 class LocalEvening(Journey):

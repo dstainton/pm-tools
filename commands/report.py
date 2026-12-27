@@ -1023,7 +1023,9 @@ def run(cfg, args):
     prepared = []
     total = len(selected)
     for index, ws in enumerate(selected, 1):
-        label = progress.numbered(index, total, f"{ws['name']} ({ws['abbrev']})")
+        # Eligibility is unknown until this read finishes. Do not preview internal scope names.
+        label = ("Checking partner eligibility" if privacy == "partner" else
+                 progress.numbered(index, total, f"{ws['name']} ({ws['abbrev']})"))
         row = prepare(cfg, ws, previous, window, skip_ids=skip_ids,
                       progress_label=label, author=report_profiles.names_people(who))
         row["registers"] = found_registers
