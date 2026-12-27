@@ -1012,14 +1012,14 @@ def render_partner(cfg, groups, rows, summaries, window):
     from core import audience
     today = dt.date.today().isoformat()
     rows = audience.partner_rows(cfg, rows)
-    name = audience.partner_text(audience.display_name(cfg, "partner")) or "Partners"
+    name = audience.partner_text(audience.display_name(cfg, "partner"), cfg) or "Partners"
     opts = audience.settings(cfg)["partner"]
     label = (window or {}).get("label") or "since last report"
     lines = [
         f"# Product update for {name}",
         f"_Audience: {name} · Window: {label} · Generated {today}_",
         "",
-        "\n\n".join(audience.partner_text(summary) for summary in summaries) if rows else "",
+        "\n\n".join(audience.partner_text(summary, cfg) for summary in summaries) if rows else "",
         "",
     ]
     by_ws = {ws["abbrev"]: row for ws, row in rows}
@@ -1029,7 +1029,7 @@ def render_partner(cfg, groups, rows, summaries, window):
         streams = [w for w in streams if w["abbrev"] in by_ws]
         if not streams:
             continue
-        lines.append("## " + (audience.partner_text(product.get("name")) or "Work"))
+        lines.append("## " + (audience.partner_text(product.get("name"), cfg) or "Work"))
         lines.append("")
         show_percent = bool(opts.get("show_backlog_percent"))
         if show_percent:

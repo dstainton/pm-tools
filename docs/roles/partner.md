@@ -12,6 +12,8 @@ In `pm`, if the task is missing choose **Find another task**. Type a slash and a
 
 Type `pm`. Choose **Prepare an update**, select the approved work, choose **Partner**, then select the period and Markdown. Only marked work appears. Counts include eligible children only. Links require explicit permission in disclosure settings. A staff URL in a title cannot grant it. A Partner meeting brief is for internal preparation only. Review the actual text and links against the sharing agreement. Keep internal drafts and private preparation separate.
 
+Partner updates show the dates of a selected Sprint. They omit its name and ID. Filtering withholds lines with known staff names, attribution, account mentions or Sprint references before drafting and checks generated text again. A generic feature or document label can replace a withheld title. Check for unfamiliar names, aliases and indirect references yourself. Marking work for partners cannot establish permission for every phrase in a title.
+
 The shortcut is `pm report --facts --audience partner`. Later choose **Return to saved work** and match the partner filename, scope, and date. Approve distribution separately only if every destination is appropriate. A failure preserves the draft. Check delivery before any retry.
 
 [Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

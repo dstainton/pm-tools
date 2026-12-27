@@ -62,6 +62,8 @@ If the send was interrupted, check the issue and the local write log. A recorded
 
 A row number chooses what is visible on the current page. The saved number belongs to Today or triage. Use `pm saved actions --workstream RT` to see one row per condition with both saved numbers. For a personal decision, identify the list, for example `pm saved actions 18 --from-list today --workstream RT --decision handled`. A reminder, handled status or dismissal survives a title edit. Jira changes still require a current revision. A new due date for overdue work or a recurrence after resolution gets a fresh number. Incomplete evidence cannot close an action. You can review an action from a product or one of its workstreams when the original scope and current membership are verified. A linked commitment remains a separate inbox entry. Handling a suggestion leaves the underlying risk in Jira.
 
+An issue can belong to two workstreams. Reviewing just one keeps the other membership with its last check. **Earlier membership** means the latest review did not cover that workstream. Choose it to check the issue there again. The same suggestion keeps its Today and triage numbers and your personal choice. If the list says **unverified**, refresh that workstream before acting. A complete review can remove a membership while keeping the action elsewhere.
+
 ## Prepare the team
 
 | Choose | Result and stopping point | Shortcut |
@@ -100,7 +102,7 @@ Reopening a private Sprint meeting checks its original ID and dates, even after 
 
 Choose **Prepare an update**. Select work, audience, period, and Markdown alone or Markdown with JSON. Product management JSON can include names and additional source details. A successful default run updates comparison memory for the audience and included workstreams. Explicit periods preserve it. Use Product management, Team, Business analyst, Developer, Service designer, Leadership, or Partner. For a leadership shortcut try `pm task report --workstream RT --audience leadership --period comparison --format markdown`.
 
-If a draft fails, check free space and access to both the output directory and the local `drafts` folder. Preserve any file occupying that folder’s name. Inspect any retained Markdown and JSON privately at the reported location. A partial file can exist outside Saved work. Resolve the storage problem and repeat the same selection. A failed registration leaves the earlier comparison in place.
+If a draft fails, check free space and access to both the output directory and the local `drafts` folder. Preserve any file occupying that folder’s name. Inspect retained files privately at the reported location or through **Saved files**. **Incomplete save** and **Save not verified** mean the copy cannot be sent. This includes older reports without a completion record. Check the last successful comparison and prepare a fresh copy after resolving the problem. A retry keeps the previous files. If the save finished just before interruption, check Saved work before repeating it.
 
 For full source tables, use the local shortcut when offered. Check the selected Sprint dates again if Jira has changed. A start date runs through the day you repeat the command. With relative storage, return to the original folder and profile. Keep the same scope, audience, factual mode and period when adding `--sources full` to a direct report command. A fresh default comparison can advance history. Recipients can follow citations or ask the author for the tables.
 

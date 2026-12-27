@@ -63,6 +63,8 @@ def action_rows(cfg, actor=None, route=None):
 
 def action_label(item):
     verified = "" if item["available"] else " | unverified, writes blocked"
+    if item.get("earlier") and item["available"]:
+        verified = " | earlier membership, check again before acting"
     references = " / ".join(f"{route} #{number}" for route, number in item["numbers"].items())
     return _safe(f"{references} | {item['summary']} | {item['choice']} | "
                  f"last check {item['checked']}{verified}") + " " + locations.link(item["key"], item.get("url"), plain=True)
@@ -225,6 +227,8 @@ def run(cfg, args):
         if not args.journey:
             listing(cfg, rows, remember=True)
             for number, draft in enumerate(rows, 1):
+                if draft.get("private"):
+                    print(draft["private"])
                 if draft.get("unavailable"):
                     print(draft["unavailable"])
                 print(number, draft["kind"], locations.file(draft["path"], args.plain), _safe(draft["audience"]))
@@ -258,13 +262,18 @@ def run(cfg, args):
         sys.exit("The draft list changed. Review the list again.")
     if args.selection is None and not args.revision:
         listing(cfg, rows)
+    if row.get("private"):
+        print(row["private"])
+        if args.action == "send":
+            sys.exit("Incomplete or unverified save. Prepare a fresh report before sending.")
     print("Saved file at " + locations.file(path, args.plain))
     print("Saved copy only. Check current sources and disclosure permission before sharing.")
     if args.action == "open" or not args.journey:
         for line in text.splitlines():
             print(_safe(line))
     if args.action == "send":
-        if row["kind"] != "report" or row.get("limited", True):
+        if (row["kind"] != "report" or row.get("limited", True)
+                or row.get("content_id") != artifacts.digest(text)):
             sys.exit("Only a complete, reviewed audience report can be distributed here.")
         if row["audience"] == "partner" and not row.get("partner_reviewed"):
             sys.exit("Prepare a fresh partner update with eligible content before sharing.")

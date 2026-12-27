@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sys
+import uuid
 from contextlib import contextmanager, ExitStack
 from pathlib import Path
 
@@ -41,6 +42,37 @@ def scope_identity(cfg, scope):
                    (cfg.get("confluence") or {}).get("base_url"), relevant, streams])
 
 
+def _committed(item):
+    """Only the atomic comparison replacement can commit an advancing report."""
+    if item.get("complete"):
+        return True
+    if not item.get("receipt"):
+        return False
+    try:
+        return state.load_checkpoint(item["checkpoint"]).get("_draft_receipt") == item["receipt"]
+    except SystemExit:
+        return False
+
+
+def _seal_previous(root, checkpoint):
+    """Preserve the last committed copy before replacing its single receipt."""
+    receipt = state.load_checkpoint(checkpoint).get("_draft_receipt")
+    if not isinstance(receipt, dict):
+        return
+    key = receipt.get("item")
+    if not isinstance(key, str) or len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+        return
+    pointer = root / ("item-" + key + ".json")
+    if pointer.is_symlink():
+        sys.exit("Check the private draft records before replacing the comparison.")
+    # The receipt identifies a copy by its original path, even after a retry.
+    item = state.load_checkpoint(pointer)
+    if item.get("receipt") == receipt:
+        item.pop("receipt")
+        item.pop("checkpoint")
+        state.save_state(pointer, dict(item, complete=True))
+
+
 def catalogue(cfg, kinds, *, include_missing=False):
     rows = []
     root = folder(cfg)
@@ -58,6 +90,22 @@ def catalogue(cfg, kinds, *, include_missing=False):
         item = state.load_checkpoint(ref)
         if (item.get("kind") in kinds and item.get("scope_id") == scope_identity(cfg, item["scope"])
                 and ref.name == "item-" + digest(item["path"]) + ".json" and (include_missing or os.path.isfile(item["path"]))):
+            if item["kind"] == "report":
+                if _committed(item):
+                    item["complete"] = True
+                else:
+                    if not include_missing or not os.path.isfile(item["path"]):
+                        continue
+                    item["private"] = ("Incomplete save" if "complete" in item else "Save not verified") + ". Private only."
+                    if "revision" not in item:
+                        # Interrupted before registration. Pin the surviving bytes for private inspection only.
+                        item["revision"] = resources.revision(item["path"])
+                        if item.get("companion") and os.path.isfile(item["companion"]):
+                            item["companion_revision"] = resources.revision(item["companion"])
+                        else:
+                            item.pop("companion", None)
+                item.pop("receipt", None)
+                item.pop("checkpoint", None)
             rows.append(item)
     return sorted(rows, key=lambda r: (dt.datetime.fromisoformat(r["saved"]).timestamp(), r["path"]), reverse=True)
 
@@ -89,7 +137,8 @@ def companion(path):
 
 
 @contextmanager
-def destination(cfg, args, path, kind=None, audience="", period="", checkpoint=None, **extra):
+def destination(cfg, args, path, kind=None, audience="", period="", checkpoint=None,
+                comparison=None, expected=None, **extra):
     """Serialize name selection and atomic creation, including a report's JSON sibling."""
     with resources.guard(os.path.join(os.path.dirname(path), ".pm-output"), "output folder"):
         paired = kind == "report" and getattr(args, "json", False)
@@ -103,22 +152,47 @@ def destination(cfg, args, path, kind=None, audience="", period="", checkpoint=N
         if checkpoint and any(resources.canonical(candidate) == resources.canonical(checkpoint)
                               for candidate in ([path, companion(path)] if paired else [path])):
             sys.exit("Output and checkpoint need different file names.")
+        if not kind:
+            yield path
+            return
+        root = folder(cfg)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        absolute = os.path.abspath(path)
+        pointer = root / ("item-" + digest(absolute) + ".json")
+        item = dict(kind=kind, audience=audience, scope=scope, scope_id=scope_identity(cfg, scope),
+                    period=period, saved=dt.datetime.now().astimezone().isoformat(), path=absolute, **extra)
+        if paired:
+            item["companion"] = companion(absolute)
+        if kind == "report":
+            # Reserve the path before exposing either file, including to standalone publish.
+            item["complete"] = False
+            with resources.replacement(pointer) as out:
+                json.dump(item, out)
         yield path
-        if kind:
-            root = folder(cfg)
-            root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            absolute = os.path.abspath(path)
-            if paired:
-                other = companion(absolute)
-                revision = resources.revision(other)
-                if not revision or os.path.islink(other):
-                    sys.exit("Companion missing or changed. Check the output folder.")
-                extra.update(companion=other, companion_revision=revision)
-            item = dict(kind=kind, audience=audience, scope=scope, scope_id=scope_identity(cfg, scope),
-                        period=period,
-                        saved=dt.datetime.now().astimezone().isoformat(),
-                        path=absolute, revision=resources.revision(path), **extra)
-            state.save_state(root / ("item-" + digest(absolute) + ".json"), item)
+        if paired:
+            other = item["companion"]
+            revision = resources.revision(other)
+            if not revision or os.path.islink(other):
+                sys.exit("Companion missing or changed. Check the output folder.")
+            item["companion_revision"] = revision
+        item["revision"] = resources.revision(path)
+        if not item["revision"] or os.path.islink(path):
+            sys.exit("Draft missing or changed. Check the output folder.")
+        if kind == "report":
+            if item.get("content_id") and digest(Path(path).read_text(encoding="utf8")) != item["content_id"]:
+                sys.exit("Report changed. Review the saved file privately before retrying.")
+            if comparison is None:
+                item["complete"] = True
+            else:
+                resources.check(checkpoint, expected)
+                _seal_previous(root, checkpoint)
+                receipt = dict(item=digest(absolute), token=uuid.uuid4().hex)
+                item.update(receipt=receipt, checkpoint=os.path.abspath(checkpoint))
+                comparison = dict(comparison, _draft_receipt=receipt)
+        state.save_state(pointer, item)
+        if kind == "report" and comparison is not None:
+            resources.check(checkpoint, expected)
+            state.save_state(checkpoint, comparison)
 
 
 @contextmanager
@@ -129,15 +203,26 @@ def draft(cfg, args, path, kind, audience, period, checkpoint, expected, compari
     try:
         folder(cfg).mkdir(mode=0o700, parents=True, exist_ok=True)
         with ExitStack() as locks:
-            with destination(cfg, args, path, kind, audience, period, checkpoint, **extra) as target:
+            with destination(cfg, args, path, kind, audience, period, checkpoint,
+                             comparison=comparison, expected=expected, **extra) as target:
                 locks.enter_context(resources.publishing(checkpoint, expected, target))
                 rendering = True
                 yield target
                 rendering = False
-            if comparison is not None:
+            if kind != "report" and comparison is not None:
                 resources.check(checkpoint, expected)
                 state.save_state(checkpoint, comparison)
     except (OSError, SystemExit, KeyboardInterrupt) as error:
+        # An interrupt after the atomic rename must not advise a second save.
+        if kind == "report" and target and not rendering:
+            pointer = folder(cfg) / ("item-" + digest(os.path.abspath(target)) + ".json")
+            try:
+                committed = _committed(state.load_checkpoint(pointer))
+            except SystemExit:
+                committed = False
+            if committed:
+                print("Report saved before interruption. Check Saved work before continuing.", file=sys.stderr)
+                raise
         print("Draft incomplete. Comparison not advanced by this run. "
               "Check the output folder, local drafts directory, permissions, and free space.",
               file=sys.stderr)

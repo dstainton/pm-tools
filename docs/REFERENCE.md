@@ -25,6 +25,8 @@ The overview shows up to three distinct next actions. Urgent source recovery tak
 
 [Manage working roles](JOURNEYS.md#choose-your-working-role) with `pm role`. `--once` opens one overview. `--usual` saves `perspective`. Supplying `--starts` or `--ends` creates temporary coverage. One optional `acting_role` string stores the role identifier, local start date, and inclusive end date or `open`. Cancellation writes `none`. No timer runs. `--yes` explicitly approves a fully specified settings change. The setting `role` still selects a default reporting profile.
 
+The report’s companion JSON records local calendar dates. For a default comparison, read `window.comparisons`. Each entry gives the workstream, its previous `start` and `first_look`. A missing previous date is `null`. The single `window.start` is `null` unless every included workstream shares a known start. Partner entries cover only eligible work and omit workstream identifiers. An explicit date or Sprint uses `window.start` and `window.end` directly and omits the comparison list.
+
 Use `pm task find` to browse by purpose and `pm task help` for offline help. `pm task settings` shows the current values, six at a time. `pm setup --change audience` changes the usual update audience. The older `role` setting still takes precedence over `audiences.default`. Use `pm coverage --project=APS` to check one Jira space. Unclaimed issues have no matching workstream. A workstream without a product still has its own membership rules.
 
 `pm task overview --product JUN --since 2026-12-01` prepares Product management Markdown. `pm task summary` and `pm overview` read local state. [Return to saved work](JOURNEYS.md#return-to-saved-work) covers filters and versioned copies.
@@ -324,7 +326,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm preferences --learning off` | Hide commands for this profile. Use `pm preferences --learning on` to show them again. The default is on. |
 | `pm maintenance settings` | Inspect the selected profile, personal files and inbox before or after Jira setup. |
 | `pm signin` | Check a sign-in or move it out of the file. |
-| `pm saved list` | Find saved work. Use `pm saved notes`, `pm saved actions` or `pm saved drafts` to list one kind. Run `pm saved drafts` before `pm saved open 1` or `pm saved send 1`. Repeat the filters. Include the displayed `--revision` for an exact selection across sessions. A changed list requires fresh selection. Distribution requires separate review. |
+| `pm saved list` | Find saved work. Use `pm saved notes`, `pm saved actions` or `pm saved drafts` to list one kind. Run `pm saved drafts` before `pm saved open 1` or `pm saved send 1`. Repeat the filters. Include the displayed `--revision` for an exact selection across sessions. A changed list requires fresh selection. [Incomplete saves](JOURNEYS.md#prepare-an-update) stay private. Distribution requires separate review. |
 | `pm sprints` | Check active Sprints for the selected work. |
 | `pm maintenance status` | List pending checks. Use `pm maintenance settings` to inspect settings and `pm maintenance -h --advanced` for individual operations. |
 | `pm role` | Try a working role, set a default, cover a colleague, or return early. |

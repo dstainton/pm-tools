@@ -368,7 +368,9 @@ def run(cfg, args):
     revision = resources.revision(path)
     if getattr(args, "selection", None):
         resources.check(path, args.selection)
-    saved = history.select(state.load_checkpoint(path), n)
+    explicit = getattr(args, "workstream", None) or getattr(args, "product", None)
+    selected = {w["abbrev"] for w in cfg["_workstreams"]} if explicit else None
+    saved = history.select(state.load_checkpoint(path), n, selected)
     original = next((row for row in saved["actions"] if row["n"] == n), None)
     if original and saved.get("owner") and (getattr(args, "product", None) or getattr(args, "workstream", None)):
         cfg = history.compatible(cfg, saved, original)

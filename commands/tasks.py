@@ -474,7 +474,7 @@ def drafts(cfg, scope=()):
     from commands import saved
 
     def label(row):
-        return " | ".join(filter(None, [row.get("unavailable"), row["saved"][:19], row["kind"],
+        return " | ".join(filter(None, [row.get("private"), row.get("unavailable"), row["saved"][:19], row["kind"],
                                          row.get("meeting"), row["audience"], ", ".join(row["scope"]),
                                          row["period"], locations.file(row["path"], plain=True)]))
 
@@ -512,7 +512,8 @@ def drafts(cfg, scope=()):
             elif row["kind"] == "report":
                 options = []
                 aliases = {"n": "done", "no": "done"}
-                if not row.get("limited", True) and (row["audience"] != "partner" or row.get("partner_reviewed")):
+                if (not row.get("private") and not row.get("limited", True)
+                        and (row["audience"] != "partner" or row.get("partner_reviewed"))):
                     options.append(("Review distribution destinations. Sending requires approval.", "send"))
                     aliases.update(y="send", yes="send")
                 if row.get("companion"):

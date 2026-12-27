@@ -35,7 +35,7 @@ def memberships(issues):
 
 
 def streams(context, row):
-    return (context.get("memberships") or {}).get(row["key"]) or [row.get("workstream")]
+    return (context.get("memberships") or {}).get(row["key"], [row.get("workstream")])
 
 
 def compatible(cfg, saved, row):
@@ -98,24 +98,64 @@ def entries(record):
     if record.get("generation") and record["generation"] != generation(record):
         sys.exit("Saved actions changed. Check the original profile and restore a verified copy.")
     result = dict(record.get("retained", {}))
-    context = {k: v for k, v in record.items() if k not in ("actions", "retained", "generation")}
+    context = {k: v for k, v in record.items() if k not in ("actions", "retained", "generation", "earlier")}
     for row in record.get("actions", []):
         key = str(row["n"])
         if key in result:
             sys.exit("Ambiguous saved action number. Check local history.")
         result[key] = dict(context=context, row=row, status="active")
+        if key in record.get("earlier", {}):
+            result[key]["earlier"] = record["earlier"][key]
     return result
 
 
-def select(record, number):
+def _carry(record, number, old, reviewed):
+    """Keep one scoped proof per omitted member, never a union of write scopes."""
+    row, context = old["row"], old["context"]
+    known = dict(old.get("earlier", {}))
+    if context.get("complete") and row.get("verified"):
+        # Do not retain unrelated issues or nest previous lists in each proof.
+        proof = {k: v for k, v in context.items() if k not in ("signals", "memberships", "cleared")}
+        key = row["key"]
+        proof["signals"] = {key: context.get("signals", {}).get(key)}
+        for code in streams(context, row):
+            known[code] = dict(context=dict(proof, memberships={key: [code]}), row=row)
+    for code in reviewed:
+        known.pop(code, None)
+    if known:
+        record.setdefault("earlier", {})[number] = known
+
+
+def _scoped(item, selected):
+    """Prefer the latest observation. Fall back only to a previously checked member."""
+    if not selected or selected.intersection(streams(item["context"], item["row"])):
+        return item
+    for code, proof in item.get("earlier", {}).items():
+        if code in selected:
+            return proof
+    return item
+
+
+def _usable(item, proof):
+    row = item["row"]
+    return (item["status"] == "active" and item["context"].get("complete") and row.get("verified")
+            and not row.get("attempted") and not proof["row"].get("attempted")
+            and proof["row"].get("revision") == row.get("revision")
+            and proof["context"]["date"] == item["context"]["date"] == str(dt.date.today()))
+
+
+def select(record, number, selected=None):
     """Reconstruct only an original scoped review for independent live revalidation."""
-    entries(record)
-    if any(a["n"] == number for a in record.get("actions", [])):
-        return record
     item = entries(record).get(str(number))
     if not item or item["status"] != "active":
         sys.exit("Unknown, replaced, closed or unverified action. Review the saved actions.")
-    snapshot = dict(item["context"], actions=[item["row"]])
+    proof = _scoped(item, selected)
+    if proof is not item:
+        if not _usable(item, proof):
+            sys.exit("Membership needs a fresh review. Refresh the selected work.")
+    elif any(a["n"] == number for a in record.get("actions", [])):
+        return record
+    snapshot = dict(proof["context"], actions=[proof["row"]])
     snapshot["generation"] = generation(snapshot)
     return snapshot
 
@@ -133,7 +173,8 @@ def reconcile(previous, record, observations, allocate):
     for number, old in sorted(list(prior.items()), key=lambda pair: int(pair[0])):
         context, row = old["context"], old["row"]
         if context.get("owner") != owner or (
-                row["key"] not in observations and not scope.intersection(streams(context, row))):
+                row["key"] not in observations and not scope.intersection(streams(context, row))
+                and not scope.intersection(old.get("earlier", {}))):
             continue
         if not actor and old["status"] == "active":
             old["status"] = "unverified"
@@ -153,6 +194,7 @@ def reconcile(previous, record, observations, allocate):
                 new["last_verified"] = row.get("last_verified", context.get("date"))
                 if key in context.get("signals", {}):
                     record.setdefault("signals", {})[key] = context["signals"][key]
+                _carry(record, number, old, set())
                 del prior[number]
             continue
         if new is None:
@@ -169,6 +211,7 @@ def reconcile(previous, record, observations, allocate):
                      or (not signal and row.get("source") == new.get("source"))
                      or (not row.get("verified") and row.get("revision") == new.get("revision")))):
             new["n"] = row["n"]
+            _carry(record, number, old, scope)
             del prior[number]
             changes[key] = "Rechecked"
         else:
@@ -206,12 +249,29 @@ def settle(cfg, record, observations, peer_path):
         with resources.guard(peer_path, "actions"):
             peer = state.load_checkpoint(peer_path)
             retired = {}
+            changed = False
             for number, item in entries(peer).items():
                 reason = resolution(item)
                 if reason and item["status"] in ("active", "unverified"):
                     retired[number] = dict(item, status=reason, checked=record["date"])
                     closed.append(item)
-            if retired:
+                elif item["status"] in ("active", "unverified"):
+                    key = item["row"]["key"]
+                    context = item["context"]
+                    if (key not in current or key not in observations or context.get("actor") != record["actor"]
+                            or context.get("owner") != record["owner"]
+                            or context.get("generated_at", "") > record["generated_at"]):
+                        continue
+                    removed = set(record["scope"]).difference(streams(record, current[key]))
+                    known = streams(context, item["row"])
+                    if removed.intersection(known):
+                        target = context if number in peer.get("retained", {}) else peer
+                        target.setdefault("memberships", {})[key] = [code for code in known if code not in removed]
+                        changed = True
+                    for code in removed.intersection(item.get("earlier", {})):
+                        del item["earlier"][code]
+                        changed = True
+            if retired or changed:
                 peer["actions"] = [r for r in peer["actions"] if str(r["n"]) not in retired]
                 peer.setdefault("retained", {}).update(retired)
                 peer["generation"] = generation(peer)
@@ -234,13 +294,13 @@ def settle(cfg, record, observations, peer_path):
 def visible(cfg, record, actor):
     selected = {w["abbrev"] for w in cfg.get("_workstreams", cfg.get("workstreams", []))}
     for item in entries(record).values():
-        row, context = item["row"], item["context"]
+        proof = _scoped(item, selected)
+        row, context = proof["row"], proof["context"]
         if (context.get("owner") != artifacts.profile(cfg) or context.get("actor") != actor
                 or not selected.intersection(streams(context, row)) or item["status"] in ("closed", "replaced")):
             continue
-        verified = item["status"] == "active" and context.get("complete") and row.get("verified")
-        verified = verified and not row.get("attempted") and context["date"] == str(dt.date.today())
-        yield dict(row, checked=row.get("last_verified") or context["date"], available=bool(verified),
+        yield dict(row, checked=row.get("last_verified") or context["date"], available=bool(_usable(item, proof)),
+                   earlier=proof is not item,
                    review_scope=context["scope"], members=[w for w in streams(context, row) if w in selected],
                    observed=context.get("generated_at", ""), signal=context.get("signals", {}).get(row["key"]),
                    choice=disposition(cfg, actor, row, context.get("signals", {}).get(row["key"])))

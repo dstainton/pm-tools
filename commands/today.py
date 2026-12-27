@@ -972,7 +972,9 @@ def run_do(cfg, args, *, expected=None):
     from core import actions as history
     if revision is None:
         sys.exit("No numbered list. Review pm today first.")
-    saved = history.select(state.load_checkpoint(path), args.number)
+    explicit = getattr(args, "workstream", None) or getattr(args, "product", None)
+    selected = {w["abbrev"] for w in cfg["_workstreams"]} if explicit else None
+    saved = history.select(state.load_checkpoint(path), args.number, selected)
     scoped, action = _daily_target(cfg, args, saved)
     token = artifacts.digest([saved["jira_site"], saved["actor"], action["revision"], action["kind"]])
     _attempt(path, token)
@@ -980,7 +982,7 @@ def run_do(cfg, args, *, expected=None):
     preview = _verified_daily(scoped, saved, action)
     resources.check(path, revision)
     print("Jira account", cfg["jira"].get("email"), "|", action.get("url"))
-    print("Verified today for " + ", ".join(saved["scope"]))
+    print("Verified today for " + ", ".join(w["abbrev"] for w in scoped["_workstreams"]))
     if action["kind"] == "overdue":
         print("Current deadline | " + action["tags"])
     elif action["kind"] == "unassigned":

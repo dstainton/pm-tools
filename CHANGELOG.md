@@ -4,6 +4,8 @@
 
 - Under review, [guided tasks](docs/JOURNEYS.md) group work by purpose, retain action numbers across reviews and reopen dated plans, briefs and update pairs. Separate settings control command display, working role and update audience.
 
+- Reviewing one workstream retains shared actions in others. Partner updates filter staff and Sprint references. Incomplete saves stay private. Report JSON records the [actual comparison dates](docs/REFERENCE.md#complete-one-task).
+
 - In the [unpublished candidate on `main`](INSTALL.md#development-version-on-main), type `pm` to choose a task, save a note before setup or change settings. `pm overview` opens the earlier read-only summary. Command examples start on. [Choose a task or role](docs/JOURNEYS.md).
 - [Move existing tokens out of settings](docs/START.md#restore-sign-in) with approval. Use protected input or an approved environment variable. Commands no longer accept literal secrets as setup flags.
 - Check source limitations near the beginning of a draft and see whether AI helped. The installer identifies known downgrades before confirmation.

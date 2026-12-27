@@ -134,6 +134,8 @@ def _report_config(cfg, privacy):
 def _visible_issues(cfg, issues):
     privacy = cfg.get("_report_privacy", "leadership")
     opts = audience.settings(cfg)[privacy]
+    if privacy == "partner":
+        audience.remember_private(cfg, issues)
     if privacy == "leadership":
         visible = [item for item in issues if audience.leadership_visible(item, opts)]
     else:
@@ -178,6 +180,8 @@ def attributed(record, who):
 def _report_pages(cfg, pages, reserved=None):
     privacy = cfg.get("_report_privacy")
     who = cfg.get("_draft_audience")
+    if privacy == "partner":
+        audience.remember_private(cfg, pages)
     if who:
         pages = [p for p in pages if str(p.get("kind", "")).casefold() != "decision" or requested(p, who)]
     if cfg.get("_register_incomplete") and privacy in ("leadership", "partner"):
@@ -294,6 +298,27 @@ def _leadership_facts(cfg, row, epic_keys):
     return lines
 
 
+def _comparison_window(window, prepared, partner):
+    """Separate the retrieval horizon from the comparisons readers actually see."""
+    if window["explicit"]:
+        return window
+    comparisons = []
+    for ws, row in prepared:
+        start = row.get("compared_from") or None
+        entry = dict(start=start, first_look=bool(row["first_run"]))
+        if not partner:
+            entry["workstream"] = ws["abbrev"]
+        comparisons.append(entry)
+    starts = {entry["start"] for entry in comparisons}
+    common = next(iter(starts)) if len(starts) == 1 else None
+    result = dict(window, start=common, comparisons=comparisons)
+    if partner and comparisons:
+        labels = [("From " + c["start"] if c["start"] else
+                   "First look" if c["first_look"] else "Previous date unavailable") for c in comparisons]
+        result["label"] = "Through " + str(window["end"]) + ". " + ", ".join(dict.fromkeys(labels))
+    return result
+
+
 def _shared_export(who, window, report):
     """Only distribute sections that survived audience rendering and redaction."""
     sections = []
@@ -315,8 +340,10 @@ def _shared_export(who, window, report):
                         break
                     table["rows"].append(terminal._split_row(data))
                 section.setdefault("tables", []).append(table)
-    return {"audience": who, "window": {k: window.get(k) for k in ("label", "start", "end", "explicit")},
-            "sections": sections}
+    period = {k: window.get(k) for k in ("label", "start", "end", "explicit")}
+    if "comparisons" in window:
+        period["comparisons"] = window["comparisons"]
+    return {"audience": who, "window": period, "sections": sections}
 
 
 def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
@@ -371,7 +398,8 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
                            limited=cfg.get("_report_limits"))
     from core import page_summaries
     got = _report_pages(cfg, got, skip_ids)
-    page_summaries.fill(cfg, got)
+    if cfg.get("_report_privacy") != "partner":
+        page_summaries.fill(cfg, got)
     items += got
     idx = 1
     sharepoint = cfg.get("sharepoint") or {}
@@ -492,7 +520,8 @@ def _attach_product_pages(cfg, groups, prepared, window, skip_ids):
         found = [page for page in found if not _inside(page, stream_folders)
                  and str(page.get("page_id") or "") not in seen]
         found = _report_pages(cfg, found, skip_ids)
-        page_summaries.fill(cfg, found)
+        if cfg.get("_report_privacy") != "partner":
+            page_summaries.fill(cfg, found)
         page_core.map_to_epics(found, epics, cfg=cfg)
         for page in found:
             if str(page.get("page_id") or "") in seen:
@@ -579,7 +608,8 @@ def team_pages(cfg, prepared, window, skip_ids):
              and str(page.get("page_id") or "") not in seen
              and str(page.get("page_id") or "") != root]
     found = _report_pages(cfg, found, skip_ids)
-    page_summaries.fill(cfg, found)
+    if cfg.get("_report_privacy") != "partner":
+        page_summaries.fill(cfg, found)
     page_core.map_to_epics(found, epics, cfg=cfg)
     team = []
     for page in found:
@@ -766,8 +796,10 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
             if removed:
                 print(f"  ({product.get('abbrev')}: {removed} citation removed — not in the material)")
         else:
-            product = dict(product, name=audience.partner_text(product.get("name")))
-            body = audience.partner_text(model.infer_partner(cfg["model"], product, audience.partner_text(text), cfg=cfg))
+            product = dict(name=audience.partner_text(product.get("name"), cfg) or "Work")
+            facts = audience.partner_text(text, cfg)
+            narrative = model.infer_partner(cfg["model"], product, facts, cfg={"_prompts": cfg.get("_prompts")})
+            body = audience.partner_narrative(narrative, facts, cfg)
         summaries.append(body)
     return summaries
 
@@ -775,7 +807,7 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
 def _partner_facts(cfg, product, streams, by_ws):
     """Feature names, status phrases, and progress. No keys or team names."""
     opts = audience.settings(cfg)["partner"]
-    lines = [f"Product: {audience.partner_text(product.get('name'))}", "", "Features:"]
+    lines = [f"Product: {audience.partner_text(product.get('name'), cfg)}", "", "Features:"]
     docs = []
     for ws in streams:
         row = by_ws.get(ws["abbrev"], (None, {}, ""))[1]
@@ -788,9 +820,8 @@ def _partner_facts(cfg, product, streams, by_ws):
             done = epic.get("children_done") or 0
             phrase = {"new": "Planned", "done": "Delivered"}.get(
                 (epic.get("status_category") or "").lower(), "In progress")
-            due = ""
-            if opts.get("show_target_dates") and epic.get("due"):
-                due = f" | target {epic['due']}"
+            target = periods.parse_date(epic.get("due")) if opts.get("show_target_dates") else None
+            due = f" | target {target}" if target else ""
             count = f"{done} of {total} items complete" if total else "no backlog items"
             lines.append(f"- {epic.get('summary') or 'Feature'} | {phrase} | {count}{due}")
             titles = []
@@ -798,7 +829,7 @@ def _partner_facts(cfg, product, streams, by_ws):
                 if not audience.partner_visible_epic(item, ws, opts):
                     continue
                 if (item.get("status_category") or "").lower() == "done":
-                    titles.append(audience.partner_text(item.get("summary")))
+                    titles.append(audience.partner_text(item.get("summary"), cfg))
             if titles:
                 lines.append("  Currently done: " + ", ".join(titles))
         for item in row.get("items") or []:
@@ -1011,7 +1042,11 @@ def run(cfg, args):
         sys.exit(str(exc))
 
     if window.get("sprint_id"):
-        window["label"] = periods.describe(window)
+        if privacy == "partner":
+            cfg["_partner_private"] = {window["label"]}
+            window["label"] = f"Activity from {window['start']} to {window['end']}"
+        else:
+            window["label"] = periods.describe(window)
     if not window["explicit"]:
         window["label"] = "Changes since the last comparison for each workstream or first look"
     if cfg.get("registers"):
@@ -1019,6 +1054,8 @@ def run(cfg, args):
     found_registers, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
     register_memory = registers.saved_memory(cfg, found_registers)
     cfg.pop("_register_memory", None)
+    if privacy == "partner":
+        audience.remember_private(cfg, found_registers)
     found_registers = [attributed(record, who) for record in _report_registers(cfg, found_registers, skip_ids)]
     prepared = []
     total = len(selected)
@@ -1052,9 +1089,8 @@ def run(cfg, args):
     _read(cfg, "Confluence", None, _attach_product_pages, cfg, groups, prepared, window, skip_ids)
 
     if privacy == "partner":
-        names = {item.get(field) for _, row in prepared for item in row["items"]
-                 for field in ("assignee", "updated_by", "author") if isinstance(item.get(field), str)}
         prepared = audience.partner_rows(cfg, prepared)
+        names = cfg["_partner_private"]
         groups = product_core.group_workstreams(cfg, [ws for ws, _ in prepared])
         visible_codes = {ws["abbrev"] for ws, _ in prepared}
         new_state = dict(previous, **{code: new_state[code] for code in visible_codes})
@@ -1113,9 +1149,7 @@ def run(cfg, args):
         for epic in row.get("epics") or []:
             if epic.get("key") and not epic.get("url") and base:
                 epic["url"] = f"{base}/browse/{epic['key']}"
-    if privacy == "partner" and window["sprint_id"]:
-        # Keep the Sprint identity in private comparisons only.
-        window = dict(window, label=f"Activity from {window['start']} to {window['end']}")
+    window = _comparison_window(window, prepared, privacy == "partner")
     if privacy == "leadership":
         summaries = _audience_summaries(cfg, groups, prepared, sections, privacy)
         epic_keys = {e["key"] for _, row in prepared for e in row["epics"] if e.get("key")}
@@ -1182,11 +1216,12 @@ def run(cfg, args):
     for ws, row in prepared:
         code = ws["abbrev"]
         comparisons[code] = new_state[code]["_ran_at"]
-        start = row.get("compared_from") or "first look"
+        start = row.get("compared_from") or ("first look" if row["first_run"] else "previous date unavailable")
         if not window["explicit"]:
             prior = (previous.get(code) or {})
             token = prior.get("_ran_at") if isinstance(prior, dict) else None
-            print(f"{code} | " + artifacts.previous_link(cfg, "report", code, token, start))
+            if privacy != "partner":
+                print(f"{code} | " + artifacts.previous_link(cfg, "report", code, token, start))
             starts.append(f"{code} from {start}")
     if privacy != "partner":
         scope = ", ".join(starts or comparisons)
@@ -1204,6 +1239,7 @@ def run(cfg, args):
     with artifacts.draft(cfg, args, out_path, "report", who, window.get("label"),
                          state_path, expected, new_state if advance else None,
                          comparisons=comparisons if advance else {}, limited=bool(limitations),
+                         content_id=artifacts.digest(report),
                          partner_reviewed=privacy == "partner" and bool(prepared),
                          repeat=None if refs or selection else dict(
                              since=getattr(args, "since", None),
