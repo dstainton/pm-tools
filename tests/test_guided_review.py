@@ -318,7 +318,9 @@ class Navigation(Journey):
                 self.assertEqual(call.call_args.args[2], action)
 
     def test_styled_prompts_and_dispatched_operations(self):
-        with patch.dict(os.environ, TERM="xterm", NO_COLOR="", COLUMNS="60"):
+        # A Windows CI console can reject virtual-terminal mode. Model a known
+        # capable terminal explicitly, then opt out on the same terminal.
+        with patch.dict(os.environ, TERM="xterm", TERM_PROGRAM="vscode", NO_COLOR="", COLUMNS="60"):
             out = self.visit("q", words="task settings")
             for value in ("[M]", "/word", "[Enter]", "1.", "7 to 12"):
                 self.assertIn("\x1b[1;33m" + value, out)
@@ -326,6 +328,11 @@ class Navigation(Journey):
             self.assertIn("Running these pm-tools commands for you", out)
             self.assertLess(out.index(" show "), out.index(" triage --apply"))
             self.assertIn("\x1b[1;36mpm ", out)
+            with patch.dict(os.environ, NO_COLOR="1"):
+                plain = self.visit("q", words="task settings")
+                self.assertNotIn("\x1b", plain)
+                for value in ("[M]", "/word", "[Enter]", "1.", "7 to 12"):
+                    self.assertIn(value, plain)
         self.settings(learn_commands=False)
         self.assertNotIn("commands for you", self.visit("1", "n", words="task triage -w SDX"))
 
