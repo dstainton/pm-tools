@@ -1705,7 +1705,13 @@ def fetch_sharepoint(cfg, query, tag_prefix, start_index):
             item["labels"] = f["labels"]
         item["title_only"] = True
         item["summary"] = ""
-        item["updated"] = modified[:10]
+        if cfg.get("_explicit_period"):
+            from core import window
+            item["updated"] = str(window.parse_date(modified) or "")
+            item["watch"] = item["updated"]
+            item["meta"] = "Modified: " + item["updated"]
+        else:
+            item["updated"] = modified[:10]
         items.append(item)
         idx += 1
     return items, idx

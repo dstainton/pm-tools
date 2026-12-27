@@ -4,6 +4,8 @@
 
 - Under review, [guided tasks](docs/JOURNEYS.md) group work by purpose, retain action numbers across reviews and reopen dated plans, briefs and update pairs. Separate settings control command display, working role and update audience.
 
+- [Updates](docs/JOURNEYS.md#prepare-an-update) search from each workstream’s comparison date for the selected audience. A change to either saved file during preparation keeps the draft private and preserves the previous comparison.
+
 - Reviewing one workstream retains shared actions in others. Partner updates filter staff and Sprint references. Incomplete saves stay private. Report JSON records the [actual comparison dates](docs/REFERENCE.md#complete-one-task).
 
 - In the [unpublished candidate on `main`](INSTALL.md#development-version-on-main), type `pm` to choose a task, save a note before setup or change settings. `pm overview` opens the earlier read-only summary. Command examples start on. [Choose a task or role](docs/JOURNEYS.md).

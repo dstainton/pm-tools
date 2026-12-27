@@ -34,6 +34,32 @@ def parse_date(value, zone=None):
         return None
 
 
+def report_collection(window, previous, streams):
+    """Keep first looks distinct from established dates. This map stays private."""
+    if window.get("explicit"):
+        return window
+    starts = {}
+    for ws in streams:
+        code = ws["abbrev"]
+        prior = previous.get(code)
+        starts[code] = parse_date(prior.get("_ran_at")) if isinstance(prior, dict) else None
+    return dict(window, _report_starts=starts)
+
+
+def for_scope(window, codes):
+    """Read a shared source once from the earliest applicable local day."""
+    starts = window.get("_report_starts")
+    if not starts:
+        return window
+    dates = [starts[code] or window.get("start") for code in codes if code in starts]
+    return dict(window, start=min((date for date in dates if date), default=window.get("start")))
+
+
+def bounded(window):
+    return bool(window and (window.get("explicit") or
+                            ("_report_starts" in window and window.get("start") and window.get("end"))))
+
+
 def contains(period, value):
     """An activity claim needs a dated observation within both calendar bounds."""
     day = parse_date(value)

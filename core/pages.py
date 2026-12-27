@@ -256,7 +256,7 @@ def _window_start(window):
 
 
 def bounded_query(cql, window):
-    if cql and (window or {}).get("explicit"):
+    if cql and periods.bounded(window):
         return f"({cql}) AND lastmodified < '{periods.after_end(window)}'"
     return cql
 
@@ -284,7 +284,7 @@ def _fetch_dropping_rejected_types(cfg, ws, scope, types, since, limit, window):
 
 def in_period(page, since, window, limited):
     """Classify the latest revision before summarizing or attributing activity."""
-    if (window or {}).get("explicit"):
+    if periods.bounded(window):
         if not periods.parse_date(page.get("updated")) and limited is not None:
             limited.add("undated documents")
         page["is_new"] = periods.contains(window, page.get("created"))

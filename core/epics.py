@@ -245,7 +245,7 @@ def build(cfg, ws, items, window, prev_changes):
         base = workstreams.membership_jql(cfg, ws, "epics")
         if base:
             jql = queries.render(cfg, "epics.resolved", base=base, since=window_start.isoformat())
-            if explicit:
+            if periods.bounded(window):
                 jql = f'({jql}) AND resolved < "{periods.after_end(window)}"'
             jira = cfg.get("jira") or cfg
             fields = ["summary", "status", "issuetype", "duedate", "updated"]
@@ -285,7 +285,7 @@ def build(cfg, ws, items, window, prev_changes):
         own = next((it for it in jira_items if it.get("key") == key), {})
         updates = [facts.get("updated")] + [item.get("updated") for item in jira_items if item.get("epic") == key]
         observed = any(day and window_start and day >= window_start
-                       and (not explicit or day <= window["end"]) for day in map(_parse_day, updates))
+                       and (not periods.bounded(window) or day <= window["end"]) for day in map(_parse_day, updates))
         bucket = counts.get(key) or {"total": 0, "done": 0, "in_progress": 0, "blocked": 0}
         epic = {
             "key": key,

@@ -136,9 +136,50 @@ def companion(path):
     return stem + ".json" if ext == ".md" else path + ".json"
 
 
+def report_revisions(markdown, companion_text):
+    """Pin the UTF-8 bytes the text writer will produce, including native newlines."""
+    def revision(text):
+        return hashlib.sha256(text.replace("\n", os.linesep).encode("utf8")).hexdigest()
+
+    expected = {"revision": revision(markdown)}
+    if companion_text is not None:
+        expected["companion_revision"] = revision(companion_text)
+    return expected
+
+
+def _verify_report(item):
+    for field, pin, label in (("path", "revision", "Report"), ("companion", "companion_revision", "Companion JSON")):
+        if field in item:
+            path = item[field]
+            if (not item.get(pin) or os.path.islink(path) or not os.path.isfile(path)
+                    or resources.revision(path) != item[pin]):
+                sys.exit(f"{label} changed or missing. Inspect the retained files privately and prepare a fresh copy.")
+
+
+def _commit_report(path, data, item, verify):
+    """Check both sides of the final rename while holding the publication locks."""
+    target = Path(path)
+    original = target.read_bytes() if target.exists() else None
+    try:
+        state.save_state(path, data, before_commit=verify)
+    finally:
+        try:
+            _verify_report(item)
+        except (SystemExit, OSError):
+            # A non-cooperating writer can race the rename itself. Undo only
+            # our own replacement, never a different writer's checkpoint.
+            if not target.is_symlink() and state.load_checkpoint(target) == data:
+                if original is None:
+                    target.unlink()
+                else:
+                    with resources.replacement(target, newline="") as out:
+                        out.write(original.decode("utf8"))
+            raise
+
+
 @contextmanager
 def destination(cfg, args, path, kind=None, audience="", period="", checkpoint=None,
-                comparison=None, expected=None, **extra):
+                comparison=None, expected=None, expected_files=None, **extra):
     """Serialize name selection and atomic creation, including a report's JSON sibling."""
     with resources.guard(os.path.join(os.path.dirname(path), ".pm-output"), "output folder"):
         paired = kind == "report" and getattr(args, "json", False)
@@ -169,30 +210,40 @@ def destination(cfg, args, path, kind=None, audience="", period="", checkpoint=N
             with resources.replacement(pointer) as out:
                 json.dump(item, out)
         yield path
-        if paired:
-            other = item["companion"]
-            revision = resources.revision(other)
-            if not revision or os.path.islink(other):
-                sys.exit("Companion missing or changed. Check the output folder.")
-            item["companion_revision"] = revision
-        item["revision"] = resources.revision(path)
-        if not item["revision"] or os.path.islink(path):
-            sys.exit("Draft missing or changed. Check the output folder.")
-        if kind == "report":
-            if item.get("content_id") and digest(Path(path).read_text(encoding="utf8")) != item["content_id"]:
-                sys.exit("Report changed. Review the saved file privately before retrying.")
-            if comparison is None:
-                item["complete"] = True
-            else:
-                resources.check(checkpoint, expected)
-                _seal_previous(root, checkpoint)
-                receipt = dict(item=digest(absolute), token=uuid.uuid4().hex)
-                item.update(receipt=receipt, checkpoint=os.path.abspath(checkpoint))
-                comparison = dict(comparison, _draft_receipt=receipt)
-        state.save_state(pointer, item)
-        if kind == "report" and comparison is not None:
+        if kind != "report":
+            item["revision"] = resources.revision(path)
+            if not item["revision"] or os.path.islink(path):
+                sys.exit("Draft missing or changed. Check the output folder.")
+            state.save_state(pointer, item)
+            return
+
+        # Never adopt the revision of a file observed after preview.
+        item.update(expected_files or {})
+        _verify_report(item)
+        if comparison is None:
+            item["complete"] = True
+        else:
             resources.check(checkpoint, expected)
-            state.save_state(checkpoint, comparison)
+            _seal_previous(root, checkpoint)
+            receipt = dict(item=digest(absolute), token=uuid.uuid4().hex)
+            item.update(receipt=receipt, checkpoint=os.path.abspath(checkpoint))
+            comparison = dict(comparison, _draft_receipt=receipt)
+
+        def verify():
+            resources.check(checkpoint, expected)
+            _verify_report(item)
+
+        if comparison is None:
+            _commit_report(pointer, item, item, verify)
+        else:
+            state.save_state(pointer, item, before_commit=verify)
+
+            def verify_registered():
+                verify()
+                if pointer.is_symlink() or state.load_checkpoint(pointer) != item:
+                    sys.exit("Draft registration changed. Review the saved files privately.")
+
+            _commit_report(checkpoint, comparison, item, verify_registered)
 
 
 @contextmanager

@@ -344,7 +344,7 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
         # A missing live status is unknown. Never substitute a previous status.
         catalog.append({**row, **audience.restriction_flag(live),
                         "status": (live or row).get("status") or ""})
-    root["edited_in_window"] = (periods.contains(window, root.get("updated")) if explicit
+    root["edited_in_window"] = (periods.contains(window, root.get("updated")) if periods.bounded(window)
                                 else bool(since and root.get("updated") and root["updated"] >= since))
     scope = {}
     if reg.get("product"):
@@ -360,7 +360,7 @@ def gather_one(cfg, reg, window, previous, *, current_only=False):
         "incomplete": bool(limits) or capped or len(changes) >= opts["max_pages"] or (not current_only and any(
             row["page_id"] not in changed_by_id and (
                 (not periods.parse_date(row["updated"]) or periods.contains(window, row["updated"]))
-                if explicit else (not since or row["updated"] >= since))
+                if periods.bounded(window) else (not since or row["updated"] >= since))
             for row in listed)),
         "entries": changed,
         "removed": removed,
@@ -530,6 +530,16 @@ def dedupe_entries(records):
     return kept
 
 
+def _register_period(cfg, window, scope):
+    if not window.get("_report_starts"):
+        return window
+    from core import window as periods
+    selected = [ws["abbrev"] for ws in cfg.get("_workstreams", [])
+                if (not scope.get("workstream") or ws["abbrev"] == scope["workstream"])
+                and (not scope.get("product") or ws.get("product") == scope["product"])]
+    return periods.for_scope(window, selected)
+
+
 def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
     """Registers in scope for this run, and the page ids the general reader must skip."""
     found = []
@@ -540,7 +550,8 @@ def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
             continue
         try:
             options = {"current_only": True} if current_only else {}
-            record = gather_one(cfg, reg, window or {}, previous or {}, **options)
+            period = _register_period(cfg, window or {}, reg)
+            record = gather_one(cfg, reg, period, previous or {}, **options)
         except (requests.RequestException, OSError, ValueError, KeyError, TypeError):
             if not tolerate_errors:
                 raise
@@ -553,7 +564,18 @@ def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
         pieces = split_record(cfg, record)
         memory_rows.extend(pieces)
         for piece in pieces:
-            if _scope_visible(cfg, piece.get("scope") or {}):
+            scope = piece.get("scope") or {}
+            if _scope_visible(cfg, scope):
+                if period.get("_report_starts") and reg.get("split") == "label":
+                    # Keep the full current catalogue, but narrow activity after label attribution.
+                    from core import window as periods
+                    scoped = _register_period(cfg, window, scope)
+                    piece["root"] = dict(piece["root"], edited_in_window=periods.contains(
+                        scoped, piece["root"].get("updated")))
+                    piece["entries"] = [e for e in piece["entries"]
+                                        if pages.in_period(e, scoped["start"], scoped, None)]
+                    for entry in piece["entries"]:
+                        entry["change"] = "new" if entry["is_new"] else "changed"
                 found.append(piece)
     if isinstance(cfg, dict):
         cfg["_register_memory"] = snapshot(memory_rows)

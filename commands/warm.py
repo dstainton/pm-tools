@@ -49,6 +49,7 @@ def _prepare_report(cfg, author, privacy):
     state_path = audience.state_path(cfg, who, None)
     previous = state.load_state(state_path)
     window = window_core.resolve(cfg, None, default_start=None, projects=[])
+    window = window_core.report_collection(window, previous, cfg["_workstreams"])
     found_registers, skip_ids = registers.gather(cfg, window, previous)
     found_registers = [report_cmd.attributed(record, who)
                        for record in report_cmd._report_registers(cfg, found_registers, skip_ids)]

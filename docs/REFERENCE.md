@@ -27,6 +27,8 @@ The overview shows up to three distinct next actions. Urgent source recovery tak
 
 The report’s companion JSON records local calendar dates. For a default comparison, read `window.comparisons`. Each entry gives the workstream, its previous `start` and `first_look`. A missing previous date is `null`. The single `window.start` is `null` unless every included workstream shares a known start. Partner entries cover only eligible work and omit workstream identifiers. An explicit date or Sprint uses `window.start` and `window.end` directly and omits the comparison list.
 
+For example, a comparison on 2026-12-27 against 2026-12-13 searches Confluence from 2026-12-13 through 2026-12-27. A first look on the same day searches from 2026-12-20 and keeps the previous date empty. Comments use the saved time when available. Current Jira status and outstanding register entries can predate the period. See [Prepare an update](JOURNEYS.md#prepare-an-update) for shared pages and recovery if either file changes.
+
 Use `pm task find` to browse by purpose and `pm task help` for offline help. `pm task settings` shows the current values, six at a time. `pm setup --change audience` changes the usual update audience. The older `role` setting still takes precedence over `audiences.default`. Use `pm coverage --project=APS` to check one Jira space. Unclaimed issues have no matching workstream. A workstream without a product still has its own membership rules.
 
 `pm task overview --product JUN --since 2026-12-01` prepares Product management Markdown. `pm task summary` and `pm overview` read local state. [Return to saved work](JOURNEYS.md#return-to-saved-work) covers filters and versioned copies.
