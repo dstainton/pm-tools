@@ -2,7 +2,7 @@
 
 The task menu is in the [unpublished review build](../../INSTALL.md#try-the-task-menu). For published 0.18.0, start with `pm help`.
 
-Type `pm` to see tasks for your role. Choose **Find another task** for anything off the first page. For a saved overview without live checks use `pm overview`. General works without a saved role. Choose **Change my working role** for a one-time view, a usual role, or temporary cover. [Working roles and dates](../JOURNEYS.md#choose-your-working-role) explains `pm role back`. Use the original profile and folder on return.
+Type `pm` to see tasks for your role. Choose **Find another task** for anything off the first page. For a saved overview without live checks use `pm overview`. General works without a saved role. Choose **Change my working role** for a one-time view, a usual role, or temporary cover. Confirm a change before it takes effect. [Working roles and dates](../JOURNEYS.md#choose-your-working-role) explains `pm role back`. Use the original profile and folder on return.
 
 [Guide index](../README.md) · [Connect Jira and add a workstream](../../README.md#set-it-up)
 

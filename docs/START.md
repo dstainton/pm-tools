@@ -11,7 +11,7 @@ If a task is missing, choose **Find another task**. Type a slash and a word such
 1. Choose **Connect a project or change scope and sources**. Paste the project link and check the destination before agreeing to connect.
 2. Enter your email. Press [Enter] for private token entry or type the name of the variable supplied by your organization. The program checks access.
 3. If asked whether to learn commands, press [Enter] to see them or choose **No, keep them hidden**. An earlier choice carries over. To change it later choose **Manage settings and connections**, then **Show the commands pm-tools runs for me**.
-4. Review the connection. Approve saving only if the project and sign-in method are correct. A settings update before connection keeps your personal choices. Check locations even before connection under **Manage settings and connections**. Type `/storage` and choose **See where settings and work are stored**.
+4. Review the connection. Approve saving only if the project and sign-in method are correct. A settings update before connection keeps your personal choices. Check locations even before connection under **Manage settings and connections**. Type `/storage` and choose 12 for **See where settings and work are stored**.
 5. Stop there or approve a local assessment. Choose **Add a product** if useful, then **Add a workstream**. Check membership and approve the daily list to open Today. At the setup menu [Enter] finishes setup.
 
 The shortcuts `pm setup` and `pm setup --guided` also start this journey.

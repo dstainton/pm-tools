@@ -6,7 +6,7 @@ To decide what needs attention before planning, type `pm` and choose **Review to
 
 Choose **Prepare for Sprint Planning**, then **Routing**. Read the candidates by Epic. A subtask can have a Story as its immediate parent. Review any unverified ancestry before relying on the grouping. A shared story counts once across the selection. An item can meet the team’s rules and still have an unresolved dependency. For example, APP-17 lacks an estimate and waits on an interface decision. Discuss that decision before making a commitment.
 
-Check the average for seven full weeks separately from the current week. Reopen earlier plans from **Saved files**. A rate in items per week cannot tell you how many points fit. Check missing estimates, retrieval limits, and unverified membership. Use all configured workstreams when authorized to check wider overlap and unclaimed work. Stop with the saved plan. The direct equivalent is `pm ready --workstream RT --plan`.
+Check the average for seven full weeks separately from the current week. Reopen earlier plans from **Saved files**. Blocked work contributes no ready points, even when it meets the other criteria. A rate in items per week cannot tell you how many points fit. Check missing estimates, retrieval limits, and unverified membership. Use all configured workstreams when authorized to check wider overlap and unclaimed work. Stop with the saved plan. The direct equivalent is `pm ready --workstream RT --plan`.
 
 ## Understand a gap
 
@@ -14,7 +14,7 @@ Choose **Inspect an issue** and select an assignment or enter APP-17. Check its 
 
 ## Start the day or catch up
 
-Choose **Capture a commitment or follow-up** to capture a follow-up immediately. **Review today’s priorities and follow-ups** shows existing commitments alongside action numbers. An unchanged suggestion keeps its number across reviews. Choose **Review a saved daily action** to preview one. **Catch up on changes** compares the selected scope to its own earlier review. A continuing blocker can appear without a new transition. Use `pm today` or `pm changes --workstream RT`.
+Choose **Capture a commitment or follow-up** to capture a follow-up immediately. **Review today’s priorities and follow-ups** shows existing commitments alongside action numbers. Today and triage keep separate numbers. Saved work shows both on one row for the same condition. Choose **Review a saved daily action** to preview one. **Catch up on changes** compares the selected scope to its own earlier review. A continuing blocker can appear without a new transition. Use `pm today` or `pm changes --workstream RT`.
 
 ## Explain a risk to leadership
 

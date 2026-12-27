@@ -98,7 +98,7 @@ Semantic configuration discovery, including profile inference, embedding classif
 
 ## M6 maintenance and integrity
 
-The [implementation record](m6/IMPLEMENTATION.md) and [boundaries](m6/BOUNDARIES.md) record the earlier guided Today and Doctor handlers. The candidate retains Doctor and routes saved selections through `pm knowledge resume`. They reuse the parser, private selections, review ledger, SQLite scan transactions and a small local JSON summary. Maintenance observations cannot grant access. No daemon, new database, inference requirement, scheduler permission or discovery extension is introduced. The operating system owns per-resource file locks. The report commit checks the previously read revision again before replacing output and advancing comparison memory.
+The [implementation record](m6/IMPLEMENTATION.md) and [boundaries](m6/BOUNDARIES.md) record the earlier guided Today and Doctor handlers. The candidate retains Doctor and routes saved selections through `pm knowledge resume`. They reuse the parser, private selections, review ledger, SQLite scan transactions and a small local JSON summary. Maintenance observations cannot grant access. No daemon, new database, inference requirement, scheduler permission or discovery extension is introduced. The operating system owns per-resource file locks. Saved work combines the Today and triage numbers for an account, source, issue and condition. A personal decision follows the material condition. Each proposed write still checks the issue revision and the original scope. The last direct draft listing stores a private digest. Opening or sharing checks the ordered list, the selected copy and its paired data again. The report commit checks the previously read revision again before replacing output and advancing comparison memory.
 
 ## Commands and guided work
 
@@ -109,7 +109,7 @@ Use `commands.maintenance.invoke` to dispatch argument lists through `pm._main`.
 | Professional choice | Commands and selection |
 |---|---|
 | Connect and organize Jira | `setup --guided --connect-only` checks the project. `assess`, `setup --change product`, `setup --change workstream`, `workstreams check` and `today` use the approved profile. |
-| Roles, learning and sign-in | `maintenance settings` shows storage and scope before or after connection. `role` with one role and dates or mode, `role back`, `preferences --learning on` or `off`, `signin`. Report defaults use `setup --change role`. |
+| Roles, learning and sign-in | `maintenance settings` shows storage and scope before or after connection. `role` with one role and dates or mode, `role back`, `preferences --learning on` or `off`, `signin`. Report defaults use `setup --change audience`. |
 | Daily work | `today`, `saved actions` then `do` with a number and checked revision. `me` then `show` with the chosen key. `changes` and `daily --print` carry scope and period. |
 | Plan and refine | `ready --plan`, `coverage`, `refine`, `triage` then `triage --apply`. Recheck any worksheet or numbered proposal before a write. |
 | Keep and return | `note`, `saved list`, `saved notes` and `inbox edit` with the selected record. `knowledge resume` or `brief --reopen` uses a private name. Forgetting requires approval. |

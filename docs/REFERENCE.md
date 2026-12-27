@@ -324,7 +324,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm preferences --learning off` | Hide commands for this profile. Use `pm preferences --learning on` to show them again. The default is on. |
 | `pm maintenance settings` | Inspect the selected profile, personal files and inbox before or after Jira setup. |
 | `pm signin` | Check a sign-in or move it out of the file. |
-| `pm saved list` | Find saved work. Use `pm saved notes`, `pm saved actions` or `pm saved drafts` to list one kind. Check the current number before using `pm saved open 1` or `pm saved send 1`. Distribution requires separate review. |
+| `pm saved list` | Find saved work. Use `pm saved notes`, `pm saved actions` or `pm saved drafts` to list one kind. Run `pm saved drafts` before `pm saved open 1` or `pm saved send 1`. Repeat the filters. Include the displayed `--revision` for an exact selection across sessions. A changed list requires fresh selection. Distribution requires separate review. |
 | `pm sprints` | Check active Sprints for the selected work. |
 | `pm maintenance status` | List pending checks. Use `pm maintenance settings` to inspect settings and `pm maintenance -h --advanced` for individual operations. |
 | `pm role` | Try a working role, set a default, cover a colleague, or return early. |

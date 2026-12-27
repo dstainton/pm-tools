@@ -47,7 +47,7 @@ Your role puts likely tasks first. General shows a mix. Choose **Find another ta
 | [Developer](docs/roles/developer.md) | Inspect an issue | Your assignment, its parent and dependencies |
 | [Service Designer](docs/roles/service-designer.md) | Investigate a decision | Citations, conflicting accounts and unanswered questions |
 
-Choose **Manage settings and connections** to set your role, cover a colleague or manage sign-ins. By default you see the commands pm-tools runs for you. You can try them later or choose **Show the commands pm-tools runs for me** to turn them off. For example, `pm overview` shows saved information without collecting new data. `pm today` checks the day’s work and rechecks matching actions. Use `pm task saved` to return to actions, follow-ups, notes, files, questions, meeting choices and unfinished checks.
+Choose **Manage settings and connections** to set your role, cover a colleague or manage sign-ins. Press [M] to see the next settings page or enter any setting number from 1 to 12. By default you see the commands pm-tools runs for you. You can try them later or choose **Show the commands pm-tools runs for me** to turn them off. For example, `pm overview` shows saved information without collecting new data. `pm today` checks the day’s work and rechecks matching actions. Use `pm task saved` to return to actions, follow-ups, notes, files, questions, meeting choices and unfinished checks.
 
 ## Find answers and use AI
 
