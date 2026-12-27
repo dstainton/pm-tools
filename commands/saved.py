@@ -86,6 +86,25 @@ def _belongs(cfg, args, name, kind):
     return False
 
 
+def _earlier_shared_report(cfg, item):
+    """Old receipts verify the bytes but not the shared-source selection."""
+    if item["kind"] != "report" or "workstream_only" in item:
+        return False
+    repeat = item.get("repeat")
+    if repeat and not repeat.get("workstream"):
+        return False
+    from core import confluence_tree
+    if confluence_tree.has_team_page(cfg) or any(not r.get("workstream") for r in cfg.get("registers") or []):
+        return True
+    for ws in cfg["workstreams"]:
+        if ws["abbrev"] in item["scope"]:
+            product = confluence_tree.product_of(cfg, ws) or {}
+            if (confluence_tree.shared_location(cfg, ws) or product.get("confluence_space") or
+                    product.get("confluence_page_id") or product.get("confluence_page")):
+                return True
+    return False
+
+
 def files(cfg, args):
     selected = {w["abbrev"] for w in cfg["_workstreams"]}
     kinds = {args.kind} if args.kind else {"worksheet", "report", "brief", "planning"}
@@ -95,6 +114,11 @@ def files(cfg, args):
             continue
         if (args.workstream or args.product) and (not item["scope"] or not set(item["scope"]) <= selected):
             continue
+        if args.workstream and item["kind"] in ("report", "brief"):
+            if not item.get("workstream_only", (item.get("repeat") or {}).get("workstream")):
+                continue
+        if not item.get("private") and _earlier_shared_report(cfg, item):
+            item["private"] = "Earlier workstream scope unverified. Private only. Prepare a fresh report to share."
         if args.companion and not item.get("companion"):
             continue
         for field, pin in (("path", "revision"), ("companion", "companion_revision")):

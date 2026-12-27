@@ -45,6 +45,8 @@ def _selected(cfg, reg):
     workstream = reg.get("workstream")
     chosen_products = {p.get("abbrev") for p in (cfg.get("_products") or cfg.get("products") or [])}
     chosen_streams = {w.get("abbrev") for w in (cfg.get("_workstreams") or cfg.get("workstreams") or [])}
+    if product and cfg.get("_workstream_filter"):
+        return any(w.get("product") == product for w in cfg["_workstreams"])
     if product and chosen_products and product not in chosen_products:
         return False
     if workstream and chosen_streams and workstream not in chosen_streams:
@@ -475,6 +477,8 @@ def split_record(cfg, record):
 def _scope_visible(cfg, scope):
     product = (scope or {}).get("product")
     workstream = (scope or {}).get("workstream")
+    if cfg.get("_workstream_filter"):
+        return any(w["abbrev"] == workstream for w in cfg["_workstreams"])
     chosen_products = {p.get("abbrev") for p in (cfg.get("_products") or [])}
     chosen_streams = {w.get("abbrev") for w in (cfg.get("_workstreams") or [])}
     if product and chosen_products and product not in chosen_products:
@@ -544,11 +548,23 @@ def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
     """Registers in scope for this run, and the page ids the general reader must skip."""
     found = []
     memory_rows = []
+    narrowed = cfg.get("_workstream_filter")
+    split_roots = {}
+    skip = set()
     cfg["_register_incomplete"] = False
     for reg in settings(cfg):
         if not _selected(cfg, reg):
             continue
         try:
+            if narrowed and not reg.get("workstream") and reg.get("split") != "label":
+                # Keep the existing root check. A moved register could otherwise
+                # surface as ordinary pages and advance an incomplete comparison.
+                root = resolve_root(cfg, reg)
+                if root:
+                    skip.add(str(root["page_id"]))
+                else:
+                    cfg["_register_incomplete"] = True
+                continue
             options = {"current_only": True} if current_only else {}
             period = _register_period(cfg, window or {}, reg)
             record = gather_one(cfg, reg, period, previous or {}, **options)
@@ -563,6 +579,12 @@ def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
             cfg["_register_incomplete"] = True
         pieces = split_record(cfg, record)
         memory_rows.extend(pieces)
+        if narrowed:
+            # A disallowed entry must not reappear in a general page search.
+            skip.add(str(record["root"]["page_id"]))
+            skip.update(str(row["page_id"]) for row in record["catalog"])
+            if reg.get("split") == "label":
+                split_roots[f'{record["type"]}:{record["root"]["page_id"]}'] = reg
         for piece in pieces:
             scope = piece.get("scope") or {}
             if _scope_visible(cfg, scope):
@@ -576,11 +598,24 @@ def gather(cfg, window, previous, *, current_only=False, tolerate_errors=False):
                                         if pages.in_period(e, scoped["start"], scoped, None)]
                     for entry in piece["entries"]:
                         entry["change"] = "new" if entry["is_new"] else "changed"
+                if narrowed:
+                    piece.pop("snapshot_catalog", None)
                 found.append(piece)
     if isinstance(cfg, dict):
-        cfg["_register_memory"] = snapshot(memory_rows)
+        if narrowed:
+            # Update only the selected slices. Keep other streams' earlier
+            # observations, never their freshly collected rows.
+            memory = snapshot(found)
+            prior = (previous or {}).get("_registers") or {}
+            for key, reg in split_roots.items():
+                bucket = memory.setdefault(key, {})
+                for pid, old in (prior.get(key) or {}).items():
+                    if not _scope_visible(cfg, _scope_from_labels(cfg, reg, old.get("labels"))):
+                        bucket.setdefault(pid, old)
+            cfg["_register_memory"] = memory
+        else:
+            cfg["_register_memory"] = snapshot(memory_rows)
     found = dedupe_entries(found)
-    skip = set()
     if cfg.get("_report_privacy") in ("leadership", "partner"):
         for record in memory_rows:
             skip.add(str(record["root"]["page_id"]))

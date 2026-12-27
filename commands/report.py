@@ -476,15 +476,15 @@ def _inside(page, folder_ids):
 
 
 def _page_owners(rows, codes, window):
-    # A Story in another workstream can also bring its parent into that row
-    # as context. Prefer the owning Epic, then the earliest applicable period.
+    # A parent shown for context alone cannot establish membership. For an
+    # Epic owned in several selected streams use its earliest comparison.
     targets = {}
     owner = {}
     ordered = sorted(codes, key=lambda code: periods.for_scope(window, [code]).get("start") or dt.date.max)
     for code in ordered:
         for epic in rows[code].get("epics") or []:
             key = epic.get("key")
-            if key and (key not in targets or (epic.get("in_scope") and not targets[key].get("in_scope"))):
+            if key and epic.get("in_scope") and key not in targets:
                 targets[key] = epic
                 owner[key] = code
     return next(iter(ordered), None), list(targets.values()), owner
@@ -494,22 +494,26 @@ def _shared_pages(cfg, found, epics, owner, window, skip_ids):
     """A shared search spans the group. Only attach activity in the owning period."""
     from core import page_summaries
     found = _report_pages(cfg, found, skip_ids)
-    if cfg.get("_report_privacy") != "partner":
-        page_summaries.fill(cfg, found)
-    # Matching normally appends pages to Epics immediately. Stage those links
-    # so a rejected page cannot reappear through Epic facts or JSON.
-    page_core.map_to_epics(found, [dict(e, pages=[]) for e in epics], cfg=cfg)
-    targets = {e["key"]: e for e in epics if e.get("key")}
+    # Stage deterministic links before attaching anything to model inputs or
+    # exported Epic facts. Inference cannot establish workstream membership.
+    page_core.map_to_epics(found, [dict(e, pages=[]) for e in epics], cfg=cfg, infer=False)
+    targets = {e["key"]: e for e in epics}
+    eligible = []
     for page in found:
         key = page.get("epic")
         code = owner.get(key)
         if code:
             period = periods.for_scope(window, [code])
-            if periods.bounded(period) and not page_core.in_period(page, period["start"], period,
-                                                                   cfg.get("_report_limits")):
+            if periods.bounded(period) and not page_core.in_period(
+                    page, period["start"], period, cfg.get("_report_limits")):
                 continue
             targets[key].setdefault("pages", []).append(page)
-        yield page, code
+        elif cfg.get("_workstream_filter"):
+            continue
+        eligible.append((page, code))
+    if cfg.get("_report_privacy") != "partner":
+        page_summaries.fill(cfg, [page for page, _ in eligible])
+    return eligible
 
 
 def _attach_product_pages(cfg, groups, prepared, window, skip_ids):
@@ -518,8 +522,8 @@ def _attach_product_pages(cfg, groups, prepared, window, skip_ids):
     A product folder is read once. Pages already gathered for a workstream,
     or kept inside a workstream folder, are left to that workstream. A
     product that only sets `confluence_space` still contributes the whole
-    space. A page that no in-scope Epic owns is marked `product_only`; it is
-    material for the earliest comparison and is listed under the product.
+    space. Only product-wide reviews keep unattributed pages. Those pages
+    are listed under the product using the earliest applicable comparison.
     """
     from core import confluence_tree
     from core import pages as page_core
@@ -558,7 +562,9 @@ def _attach_product_pages(cfg, groups, prepared, window, skip_ids):
         found = page_core.gather(
             cfg, fake_ws, product=product, epics=epics, window=shared, skip_ids=skip_ids,
             limited=cfg.get("_report_limits"))
-        found = [page for page in found if not _inside(page, stream_folders)
+        # A shared product root is not a dedicated workstream folder.
+        dedicated = stream_folders - {located.get("ancestor_id")}
+        found = [page for page in found if not _inside(page, dedicated)
                  and str(page.get("page_id") or "") not in seen]
         for page, target in _shared_pages(cfg, found, epics, owner, window, skip_ids):
             if str(page.get("page_id") or "") in seen:

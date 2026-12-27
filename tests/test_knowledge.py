@@ -144,6 +144,33 @@ class EvidenceTests(unittest.TestCase):
         self.cfg["confluence"]["api_token"] = "changed"
         self.assertFalse(self.hits(reference=ref))
 
+    def test_private_question_does_not_inherit_a_whole_product_space(self):
+        from types import SimpleNamespace
+        from commands import awareness
+
+        self.cfg["products"][0]["confluence_space"] = "DOC"
+        ws = self.cfg["workstreams"][0]
+        ws.pop("confluence_page_id")
+        self.cfg["_workstreams"] = [ws]
+        self.cfg["registers"] = []
+
+        def question(**selection):
+            args = SimpleNamespace(topic="Orchid", retrieval="lexical", **selection)
+            return awareness.snapshot(self.cfg, args)["citations"]
+
+        # Reproduce the earlier index before applying the new scope check.
+        with patch("core.confluence_tree.shared_location", return_value=False):
+            self.assertEqual(self.sync("confluence")["status"], "complete")
+            self.assertTrue(question(workstream="W"))
+        self.assertFalse(question(workstream="W"))
+        self.assertEqual(self.sync("confluence")["status"], "complete")
+        self.assertFalse(question(workstream="W"))
+        self.assertTrue(question(product="P"))
+        ws["confluence_page_id"] = "10"
+        self.assertEqual(self.sync("confluence")["status"], "complete")
+        self.assertTrue(question(workstream="W"))
+        self.assertFalse(self.hits("news", workstream="W"))
+
     def test_membership_failures_withhold_scoped_results(self):
         self.sync()
         self.assertTrue(self.hits(product="P"))

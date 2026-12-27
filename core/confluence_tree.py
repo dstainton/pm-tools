@@ -231,6 +231,28 @@ def product_of(cfg, ws):
     return None
 
 
+def shared_location(cfg, ws):
+    """Does this location alone also describe another scope? No service reads."""
+    if ws.get("confluence_cql"):
+        return False
+    others = [other for other in cfg.get("workstreams") or []
+              if other.get("abbrev") != ws.get("abbrev")]
+    others.extend(cfg.get("products") or [])
+    if has_team_page(cfg):
+        others.append(dict(confluence_space=_block(cfg).get("space"),
+                           confluence_page_id=team_page_setting_id(cfg),
+                           confluence_page=team_page_title(cfg)))
+    root = ws.get("confluence_page_id")
+    if root:
+        return any(str(other.get("confluence_page_id")) == str(root) for other in others)
+    title = ws.get("confluence_page")
+    space = ws.get("confluence_space")
+    if title:
+        return any(other.get("confluence_page") == title and
+                   other.get("confluence_space") == space for other in others)
+    return bool(space and any(other.get("confluence_space") == space for other in others))
+
+
 def _result(space="", ancestor_id="", missing=False, title="", how=""):
     return {"space": space, "ancestor_id": ancestor_id, "missing": missing,
             "title": title, "how": how}
@@ -373,7 +395,11 @@ def folder_ids(cfg, kind=None):
     if kind in (None, "workstream"):
         for ws in (cfg or {}).get("workstreams") or []:
             if isinstance(ws, dict):
-                found = locate_workstream(cfg, ws).get("ancestor_id")
+                if cfg.get("_workstream_filter") and ws not in cfg["_workstreams"]:
+                    # Honour known boundaries without looking up sibling folders.
+                    found = str(ws.get("confluence_page_id") or "")
+                else:
+                    found = locate_workstream(cfg, ws).get("ancestor_id")
                 if found and found not in ids:
                     ids.append(found)
     if kind in (None, "product"):

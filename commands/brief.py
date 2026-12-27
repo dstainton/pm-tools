@@ -269,6 +269,8 @@ def gather(cfg, audience_name, window=None, author=True):
     from core import page_summaries
     registered = {str(row["page_id"]) for r in found
                   for row in [r["root"], *r.get("snapshot_catalog", r["catalog"]), *r["entries"]]}
+    if cfg.get("_workstream_filter"):
+        registered.update(reserved)
     if privacy:
         found = report._report_registers(cfg, found, reserved)
         cfg["_register_memory"] = registers.snapshot(found)
@@ -276,7 +278,9 @@ def gather(cfg, audience_name, window=None, author=True):
         found = [report.attributed(record, cfg["_draft_audience"]) for record in found]
     for section in sections:
         docs = section["pages"]
-        section["documents"] = [p for p in docs if str(p["page_id"]) not in registered]
+        section["documents"] = [p for p in docs if str(p["page_id"]) not in registered
+                                and not (cfg.get("_workstream_filter") and
+                                         registered.intersection(p.get("ancestor_ids") or []))]
         visible = report._report_pages(cfg, section["documents"], reserved)
         section["document_count"] = len({str(p["page_id"]) for p in visible})
         # Filtering must not widen the original five-page model input.
@@ -882,6 +886,7 @@ def _reopen(cfg, args):
         sys.exit("Meeting scope changed. Prepare a new brief.")
     args.for_audience, args.audience = saved["audience"], saved["profile"]
     args.product, args.workstream = saved["product"], saved["workstream"]
+    cfg["_workstream_filter"] = bool(args.workstream)
     args.note, args.topic, args.since = saved["note"], saved["topic"], saved["since"]
     period = saved.get("period")
     if period is None:

@@ -4,6 +4,8 @@
 
 - Under review, [guided tasks](docs/JOURNEYS.md) group work by purpose, retain action numbers across reviews and reopen dated plans, briefs and update pairs. Separate settings control command display, working role and update audience.
 
+- A [workstream update](docs/JOURNEYS.md#prepare-an-update) excludes unrelated and unassigned product documents. Select the whole product to include general material. Prepare a fresh copy if an earlier draft’s workstream scope cannot be verified.
+
 - [Updates](docs/JOURNEYS.md#prepare-an-update) search from each workstream’s comparison date for the selected audience. A change to either saved file during preparation keeps the draft private and preserves the previous comparison.
 
 - Reviewing one workstream retains shared actions in others. Partner updates filter staff and Sprint references. Incomplete saves stay private. Report JSON records the [actual comparison dates](docs/REFERENCE.md#complete-one-task).

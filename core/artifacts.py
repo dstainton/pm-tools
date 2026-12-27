@@ -202,6 +202,9 @@ def destination(cfg, args, path, kind=None, audience="", period="", checkpoint=N
         pointer = root / ("item-" + digest(absolute) + ".json")
         item = dict(kind=kind, audience=audience, scope=scope, scope_id=scope_identity(cfg, scope),
                     period=period, saved=dt.datetime.now().astimezone().isoformat(), path=absolute, **extra)
+        if kind in ("brief", "report"):
+            # A product and a workstream can have the very same member list.
+            item["workstream_only"] = bool(getattr(args, "workstream", None))
         if paired:
             item["companion"] = companion(absolute)
         if kind == "report":

@@ -230,6 +230,17 @@ def excluded(page, cfg, skip_ids=None):
     """True for the tool's own published reports and register pages."""
     if str(page.get("page_id") or "") in set(skip_ids or []):
         return True
+    if cfg.get("_workstream_filter"):
+        ids = {str(page.get("page_id")), *(page.get("ancestor_ids") or [])}
+        if ids.intersection(skip_ids or ()):
+            return True
+        titles = {page.get("title"), *(page.get("ancestor_titles") or [])}
+        for reg in cfg.get("registers") or []:
+            if reg.get("page_id"):
+                if str(reg["page_id"]) in ids:
+                    return True
+            elif reg.get("title") in titles and (not reg.get("space") or reg["space"] == page.get("space")):
+                return True
     from core import confluence_tree
     if confluence_tree.skipped(cfg, page.get("title"), page.get("page_id"),
                                page.get("ancestor_titles"), page.get("ancestor_ids")):
@@ -335,6 +346,7 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
             seen.add(page["page_id"])
             pages.append(page)
     if opts.get("follow_jira_links"):
+        by_id = {page["page_id"]: page for page in pages}
         for epic in epics or []:
             key = epic.get("key")
             if not key or epic.get("in_scope") is False:
@@ -342,6 +354,10 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
             for link in sources.fetch_remote_links(cfg, key):
                 page_id = _remote_page_id(link, base)
                 if not page_id or page_id in seen:
+                    # The same page may already be in the space search. Keep
+                    # its direct association without reading it a second time.
+                    if page_id in by_id and not by_id[page_id].get("epic"):
+                        by_id[page_id].update(epic=key, epic_match="link")
                     continue
                 raw = sources.fetch_confluence_page(cfg, page_id)
                 if not raw:
@@ -353,6 +369,17 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
                 page["epic_match"] = "link"
                 seen.add(page_id)
                 pages.append(page)
+    from core import confluence_tree
+    if (product is None and ws in (cfg.get("_workstreams") or [])
+            and confluence_tree.shared_location(cfg, ws)):
+        # A bare, shared location is not a workstream selector. Use only
+        # memberships already established by this command's Jira reads.
+        owned = [dict(key=key) for key in ws.get("_resolved_epic_keys") or []]
+        map_to_epics(pages, owned, cfg=cfg, infer=False)
+        labels = ws.get("confluence_labels") if scope == "labelled" else []
+        if isinstance(labels, str):
+            labels = [part.strip() for part in labels.split(",")]
+        pages = [p for p in pages if p.get("epic") or set(labels or []).intersection(p["labels"])]
     pages.sort(key=lambda page: page.get("updated") or "", reverse=True)
     if limited is not None and len(pages) > opts["max_pages"]:
         limited.add(ws["abbrev"])
@@ -371,7 +398,7 @@ def _remote_page_id(link, base_url):
     return match.group(1) if match else None
 
 
-def map_to_epics(pages, epics, parent_of=None, cfg=None):
+def map_to_epics(pages, epics, parent_of=None, cfg=None, *, infer=True):
     """Rules 1–3. Rule 4 (the model) is filled in by page summaries."""
     by_key = {row.get("key"): row for row in epics if row.get("key")}
     parent_of = parent_of or {}
@@ -404,7 +431,7 @@ def map_to_epics(pages, epics, parent_of=None, cfg=None):
                 by_key[parent["epic"]].setdefault("pages", []).append(page)
                 break
     opts = page_settings(cfg or {})
-    if opts.get("match_epics_with_model"):
+    if infer and opts.get("match_epics_with_model"):
         from core import page_summaries
         for page in pages:
             if page.get("epic") or not page.get("summary"):

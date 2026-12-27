@@ -1197,6 +1197,9 @@ def _configured(args, chosen, journey, expected):
     if not selected and (product_sel and not skip_product_filter or getattr(args, "workstream", None)):
         sys.exit("No work in this selection. Check the product or workstream.")
     cfg["_workstreams"] = selected
+    # A named workstream can be the only member of a product. The list alone
+    # cannot distinguish that choice from a request for the entire product.
+    cfg["_workstream_filter"] = bool(getattr(args, "workstream", None))
     if command in ("report", "changes") or command == "release-notes" and args.since:
         config.check_sources(cfg, report=command == "report")
     if command == "report" and args.publish and publish.settings(cfg)["confluence_enabled"]:

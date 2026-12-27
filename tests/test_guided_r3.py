@@ -29,7 +29,7 @@ class Clock(dt.datetime):
         return instant.astimezone(tz) if tz else instant.astimezone().replace(tzinfo=None)
 
 
-class Retrieval(Journey):
+class ReportJourney(Journey):
     report = "report -w SDX --audience pm --facts --json --refresh"
     memory = Path("report_state.json")
 
@@ -63,6 +63,8 @@ class Retrieval(Journey):
         self.assertIn(f"lastmodified >= '{start}'", queries[0])
         self.assertIn("lastmodified < '2026-12-28'", queries[0])
 
+
+class Retrieval(ReportJourney):
     def test_long_and_short_history_from_real_first_report(self):
         page = self.add("SDX", "Original", "2026-12-11")
         for first, edited, included in [(13, 16, True), (26, 23, False)]:
