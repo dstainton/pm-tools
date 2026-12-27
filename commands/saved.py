@@ -214,6 +214,8 @@ def run(cfg, args):
     if args.action == "send":
         if row["kind"] != "report" or row.get("limited", True):
             sys.exit("Only a complete, reviewed audience report can be distributed here.")
+        if row["audience"] == "partner" and not row.get("partner_reviewed"):
+            sys.exit("Prepare a fresh partner update with eligible content before sharing.")
         resources.check(path, revision)
         verified = config.load_config(cfg["_config_path"], services=config.services("publish", args))
         resources.check(cfg["_config_path"], cfg["_revision"])

@@ -18,11 +18,19 @@ class WindowError(Exception):
     """The user named a window we could not resolve."""
 
 
-def parse_date(value):
-    text = str(value or "")[:10]
+def parse_date(value, zone=None):
+    """Use the reader's calendar for instants. A date without a time stays put."""
+    if isinstance(value, dt.date) and not isinstance(value, dt.datetime):
+        return value
+    text = str(value or "").strip()
     try:
-        return dt.date.fromisoformat(text)
-    except ValueError:
+        if len(text) == 10:
+            return dt.date.fromisoformat(text)
+        text = re.sub(r"Z$", "+00:00", text)
+        text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
+        stamp = dt.datetime.fromisoformat(text)
+        return (stamp.astimezone(zone) if stamp.tzinfo else stamp).date()
+    except (ValueError, OverflowError, OSError):
         return None
 
 
@@ -38,7 +46,7 @@ def after_end(period):
 
 
 def comment_bounds(period):
-    return tuple(dt.datetime.combine(day, dt.time.min, tzinfo=dt.timezone.utc)
+    return tuple(dt.datetime.combine(day, dt.time.min).astimezone(dt.timezone.utc)
                  for day in (period["start"], after_end(period)))
 
 

@@ -135,6 +135,7 @@ def prep_level(cfg, args, previous):
 
 
 def gather(cfg, audience_name, window=None, author=True):
+    from core import window as periods
     streams = cfg.get("_workstreams") or []
     prev = state.load_checkpoint(cfg.get("_meeting_path") or _state_path(cfg, audience_name))
     explicit = (window or {}).get("explicit")
@@ -184,7 +185,6 @@ def gather(cfg, audience_name, window=None, author=True):
             cutoff = comments.audience_cutoff(last, comments.settings(cfg))
             before = None
             if explicit:
-                from core import window as periods
                 cutoff, before = periods.comment_bounds(window)
             comments.attach(cfg, cfg["jira"], issues, cutoff, author=author, before=before)
             for issue in issues:
@@ -214,7 +214,7 @@ def gather(cfg, audience_name, window=None, author=True):
                     **audience_core.restriction_flag(issue),
                     "labels": list(issue.get("labels") or []),
                     "due": issue.get("due_date") or "",
-                    "updated": str(issue.get("updated") or "")[:10],
+                    "updated": str(periods.parse_date(issue.get("updated")) or ""),
                     "url": issue.get("url") or "",
                 })
             epic_rows.extend(epic_core.build(cfg, ws, report_items, window, ([], [], [])))

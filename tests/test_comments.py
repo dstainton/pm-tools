@@ -141,7 +141,7 @@ class WindowTests(unittest.TestCase):
             NOW - dt.timedelta(days=7))
         self.assertEqual(
             comments.audience_cutoff("2026-09-20", OPTS, now=NOW),
-            dt.datetime(2026, 9, 20, tzinfo=dt.timezone.utc))
+            dt.datetime(2026, 9, 20).astimezone(dt.timezone.utc))
 
 
 class MaterialTests(unittest.TestCase):

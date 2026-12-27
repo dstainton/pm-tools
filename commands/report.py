@@ -365,7 +365,7 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     else:
         cutoff = comments.report_cutoff(prev_snapshot, comments.settings(cfg))
         if cutoff is not None:
-            page_window.setdefault("start", cutoff.date() if hasattr(cutoff, "date") else cutoff)
+            page_window.setdefault("start", periods.parse_date(cutoff))
     phase("reading Confluence")
     got = _read(cfg, "Confluence", [], page_core.gather, cfg, ws, window=page_window, skip_ids=skip_ids,
                            limited=cfg.get("_report_limits"))
@@ -766,7 +766,8 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
             if removed:
                 print(f"  ({product.get('abbrev')}: {removed} citation removed — not in the material)")
         else:
-            body = model.infer_partner(cfg["model"], product, text, cfg=cfg)
+            product = dict(product, name=audience.partner_text(product.get("name")))
+            body = audience.partner_text(model.infer_partner(cfg["model"], product, audience.partner_text(text), cfg=cfg))
         summaries.append(body)
     return summaries
 
@@ -793,10 +794,8 @@ def _partner_facts(cfg, product, streams, by_ws):
             count = f"{done} of {total} items complete" if total else "no backlog items"
             lines.append(f"- {epic.get('summary') or 'Feature'} | {phrase} | {count}{due}")
             titles = []
-            excluded = {str(label).lower() for label in opts.get("exclude_labels") or []}
             for item in epic.get("items") or []:
-                labels = {str(label).lower() for label in item.get("labels") or []}
-                if labels & excluded:
+                if not audience.partner_visible_epic(item, ws, opts):
                     continue
                 if (item.get("status_category") or "").lower() == "done":
                     titles.append(item.get("summary") or "")
@@ -1030,7 +1029,7 @@ def run(cfg, args):
         row["registers"] = found_registers
         prior = previous.get(ws["abbrev"])
         if isinstance(prior, dict):
-            row["compared_from"] = str(prior.get("_ran_at") or "")[:10]
+            row["compared_from"] = str(periods.parse_date(prior.get("_ran_at")) or "")
         stamp_register_entries(row)
         if not window["explicit"] and not row["first_run"]:
             print(f"  changes: {len(row['new'])} new, "
@@ -1049,6 +1048,14 @@ def run(cfg, args):
     if _will_read_product_pages(cfg):
         progress.start("Reading product pages")
     _read(cfg, "Confluence", None, _attach_product_pages, cfg, groups, prepared, window, skip_ids)
+
+    if privacy == "partner":
+        names = {item.get(field) for _, row in prepared for item in row["items"]
+                 for field in ("assignee", "updated_by", "author") if isinstance(item.get(field), str)}
+        prepared = audience.partner_rows(cfg, prepared)
+        groups = product_core.group_workstreams(cfg, [ws for ws, _ in prepared])
+        visible_codes = {ws["abbrev"] for ws, _ in prepared}
+        new_state = dict(previous, **{code: new_state[code] for code in visible_codes})
 
     sections = []
     all_items = []
@@ -1120,24 +1127,9 @@ def run(cfg, args):
             report += "No in-scope registers available. Confirm outstanding decisions and risks.\n"
     elif privacy == "partner":
         opts = audience.settings(cfg)["partner"]
-        visible = []
-        for ws, row in prepared:
-            for epic in row.get("epics") or []:
-                if epic.get("key") and audience.partner_visible_epic(epic, ws, opts):
-                    visible.append(epic)
-        if not visible:
-            sys.exit("No Epic is marked for partners. Add the label "
-                     "partner-visible to an Epic, or set partner_visible: true "
-                     "on a workstream.")
+        visible = [e for _, row in prepared for e in row["epics"]]
         summaries = _audience_summaries(cfg, groups, prepared, sections, privacy)
         report = report_render.render_partner(cfg, groups, prepared, summaries, window)
-        names = set()
-        for _ws, row in prepared:
-            for item in row["items"]:
-                if item.get("assignee"):
-                    names.add(item["assignee"])
-                if item.get("updated_by"):
-                    names.add(item["updated_by"])
         allowed = {epic["key"] for epic in visible} if opts.get("include_jira_links") else set()
         report, removed = audience.redact(report, names, allowed, drop_all_keys=not opts.get("include_jira_links"))
         if removed:
@@ -1209,10 +1201,11 @@ def run(cfg, args):
     out_path = output.place(
         cfg, audience.output_name(naming, who, dt.date.today().isoformat()),
         getattr(args, "out", None))
-    advance = not (window.get("explicit") or limited or cfg.get("_register_incomplete"))
+    advance = bool(prepared) and not (window.get("explicit") or limited or cfg.get("_register_incomplete"))
     with artifacts.draft(cfg, args, out_path, "report", who, window.get("label"),
                          state_path, expected, new_state if advance else None,
-                         comparisons=comparisons if advance else {}, limited=bool(limitations)) as out_path:
+                         comparisons=comparisons if advance else {}, limited=bool(limitations),
+                         partner_reviewed=privacy == "partner" and bool(prepared)) as out_path:
         with output.required_file(out_path, state_path) as fh:
             fh.write(report)
 

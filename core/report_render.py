@@ -993,7 +993,7 @@ def _partner_input(rows, product_abbrev=None, links=False):
     """Partner-visible decisions whose fields say the partner needs to act."""
     lines = []
     seen = set()
-    for record in _register_records(rows):
+    for record in (r for _, row in rows for r in row.get("registers") or []):
         if record.get("type") != "decision" or not record.get("partner_visible"):
             continue
         scope = record.get("scope") or {}
@@ -1013,7 +1013,8 @@ def _partner_input(rows, product_abbrev=None, links=False):
 def render_partner(cfg, groups, rows, summaries, window):
     from core import audience
     today = dt.date.today().isoformat()
-    name = audience.display_name(cfg, "partner")
+    rows = audience.partner_rows(cfg, rows)
+    name = audience.partner_text(audience.display_name(cfg, "partner")) or "Partners"
     opts = audience.settings(cfg)["partner"]
     label = (window or {}).get("label") or "since last report"
     lines = [
@@ -1024,8 +1025,13 @@ def render_partner(cfg, groups, rows, summaries, window):
         "",
     ]
     by_ws = {ws["abbrev"]: row for ws, row in rows}
+    if not rows:
+        lines.append("No work marked for partners was found in the available sources.")
     for product, streams in groups:
-        lines.append(f"## {product.get('name')}")
+        streams = [w for w in streams if w["abbrev"] in by_ws]
+        if not streams:
+            continue
+        lines.append("## " + (audience.partner_text(product.get("name")) or "Work"))
         lines.append("")
         show_percent = bool(opts.get("show_backlog_percent"))
         if show_percent:
@@ -1053,7 +1059,7 @@ def render_partner(cfg, groups, rows, summaries, window):
                     lines.append(f"| {feature} | {phrase} | {items} | {pct} |")
                 else:
                     lines.append(f"| {feature} | {phrase} | {items} |")
-        needed = _partner_input(rows, product.get("abbrev"),
+        needed = _partner_input([(ws, by_ws[ws["abbrev"]]) for ws in streams], product.get("abbrev"),
                                 links=bool(opts.get("include_confluence_links")))
         if needed:
             lines.append("")

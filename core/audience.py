@@ -138,6 +138,44 @@ def partner_visible_page(page, opts):
     return bool(labels & wanted)
 
 
+def partner_text(value):
+    """Free text never grants permission to share a link or an internal identifier."""
+    import html
+    from urllib.parse import unquote
+    text = html.unescape(unquote(str(value or "")))
+    text = re.sub(r"(?i)\[([^\]\n]+)\]\([^\n)]*\)", r"\1", text)
+    text = re.sub(r"(?i)<[^>\n]*>|(?:\w+:(?://|\\\\)|//|www\.|mailto:|file:)\S+", "", text)
+    text = re.sub(r"(?i)(?:\b[\w.+-]+@)?\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b\S*", "", text)
+    text = re.sub(r"\b[A-Z][A-Z0-9]+-\d+\b", "", text)
+    return re.sub(r"[\[\]<>|\x00-\x09\x0b-\x1f]", " ", text).strip()
+
+
+def partner_rows(cfg, rows):
+    """Project only marked content before forming product groups and model inputs."""
+    opts = settings(cfg)["partner"]
+    result = []
+    for ws, row in rows:
+        epics = [dict(e, summary=partner_text(e.get("summary")) or "Feature")
+                 for e in row.get("epics", []) if e.get("key") and partner_visible_epic(e, ws, opts)]
+        pages = [dict(item, title=partner_text(item.get("title")) or "Document",
+                      summary=partner_text(item.get("summary")))
+                 for item in row.get("items", []) if item.get("source") != "Jira" and partner_visible_page(item, opts)]
+        records = []
+        for record in row.get("registers") or []:
+            scope = record.get("scope") or {}
+            if (record.get("type") != "decision" or not record.get("partner_visible")
+                    or scope.get("product") not in (None, "", ws.get("product"))
+                    or scope.get("workstream") not in (None, "", ws["abbrev"])):
+                continue
+            entries = [dict(entry, title=partner_text(entry.get("title"))) for entry in record.get("entries", [])
+                       if not excluded(entry, opts)]
+            if entries:
+                records.append(dict(record, entries=entries))
+        if epics or pages or (records and any(r.get("scope") for r in records)):
+            result.append((ws, dict(row, epics=epics, items=pages, registers=records)))
+    return result
+
+
 def redact(text, names, allowed_keys, drop_all_keys=False):
     """Drop lines that name a person or a key that is not allowed."""
     kept = []

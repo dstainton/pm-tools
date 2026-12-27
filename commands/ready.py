@@ -567,9 +567,9 @@ def run(cfg, args):
         if any(item.get("estimate_unverified") for item in issues):
             print("  Story points unverified. A required estimate must be confirmed to pass. "
                   "Check field access or choose More options in this profile’s guided setup.")
-        ready_n = sum(1 for v in verdicts if v["ready"])
-        print(f"  {len(issues)} items — {ready_n} ready, "
-              f"{len(issues) - ready_n} not ready.")
+        if not getattr(args, "plan", False):
+            ready_n = sum(1 for v in verdicts if v["ready"])
+            print(f"  {len(issues)} items, {ready_n} ready, {len(issues) - ready_n} not ready.")
         results.append((ws, verdicts))
         if getattr(args, "plan", False):
             plan_rows.append((ws, verdicts, issues))
@@ -581,8 +581,29 @@ def run(cfg, args):
                     if done_jql else [])
             gaps.extend(label_gaps(done, items))
 
-    report = build_markdown(cfg, results, deep, reminders=reminders, gaps=gaps)
     planning = getattr(args, "plan", False)
+    if planning:
+        # A blocking observation in any overlapping workstream applies to the issue.
+        from core import blocked
+        blockers = {issue["key"] for _, _, issues in plan_rows for issue in issues
+                    if blocked.is_blocked(issue, cfg)}
+        failed = {v["key"] for _, verdicts in results for v in verdicts if not v["ready"]}
+        progress.finish()
+        for ws, verdicts in results:
+            for verdict in verdicts:
+                if verdict["key"] in blockers:
+                    verdict["failed"].append({"criterion": "Blocked", "reason": "Resolve the Jira blocker before planning."})
+                elif verdict["ready"] and verdict["key"] in failed:
+                    verdict["failed"].append({"criterion": "Needs refinement", "reason": "Check the overlapping workstream."})
+                verdict["ready"] = not verdict["failed"]
+            unique = unique_verdicts([(ws, verdicts)])
+            eligible = sum(v["ready"] for v in unique)
+            stopped = sum(v["key"] in blockers for v in unique)
+            print(f"{ws['abbrev']} | {eligible} ready, {stopped} blocked, "
+                  f"{len(unique)-eligible-stopped} need refinement.")
+    report = build_markdown(cfg, results, deep, reminders=reminders, gaps=gaps)
+    if planning:
+        report = report.replace("# Ready agreement", "# Planning eligibility and diagnostic checks", 1)
     purpose = "sprint_plan" if planning else "ready_report"
     path = output.place(cfg, f"{purpose}_{dt.date.today().isoformat()}.md", getattr(args, "out", None))
     plan = ""

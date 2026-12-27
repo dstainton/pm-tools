@@ -175,8 +175,8 @@ def normalise(raw, base_url, ws=None, product=None, projects=None,
     if not raw_html and raw.get("body_text"):
         raw_html = raw["body_text"]
     version = raw.get("version") if isinstance(raw.get("version"), dict) else {}
-    updated = str(version.get("when") or raw.get("when") or "")[:10]
-    created = str(((raw.get("history") or {}).get("createdDate") or raw.get("created") or ""))[:10]
+    updated = str(periods.parse_date(version.get("when") or raw.get("when")) or "")
+    created = str(periods.parse_date((raw.get("history") or {}).get("createdDate") or raw.get("created")) or "")
     title = raw.get("title") or ""
     webui = (raw.get("_links") or {}).get("webui") or f"/pages/{page_id}"
     base = (base_url or "").rstrip("/")
@@ -291,7 +291,7 @@ def in_period(page, since, window, limited):
         return periods.contains(window, page.get("updated"))
     if not since:
         return True
-    updated = str(page.get("updated") or "")[:10]
+    updated = str(periods.parse_date(page.get("updated")) or "")
     return not updated or updated >= since
 
 

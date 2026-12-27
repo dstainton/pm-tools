@@ -300,9 +300,36 @@ def _sprint(cfg, args):
                   default="other")
 
 
+def _comparison(cfg, args, key):
+    """Read the matching private pointers without starting another evidence check."""
+    from commands import brief, changes
+    from core import artifacts, audience, state, window
+    scope = dict(cfg, _workstreams=_selected(cfg, args))
+    def display(kind, code, token, date):
+        date = window.parse_date(date)
+        value = artifacts.previous_link(scope, kind, code, token, str(date)) if date else "First look"
+        print(_safe(code) + " | " + value)
+
+    if key in ("overview", "report"):
+        who = "pm" if key == "overview" else args.audience
+        prior = state.load_checkpoint(audience.state_path(scope, who, args))
+        for ws in scope["_workstreams"]:
+            code = ws["abbrev"]
+            row = prior.get(code)
+            token = row.get("_ran_at") if isinstance(row, dict) else None
+            display("report", code, token, token)
+    elif key == "meeting":
+        prior = state.load_checkpoint(brief._meeting_path(scope, args.meeting))
+        display("brief", args.meeting, prior.get("_comparison_id"), prior.get("_last"))
+    elif key == "changes":
+        _, prior = changes._checkpoint(scope)
+        display("changes", "changes", prior.get("_comparison_id"), prior.get("_through"))
+
+
 def _period(cfg, args, key):
     if args.since or args.sprint or args.days or args.period:
         return
+    _comparison(cfg, args, key)
     options = [("Review open Sprints and dates", "sprint"), ("From a calendar date", "date")]
     default = "snapshot" if key == "assignments" else "comparison"
     options.insert(0, ("Open now" if default == "snapshot" else "Since last comparison or first look", default))
