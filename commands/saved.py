@@ -88,18 +88,45 @@ def files(cfg, args):
     selected = {w["abbrev"] for w in cfg["_workstreams"]}
     kinds = {args.kind} if args.kind else {"worksheet", "report", "brief", "planning"}
     rows = []
-    for item in artifacts.catalogue(cfg, kinds):
+    for item in artifacts.catalogue(cfg, kinds, include_missing=True):
         if args.audience and args.audience != item["audience"]:
             continue
         if (args.workstream or args.product) and (not item["scope"] or not set(item["scope"]) <= selected):
             continue
         if args.companion and not item.get("companion"):
             continue
-        if item["kind"] == "worksheet":
-            item["revision"] = None if os.path.islink(item["path"]) else resources.revision(item["path"])
+        for field, pin in (("path", "revision"), ("companion", "companion_revision")):
+            if field not in item:
+                continue
+            path = Path(item[field])
+            try:
+                current = resources.revision(path) if not path.is_symlink() and path.is_file() else None
+            except OSError:
+                current = None
+            if item["kind"] == "worksheet":
+                item[pin] = current
+            if not current or current != item.get(pin):
+                item["unavailable"] = "File unavailable or changed"
         rows.append(item)
-    pin = artifacts.digest(rows)
-    return [dict(item, selection=artifacts.digest([pin, index])) for index, item in enumerate(rows)]
+    return selections(rows, args.companion)
+
+
+def selections(rows, companion):
+    copies = [{k: v for k, v in row.items() if k != "selection"} for row in rows]
+    pin = artifacts.digest([bool(companion), copies])
+    return [dict(item, selection=artifacts.digest([pin, index])) for index, item in enumerate(copies)]
+
+
+def listing(cfg, rows, *, remember=False):
+    # Only a direct listing establishes the meaning of a later bare number.
+    path = artifacts.folder(cfg) / "last-list.json"
+    digest = artifacts.digest([row["selection"] for row in rows])
+    with resources.guard(path, "draft list"):
+        if remember:
+            if rows or path.exists():
+                state.save_state(path, {"digest": digest})
+        elif state.load_checkpoint(path).get("digest") != digest:
+            sys.exit("Draft list changed or unavailable. Run pm saved drafts and select again.")
 
 
 def size(rows):
@@ -194,7 +221,10 @@ def run(cfg, args):
     rows = files(cfg, args)
     if args.action == "drafts":
         if not args.journey:
+            listing(cfg, rows, remember=True)
             for number, draft in enumerate(rows, 1):
+                if draft.get("unavailable"):
+                    print(draft["unavailable"])
                 print(number, draft["kind"], locations.file(draft["path"], args.plain), _safe(draft["audience"]))
                 if draft.get("companion"):
                     print("Companion JSON", locations.file(draft["companion"], args.plain))
@@ -202,19 +232,31 @@ def run(cfg, args):
             if not rows:
                 print("No matching saved files.")
         return rows
+    if args.selection is None and not args.revision:
+        listing(cfg, rows)
     if not args.number or not 1 <= args.number <= len(rows):
         sys.exit("Choose a number from pm saved drafts.")
     row = rows[args.number - 1]
     if ((args.selection is not None and row != args.selection)
             or (args.revision and row["selection"] != args.revision)):
         sys.exit("The draft list changed. Reopen the draft before continuing.")
+    if row.get("unavailable"):
+        sys.exit("Draft changed or unavailable. Check the saved copy and its companion.")
     path = Path(row["companion" if args.companion else "path"])
     revision = row["companion_revision" if args.companion else "revision"]
     if not revision or path.is_symlink() or revision != resources.revision(path):
         sys.exit("Draft changed. Review the file privately and prepare a fresh draft before distributing.")
+    try:
+        content = path.read_bytes()
+        text = content.decode("utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeError):
+        sys.exit("File unavailable. Check the saved path and permissions.")
+    import hashlib
+    if hashlib.sha256(content).hexdigest() != revision or rows != files(cfg, args):
+        sys.exit("The draft list changed. Review the list again.")
+    if args.selection is None and not args.revision:
+        listing(cfg, rows)
     print("Saved file at " + locations.file(path, args.plain))
-    text = path.read_text(encoding="utf-8")
-    resources.check(path, revision)
     print("Saved copy only. Check current sources and disclosure permission before sharing.")
     if args.action == "open" or not args.journey:
         for line in text.splitlines():

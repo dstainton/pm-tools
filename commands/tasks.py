@@ -384,29 +384,111 @@ def notes(cfg, commitments=False, scope=()):
     print("Note retained. No reminder changed.")
 
 
+def _draft_filter(cfg, rows, flags):
+    fields = [("File type", "kind"), ("Audience", "audience"), ("Work", "work"),
+              ("Only files with companion JSON", "companion")]
+    field = choose("Filter saved files", fields)
+    if field == "companion":
+        return [*flags, "--companion"]
+    if field == "work":
+        allowed = {code for row in rows for code in row["scope"]}
+        options, headings = scope_choices(cfg)
+        options = [(label, value) for label, value in options
+                   if (value.startswith("workstream=") and value.split("=")[1] in allowed)
+                   or (value.startswith("product=") and not any(
+                       arg.startswith(("--product=", "--workstream=")) for arg in flags))]
+        work = choose("Which saved work?", options, headings=headings)
+        return [arg for arg in flags if not arg.startswith(("--workstream=", "--product="))] + ["--" + work]
+    choices = sorted({row[field] for row in rows if row[field]})
+    value = choose("Filter by " + field, [(AUDIENCES.get(v, v), v) for v in choices])
+    return [arg for arg in flags if not arg.startswith("--" + field + "=")] + ["--" + field + "=" + value]
+
+
+def _fresh_report(cfg, row):
+    from types import SimpleNamespace
+    saved = row["repeat"]
+    # Replay only explicit, non-authorizing options. Never reuse an output path or sharing consent.
+    if [w["abbrev"] for w in _selected(cfg, SimpleNamespace(**saved))] != row["scope"]:
+        sys.exit("Work changed. Choose the work for a new update.")
+    flags = ["--" + key + "=" + saved[key] for key in
+             ("product", "workstream", "since", "sprint", "sources") if saved.get(key)]
+    flags.extend("--" + key for key in ("facts", "cached") if saved.get(key))
+    if row.get("companion"):
+        flags.append("--json")
+    return invoke(cfg, "report", "--audience=" + row["audience"], *flags)
+
+
 def drafts(cfg, scope=()):
     from core import locations
-    rows = invoke(cfg, "saved", "drafts", *scope)
-    if not rows:
-        print("No saved drafts for this profile. Prepare an update, meeting, or refinement first.")
-        return
+    from commands import saved
+
     def label(row):
-        return " | ".join(filter(None, [row["saved"][:19], row["kind"], row.get("meeting"), row["audience"],
-                                         ", ".join(row["scope"]), row["period"], locations.file(row["path"], plain=True)]))
-    row = choose("Choose a private draft", [(label(row), row) for row in rows])
-    number = str(rows.index(row) + 1)
-    pinned = [*scope, "--revision=" + row["selection"]]
-    invoke(cfg, "saved", "open", number, *pinned, selection=row)
-    path = Path(row["path"])
-    if "--companion" in scope:
-        return
-    if row["kind"] == "worksheet":
-        if consent("Review Jira changes in this revision? Reopen the worksheet after any edits."):
-            return invoke(cfg, "refine", "--apply", "--workstream=" + row["scope"][0],
-                          "--worksheet=" + str(path), selection=row["revision"])
-    elif row["kind"] == "report" and not row.get("limited", True) and consent("Review distribution destinations? No send until approval."):
-        return invoke(cfg, "saved", "send", number, *pinned, selection=row)
-    print("Draft retained. Nothing sent.")
+        return " | ".join(filter(None, [row.get("unavailable"), row["saved"][:19], row["kind"],
+                                         row.get("meeting"), row["audience"], ", ".join(row["scope"]),
+                                         row["period"], locations.file(row["path"], plain=True)]))
+
+    filters = [list(scope)]
+    while True:
+        flags = filters[-1]
+        rows = invoke(cfg, "saved", "drafts", *flags)
+        if not rows:
+            print("No saved drafts for this selection.")
+            if len(filters) == 1:
+                return
+            filters.pop()
+            continue
+        try:
+            row = choose("Choose a private draft. [F] filters by work, file type or audience.",
+                         [(label(row), row) for row in rows], shortcuts={"f": "filter"})
+        except Back as stop:
+            if stop.args != ("back",) or len(filters) == 1:
+                raise
+            filters.pop()
+            continue
+        try:
+            if row == "filter":
+                filters.append(_draft_filter(cfg, rows, flags))
+                continue
+            number = str(rows.index(row) + 1)
+            pinned = [*flags, "--revision=" + row["selection"]]
+            invoke(cfg, "saved", "open", number, *pinned, selection=row)
+            if "--companion" in flags:
+                return
+            if row["kind"] == "worksheet":
+                if consent("Review Jira changes in this revision? Reopen the worksheet after any edits."):
+                    return invoke(cfg, "refine", "--apply", "--workstream=" + row["scope"][0],
+                                  "--worksheet=" + row["path"], selection=row["revision"])
+            elif row["kind"] == "report":
+                options = []
+                aliases = {"n": "done", "no": "done"}
+                if not row.get("limited", True) and (row["audience"] != "partner" or row.get("partner_reviewed")):
+                    options.append(("Review distribution destinations. Sending requires approval.", "send"))
+                    aliases.update(y="send", yes="send")
+                if row.get("companion"):
+                    options.append(("Open companion JSON", "json"))
+                if row.get("repeat"):
+                    options.append(("Prepare a fresh update with these choices", "fresh"))
+                if options:
+                    action = choose("Saved copy. Nothing sent.", options, shortcuts=aliases)
+                    if action == "send":
+                        return invoke(cfg, "saved", "send", number, *pinned, selection=row)
+                    if action == "json":
+                        paired = [r for r in rows if r.get("companion")]
+                        index = paired.index(row)
+                        copy = saved.selections(paired, True)[index]
+                        if rows != invoke(cfg, "saved", "drafts", *flags):
+                            sys.exit("Draft list changed. Select the file again.")
+                        return invoke(cfg, "saved", "open", str(index + 1), *flags, "--companion",
+                                      "--revision=" + copy["selection"], selection=copy)
+                    if action == "fresh":
+                        if rows != invoke(cfg, "saved", "drafts", *flags):
+                            sys.exit("Draft list changed. Select the file again.")
+                        return _fresh_report(cfg, row)
+            print("Draft retained. Nothing sent.")
+            return
+        except Back as stop:
+            if stop.args != ("back",):
+                raise
 
 
 def review_action(cfg, scope, route=None, listed=None, outstanding=False):

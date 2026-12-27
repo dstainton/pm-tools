@@ -28,6 +28,7 @@ class Disclosure(Journey):
             preview = self.visit(words="report --audience partner --json")
         self.assertEqual(model.call_count, 1)
         path, = Path().glob("update*partner*.md")
+        self.visit(words="saved drafts")
         with patch("commands.publish.publish_file") as send:
             self.visit(words="saved send 1")
         for text in (model.call_args.args[2], preview, path.read_text(encoding="utf8"),
@@ -45,6 +46,7 @@ class Disclosure(Journey):
         self.assertIn("/browse/APS-1", text)
         self.assertNotIn("staff.invalid", text)
         self.assertIn("No work marked for partners", self.visit(words="report -w ITK --facts --audience partner"))
+        self.visit(words="saved drafts -w ITK")
         with self.assertRaises(SystemExit):
             self.visit(words="saved send 1 -w ITK")
 
@@ -107,6 +109,7 @@ class Planning(Journey):
         self.assertIn("Blocked: 1 item | 3 known points | 0 ready points", text)
         self.assertNotIn("APS-10", text.split("### 🟢 Ready")[-1])
         self.assertIn("Resolve the Jira blocker", text)
+        self.visit(words="saved drafts")
         self.assertIn(text.strip(), self.visit(words="saved open 1"))
 
 
@@ -161,4 +164,59 @@ class Actions(Journey):
             self.issues["APS-50"]["components"] = []
             with self.assertRaisesRegex(SystemExit, "membership"):
                 self.visit(words=f"triage --apply {item['n']} --dry-run -w APS")
+
+
+
+class Copies(Journey):
+    def test_new_save_and_unavailable_files(self):
+        self.visit(words="ready --plan -w SDX")
+        with self.assertRaisesRegex(SystemExit, "saved drafts"):
+            self.visit(words="saved open 1")
+        self.visit(words="saved drafts")
+        path, = Path().glob("sprint_plan*.md")
+        self.visit(words="ready --plan -w ITK")
+        with self.assertRaisesRegex(SystemExit, "list changed"):
+            self.visit(words="saved open 1")
+        self.visit(words="saved drafts")
+        path.unlink()
+        with self.assertRaisesRegex(SystemExit, "list changed"):
+            self.visit(words="saved open 1")
+        self.assertIn("unavailable", self.visit(words="saved drafts -w SDX"))
+        path.write_bytes(b"replacement")
+        with self.assertRaisesRegex(SystemExit, "unavailable"):
+            self.visit(words="saved open 1 -w SDX")
+
+    def test_race_during_read_and_modified_companion(self):
+        self.visit(words="report --facts -w SDX --json")
+        path, = Path().glob("update*.json")
+        self.visit(words="saved drafts")
+        from commands import saved
+        read = saved.files
+        def race(*args):
+            rows = read(*args)
+            path.write_bytes(b"{}")
+            return rows
+        with patch("commands.saved.files", side_effect=race), patch("commands.publish.publish_file") as send:
+            with self.assertRaisesRegex(SystemExit, "list changed"):
+                self.visit(words="saved send 1")
+            send.assert_not_called()
+        self.assertIn("unavailable", self.visit(words="saved drafts --companion"))
+        with self.assertRaisesRegex(SystemExit, "unavailable"):
+            self.visit(words="saved open 1 --companion")
+
+    def test_filter_then_companion_or_new_update(self):
+        self.visit(words="report --facts --json --audience leadership --since=2025-01-01 -w SDX")
+        original, = Path().glob("update*.md")
+        before = original.read_bytes()
+        self.visit(words="ready --plan -w ITK")
+        with patch("core.sources.send", side_effect=AssertionError):
+            out = self.visit("f", "3", "SDX", "1", "json", words="task drafts")
+        self.assertIn('"audience": "leadership"', out)
+        self.assertEqual(list(Path().glob("update*.md")), [original])
+        with patch("commands.publish.publish_file", side_effect=AssertionError):
+            out = self.visit("1", "fresh", words="task drafts --kind report")
+        for value in ("--workstream=SDX", "--audience=leadership", "--facts", "--json", "--since=2025-01-01"):
+            self.assertIn(value, out)
+        self.assertEqual(before, original.read_bytes())
+        self.assertEqual(len(list(Path().glob("update*leadership*"))), 4)
 

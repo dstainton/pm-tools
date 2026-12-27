@@ -160,6 +160,9 @@ class SavedWork(Journey):
         with self.assertRaisesRegex(SystemExit, "list changed"):
             self.visit(words="saved open 1 -w SDX --kind planning " + pin)
         with patch("core.sources.send", side_effect=AssertionError):
+            with self.assertRaisesRegex(SystemExit, "list changed"):
+                self.visit(words="saved open 1 -w SDX --kind planning")
+            self.visit(words="saved drafts -w SDX --kind planning")
             text = self.visit(words="saved open 2 -w SDX --kind planning")
             self.assertIn(original.strip(), text)
             self.assertIn("No matching", self.visit(words="saved drafts -w ITK"))
@@ -198,6 +201,7 @@ class SavedWork(Journey):
         version = md.with_stem(md.stem + "-v3")
         for path in (version, version.with_suffix(".json")):
             self.assertTrue(path.is_file())
+        self.visit(words="saved drafts -w SDX --companion")
         output = self.visit(words="saved open 2 -w SDX --companion")
         self.assertIn('"audience": "pm"', output)
         with self.assertRaises(SystemExit):

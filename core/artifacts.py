@@ -41,14 +41,25 @@ def scope_identity(cfg, scope):
                    (cfg.get("confluence") or {}).get("base_url"), relevant, streams])
 
 
-def catalogue(cfg, kinds):
+def catalogue(cfg, kinds, *, include_missing=False):
     rows = []
-    for ref in folder(cfg).glob("item-*.json"):
+    root = folder(cfg)
+    try:
+        if root.is_symlink():
+            sys.exit("Saved folder unavailable. Check the original folder.")
+        refs = [ref for ref in root.iterdir() if ref.match("item-*.json")]
+    except FileNotFoundError:
+        return []
+    except OSError:
+        sys.exit("Saved folder unavailable. Check permissions.")
+    for ref in refs:
+        if ref.is_symlink() or not ref.is_file():
+            sys.exit("Saved list unavailable. Check the private draft records.")
         item = state.load_checkpoint(ref)
         if (item.get("kind") in kinds and item.get("scope_id") == scope_identity(cfg, item["scope"])
-                and ref.name == "item-" + digest(item["path"]) + ".json" and os.path.isfile(item["path"])):
+                and ref.name == "item-" + digest(item["path"]) + ".json" and (include_missing or os.path.isfile(item["path"]))):
             rows.append(item)
-    return sorted(rows, key=lambda r: r["saved"], reverse=True)
+    return sorted(rows, key=lambda r: (dt.datetime.fromisoformat(r["saved"]).timestamp(), r["path"]), reverse=True)
 
 
 def previous_link(cfg, kind, code, token, date):

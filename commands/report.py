@@ -1205,7 +1205,13 @@ def run(cfg, args):
     with artifacts.draft(cfg, args, out_path, "report", who, window.get("label"),
                          state_path, expected, new_state if advance else None,
                          comparisons=comparisons if advance else {}, limited=bool(limitations),
-                         partner_reviewed=privacy == "partner" and bool(prepared)) as out_path:
+                         partner_reviewed=privacy == "partner" and bool(prepared),
+                         repeat=None if refs or selection else dict(
+                             since=getattr(args, "since", None),
+                             sprint=("id:" + str(window["sprint_id"])) if window.get("sprint_id") else None,
+                             sources=getattr(args, "sources", None), facts=bool(getattr(args, "facts", False)),
+                             cached=bool(getattr(args, "cached", False)), product=getattr(args, "product", None),
+                             workstream=getattr(args, "workstream", None))) as out_path:
         with output.required_file(out_path, state_path) as fh:
             fh.write(report)
 
