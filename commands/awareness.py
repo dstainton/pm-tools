@@ -223,21 +223,10 @@ def daily(cfg, args, bundle, actions, knowledge_status):
         show([line for _, _, line in sorted(current)])
     dates, links, warnings = delivery(cfg, bundle["open_items"], {a["key"] for a in actions},
                                       detail=full)
-    from core import citations, locations, render
-    targets = {}
-    for issue in bundle["open_items"]:
-        for item in [issue, *(issue.get("links") or [])]:
-            key = item.get("key")
-            if key and citations.is_issue_key(key):
-                targets[key] = item.get("url") or render.browse_url(cfg, key)
-
-    def linked(line):
-        return citations._BARE_KEY.sub(
-            lambda m: locations.link(m[1], targets.get(m[1]), plain=True), line)
-
-    show([linked(line) for line in dates])
-    show([linked(line) for line in links])
-    show(warnings)
+    from core import locations
+    linked = locations.issue_references(cfg, bundle["open_items"])
+    for group in (dates, links, warnings):
+        show([linked(line) for line in group])
     try:
         active = notes(cfg, args)
         follow = [n for n in active if n.get("follow_up")]

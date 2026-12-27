@@ -171,7 +171,8 @@ def partner_rows(cfg, rows):
                        if not excluded(entry, opts)]
             if entries:
                 records.append(dict(record, entries=entries))
-        if epics or pages or (records and any(r.get("scope") for r in records)):
+        if epics or pages or any((r.get("scope") or {}).get("workstream") or
+                                 (r.get("scope") or {}).get("product") for r in records):
             result.append((ws, dict(row, epics=epics, items=pages, registers=records)))
     return result
 

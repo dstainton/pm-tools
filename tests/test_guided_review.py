@@ -220,3 +220,153 @@ class Copies(Journey):
         self.assertEqual(before, original.read_bytes())
         self.assertEqual(len(list(Path().glob("update*leadership*"))), 4)
 
+
+
+class Distribution(Journey):
+    mixed = Disclosure.mixed
+
+    def test_incomplete_evidence_blocks_send(self):
+        import requests
+        self.mixed()
+        with patch("commands.report._attach_product_pages", side_effect=requests.Timeout):
+            out = self.visit(words="report --facts --json --audience partner")
+        self.assertIn("Source coverage incomplete", out)
+        self.assertNotRegex(out, "staff.invalid|HiddenProduct")
+        self.visit(words="saved drafts")
+        with patch("core.writes.send_action", side_effect=AssertionError), self.assertRaisesRegex(SystemExit, "complete"):
+            self.visit(words="saved send 1")
+
+    def test_partner_webhook(self):
+        import requests
+        self.mixed()
+        self.settings(publish={"teams": {"enabled": True, "webhook": self.jira.url + "/teams/webhook"}})
+        self.visit(words="report --facts --json --audience partner")
+        self.visit(words="saved drafts")
+        ack = requests.Response()
+        ack.status_code, ack._content = 200, b"1"
+        ack.headers["Content-Type"] = "text/plain"
+        with patch("core.writes.send_action", return_value=ack) as send:
+            out = self.visit("yes", words="saved send 1")
+        send.assert_called_once()
+        payload = str(send.call_args.args[1])
+        self.assertIn("Exchange", payload)
+        self.assertNotRegex(out + payload, "HiddenProduct|staff.invalid|hr.invalid|APS-55")
+
+
+class LocalEvening(Journey):
+    @unittest.skipUnless(hasattr(time, "tzset"), "Requires a selectable local time zone")
+    def test_evening_follow_up_and_comparison(self):
+        class Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                fixed = cls(2026, 12, 27, 4, 18, tzinfo=dt.timezone.utc)
+                return fixed.astimezone(tz) if tz else fixed.astimezone().replace(tzinfo=None)
+
+        class Day(dt.date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 12, 26)
+
+        try:
+            with patch.dict(os.environ, TZ="America/Vancouver"), patch.object(dt, "datetime", Clock), patch.object(dt, "date", Day):
+                time.tzset()
+                self.visit(words="note DayCanary --follow-up -w SDX")
+                self.assertIn("DayCanary", self.visit(words="saved notes -w SDX --for=Board --since=2026-12-26"))
+                for _ in range(2):
+                    self.visit(words="report --audience leadership --facts -w SDX")
+                path, = Path().glob("update*leadership*-v2.md")
+                self.assertIn("SDX from 2026-12-26", path.read_text(encoding="utf8"))
+        finally:
+            time.tzset()
+
+
+class Navigation(Journey):
+    def test_search_and_back(self):
+        with patch("core.sources.send", side_effect=AssertionError):
+            out = self.visit("/update", "q", words="task find")
+            for title in ("Prepare an update", "Refresh sources", "Update pm-tools software"):
+                self.assertIn(title, out)
+            self.assertIn("Review today", self.visit("/today", "q", words="task find"))
+        out = self.visit("SDX", "pm", "b", "Leadership", "3", "b", "", "b", "", "both",
+                         words="task report --facts")
+        self.assertEqual(out.count("Which work?"), 1)
+        self.assertEqual(out.count("Who will read this?"), 2)
+        self.assertEqual(out.count("Which period?"), 4)
+        self.assertIn("--workstream=SDX", out)
+        self.assertIn("--audience=leadership", out)
+        self.assertEqual(len(list(Path().glob("update*.md"))), 1)
+
+    def test_settings_and_folder_choices(self):
+        from commands import maintenance
+        from contextlib import redirect_stdout
+        from io import StringIO
+        choices = [(str(i), i) for i in range(1, 13)]
+        for number in range(1, 13):
+            for page in ([], ["m"]):
+                with patch("builtins.input", side_effect=page + [str(number)]), redirect_stdout(StringIO()) as output:
+                    self.assertEqual(maintenance.choose("Settings", choices, continuous=True), number)
+                self.assertIn("Showing 1 to 6 of 12", output.getvalue())
+                self.assertIn("[M] to see 7 to 12", output.getvalue())
+        self.assertIn("12. See where", self.visit("/storage", "12", words="task settings"))
+        roots = [dict(name="Plans", path=self.dir, workstream="SDX")]
+        with patch.object(maintenance.health, "inspect", return_value={}), patch.object(maintenance, "invoke") as call:
+            for answers, action in [(["1", "1"], "folder"), (["1", "2"], "stop-folder"), (["2"], "folder")]:
+                with patch("builtins.input", side_effect=answers), redirect_stdout(StringIO()) as out:
+                    maintenance.folders(dict(file_roots=roots))
+                for label in ("Purpose: unspecified", Path(self.dir).as_uri(), "Coverage: SDX", "Status: not collected", "Add a folder"):
+                    self.assertIn(label, out.getvalue())
+                self.assertEqual(call.call_args.args[2], action)
+
+    def test_styled_prompts_and_dispatched_operations(self):
+        with patch.dict(os.environ, TERM="xterm", NO_COLOR="", COLUMNS="60"):
+            out = self.visit("q", words="task settings")
+            for value in ("[M]", "/word", "[Enter]", "1.", "7 to 12"):
+                self.assertIn("\x1b[1;33m" + value, out)
+            out = self.visit("1", "n", words="task triage -w SDX")
+            self.assertIn("Running these pm-tools commands for you", out)
+            self.assertLess(out.index(" show "), out.index(" triage --apply"))
+            self.assertIn("\x1b[1;36mpm ", out)
+        self.settings(learn_commands=False)
+        self.assertNotIn("commands for you", self.visit("1", "n", words="task triage -w SDX"))
+
+    def test_private_links_and_period_titles(self):
+        self.visit(words="note APS-30 and APS-30 --follow-up -w SDX")
+        text = self.visit(words="brief --for=Board --audience pm -w SDX --facts --note=1")
+        private = text.split("PRIVATE PREPARATION")[-1].split("End of private")[0]
+        self.assertGreaterEqual(private.count("APS-30 <"), 3)
+        self.assertIn("/browse/APS-1>", private)
+        self.assertNotIn("PRIVATE", next(Path().glob("brief*.md")).read_text(encoding="utf8"))
+        for who in ("pm", "leadership", "partner"):
+            self.visit(words=f"report --since=2026-01-01 --facts --audience {who} -w SDX")
+            label = "product-management" if who == "pm" else who
+            draft, = Path().glob(f"update*_{label}_*.md")
+            self.assertNotIn("Weekly", draft.read_text(encoding="utf8").splitlines()[0])
+
+
+
+    def test_nested_back_without_new_reads_or_saves(self):
+        before = self.file.read_bytes()
+        with patch("core.sources.send", side_effect=AssertionError):
+            for answers, words, title in [
+                    (("1", "1", "b", "b", "q"), "task help", "Get help"),
+                    (("2", "b", "q"), "task settings", "Manage settings and connections"),
+                    (("1", "b", "q"), "task refresh", "Refresh information"),
+                    (("3", "b", "q"), "role", "Choose a working role"),
+                    (("SDX", "Board", "", "pm", "b", "q"), "task meeting --facts", "Who will read this?")]:
+                self.assertEqual(self.visit(*answers, words=words).count(title), 2)
+        self.assertEqual(before, self.file.read_bytes())
+
+    def test_folders_through_settings(self):
+        import tempfile
+        storage = tempfile.TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        root = Path(storage.name, "plans")
+        root.mkdir()
+        original = root / "review.txt"
+        original.write_bytes(b"Plans")
+        self.visit("6", "1", str(root), "Plans", "", "y", "n", words="task settings")
+        out = self.visit("6", "1", "2", "y", words="task settings")
+        for value in ("Purpose: unspecified", root.as_uri(), "Remove this folder", "Collection stopped"):
+            self.assertIn(value, out)
+        self.assertEqual(original.read_bytes(), b"Plans")
+        self.assertFalse(yaml.safe_load(self.file.read_bytes()).get("file_roots"))

@@ -21,15 +21,23 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
     all_options = options
     offset = 0
     while True:
-        print("\n" + title)
+        from core import terminal
+        print("\n" + terminal.controls(title))
         rows = options[offset:offset+page_size]
         if primary:
             rows = rows + [("Find another task", "more"), ("Manage settings and connections", "settings"),
                            ("Get help", "help")]
-        from core import terminal
         caps = terminal.capabilities()
-        start = offset + 1 if continuous else 1
-        for i, (label, value) in enumerate(rows, start):
+        if continuous:
+            first, last = (all_options.index(r) + 1 for r in (rows[0], rows[-1]))
+            if options is all_options:
+                print(terminal.controls(f"Showing {first} to {last} of {len(all_options)}. "
+                                        f"Choose any number from 1 to {len(all_options)}."))
+            else:
+                print("Matching settings keep their original numbers.")
+        for i, (label, value) in enumerate(rows, 1):
+            if continuous:
+                i = all_options.index((label, value)) + 1
             if primary and i == len(rows)-2:
                 print()
             if headings and value in headings:
@@ -41,13 +49,16 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
             print("  s. Check or restore sign-in")
         more = len(options) > page_size
         if len(all_options) > page_size or search:
-            print(("Press [M] for more choices. " if more else "") + "Type /word to filter.")
+            next_page = "Press [M] for more choices. " if more else ""
+            if more and continuous and options is all_options:
+                start = (offset + page_size) % len(options)
+                next_page = f"Press [M] to see {start+1} to {min(len(options), start+page_size)}. "
+            print(terminal.controls(next_page + "Type /word to filter."))
         label = next((label for label, value in all_options if value == default), default)
         end = ("Press [Enter] to leave this step." if default is None else
                f"Press [Enter] to choose {cli._safe(label)}.")
         hint = ("[Enter] exits." if primary else end + " [B] goes back. [Q] cancels.")
-        import re
-        print(re.sub(r"\[(Enter|B|Q|M)\]", lambda m: terminal.emphasis(m[0], caps), hint))
+        print(terminal.controls(hint))
         answer = setup._ask("Enter a number to continue.\n").casefold()
         if primary and not answer:
             return "exit"
@@ -85,8 +96,12 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
                 return hits[0]
         if more and answer == "m":
             offset = offset+page_size if offset+page_size < len(options) else 0
-        elif answer.isdecimal() and len(answer) <= 6 and start <= int(answer) < start + len(rows):
-            return rows[int(answer)-start][1]
+        elif answer.isdecimal() and len(answer) <= 6 and 1 <= int(answer) <= len(all_options if continuous else rows):
+            entry = (all_options if continuous else rows)[int(answer)-1]
+            if continuous and entry not in options:
+                print("Choose a matching setting or press [B] to clear the filter.")
+                continue
+            return entry[1]
         else:
             print("Choose one of the numbers shown.")
 
@@ -101,7 +116,7 @@ def consent(prompt):
         print("Choose yes or no.")
 
 
-def invoke(cfg, *args, selection=None):
+def invoke(cfg, *args, selection=None, sequence=None):
     """Carry checked selections privately. Never parse output or execute shell text."""
     import pm
     from commands import preferences
@@ -109,7 +124,7 @@ def invoke(cfg, *args, selection=None):
     pin = cfg.get("_config_path")
     prefix = ["--config", str(pin)] if pin and cfg.get("_revision") else []
     if args[0] != "help" and args != ("role",):
-        preferences.show(cfg, args)
+        preferences.show(cfg, args, sequence=sequence)
     return pm._main([*prefix, *args], journey=True, expected=cfg.get("_revision"), selection=selection)
 
 
@@ -302,17 +317,25 @@ def folders(cfg):
     for i, root in enumerate(cfg.get("file_roots") or []):
         name = root["name"]
         status = states.get("files:" + name, {})
-        print(cli._safe(name), locations.file(root["path"]))
-        choices.append((" | ".join([name, root.get("purpose") or "Purpose unspecified",
-                        root.get("workstream") or root.get("product") or root.get("project") or "All approved work",
-                        status.get("status", "not collected"),
-                        str(status.get("indexed", 0)) + " indexed"]), i))
+        coverage = root.get("workstream") or root.get("product") or root.get("project") or "All approved work"
+        choices.append((" | ".join([name, locations.file(root["path"], plain=True),
+                                     "Purpose: " + (root.get("purpose") or "unspecified"),
+                                     "Coverage: " + coverage, "Status: " + status.get("status", "not collected"),
+                                     str(status.get("indexed", 0)) + " indexed"]), i))
     choices.append(("Add a folder", None))
-    index = choose("Knowledge folders", choices)
-    remove = False
-    if index is not None:
-        remove = choose("Manage this folder", [("Change location or settings", False),
-                                                ("Stop collecting", True)])
+    while True:
+        index = choose("Knowledge folders. Select a folder to change or remove it.", choices)
+        remove = False
+        if index is None:
+            break
+        try:
+            remove = choose("Manage " + cli._safe(cfg["file_roots"][index]["name"]),
+                            [("Change location or settings", False),
+                             ("Remove this folder and stop collecting", True)])
+            break
+        except Back as stop:
+            if stop.args != ("back",):
+                raise
     selected = [cfg["file_roots"][index]["name"]] if index is not None else []
     invoke(cfg, "maintenance", "stop-folder" if remove else "folder", *selected)
 

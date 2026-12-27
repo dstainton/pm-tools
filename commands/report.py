@@ -25,7 +25,7 @@ def build_report(cfg, sections, all_items, scope_note):
     today = dt.date.today().isoformat()
     audience = cfg.get("output", {}).get("audience") or "stakeholders"
     lines = [
-        "# Weekly State-of-Product Report",
+        "# Product update",
         f"_Prepared for {audience} on {today}.{scope_note}_",
         "",
         "This snapshot covers in-sprint work, roadmap movement, decisions, "
@@ -775,7 +775,7 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
 def _partner_facts(cfg, product, streams, by_ws):
     """Feature names, status phrases, and progress. No keys or team names."""
     opts = audience.settings(cfg)["partner"]
-    lines = [f"Product: {product.get('name')}", "", "Features:"]
+    lines = [f"Product: {audience.partner_text(product.get('name'))}", "", "Features:"]
     docs = []
     for ws in streams:
         row = by_ws.get(ws["abbrev"], (None, {}, ""))[1]
@@ -798,7 +798,7 @@ def _partner_facts(cfg, product, streams, by_ws):
                 if not audience.partner_visible_epic(item, ws, opts):
                     continue
                 if (item.get("status_category") or "").lower() == "done":
-                    titles.append(item.get("summary") or "")
+                    titles.append(audience.partner_text(item.get("summary")))
             if titles:
                 lines.append("  Currently done: " + ", ".join(titles))
         for item in row.get("items") or []:
@@ -1031,7 +1031,7 @@ def run(cfg, args):
         if isinstance(prior, dict):
             row["compared_from"] = str(periods.parse_date(prior.get("_ran_at")) or "")
         stamp_register_entries(row)
-        if not window["explicit"] and not row["first_run"]:
+        if privacy != "partner" and not window["explicit"] and not row["first_run"]:
             print(f"  changes: {len(row['new'])} new, "
                   f"{len(row['changed'])} changed, "
                   f"{len(row['dropped'])} dropped")
@@ -1120,11 +1120,8 @@ def run(cfg, args):
         for _, row in prepared:
             row["leadership_facts"] = _leadership_facts(cfg, row, epic_keys)
         report = report_render.render_leadership(cfg, groups, prepared, summaries, window)
-        report += ("\nCoverage includes accessible sprint and roadmap work, displayed Epic targets "
-                   "and explicit links. Check Jira for other commitments. Current risks include highlighted entries and outstanding "
-                   "leadership requests. Check register status and missing sources directly.\n")
         if not found_registers:
-            report += "No in-scope registers available. Confirm outstanding decisions and risks.\n"
+            report += "\nNo in-scope registers available. Decisions and risks may be missing.\n"
     elif privacy == "partner":
         opts = audience.settings(cfg)["partner"]
         visible = [e for _, row in prepared for e in row["epics"]]

@@ -1,4 +1,4 @@
-"""Deterministic Markdown for the weekly report."""
+"""Deterministic Markdown for product updates."""
 
 import datetime as dt
 import re
@@ -762,7 +762,7 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
         from core import audience
         name = audience.display_name(cfg, who)
     names = report_profiles.names_people(profile["id"])
-    title = "# Weekly State-of-Product Report"
+    title = "# Product update"
     if profile["id"] != "pm":
         title += f" — {name}"
     label = (window or {}).get("label") or "since last report"
@@ -910,13 +910,11 @@ def render_leadership(cfg, groups, rows, summaries, window):
     label = (window or {}).get("label") or "since last report"
     several = len(groups) > 1
     lines = [
-        f"# Weekly State-of-Product Report — {name}",
+        f"# Product update for {name}",
         f"_Audience: {name} · Window: {label} · Generated {today}_",
         "",
     ]
-    lines.extend(["Workstreams: " + ", ".join(ws["abbrev"] for ws, _ in rows), "",
-                  "Delivery activity alone cannot establish product outcomes. "
-                  "Check any generated summaries against the records below.", ""])
+    lines.extend(["Workstreams: " + ", ".join(ws["abbrev"] for ws, _ in rows), ""])
     if not several and any(summaries):
         lines.extend([
             "## Summary",
@@ -1018,10 +1016,10 @@ def render_partner(cfg, groups, rows, summaries, window):
     opts = audience.settings(cfg)["partner"]
     label = (window or {}).get("label") or "since last report"
     lines = [
-        f"# Weekly State-of-Product Report — {name}",
+        f"# Product update for {name}",
         f"_Audience: {name} · Window: {label} · Generated {today}_",
         "",
-        "\n\n".join(summaries),
+        "\n\n".join(audience.partner_text(summary) for summary in summaries) if rows else "",
         "",
     ]
     by_ws = {ws["abbrev"]: row for ws, row in rows}

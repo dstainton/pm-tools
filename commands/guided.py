@@ -841,6 +841,8 @@ def run(args, dest):
             suggest({"_config_path": str(path), "learn_commands": yaml.safe_load(saved).get("learn_commands", True)},
                     "Assess Jira separately and save a local report", "assess")
     except maintenance.Back as stop:
+        if getattr(args, "journey", False) and stop.args == ("back",):
+            raise
         if not stop.args:
             print("Cancelled this step. No further changes made.")
     except (EOFError, KeyboardInterrupt):

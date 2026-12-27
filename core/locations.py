@@ -14,6 +14,22 @@ def link(label, url, plain=False):
     return f"{label} <{url}>"
 
 
+def issue_references(cfg, issues):
+    """Resolve repeated plain references only against this read's issues and linked endpoints."""
+    from core import citations
+    targets = {}
+    for issue in issues:
+        for item in [issue, *(issue.get("links") or [])]:
+            key = item.get("key")
+            if key and citations.is_issue_key(key):
+                targets[key] = item.get("url") or render.browse_url(cfg, key)
+
+    def linked(line):
+        return citations._BARE_KEY.sub(lambda m: link(m[1], targets.get(m[1]), plain=True), line)
+
+    return linked
+
+
 def sprint(cfg, row, *, markdown=False):
     if not re.fullmatch("[1-9][0-9]*", str(row.get("id", ""))):
         return str(row.get("name") or "Sprint")

@@ -357,8 +357,9 @@ def run(cfg, args):
                 from core import locations
                 print(locations.link(key, render_core.browse_url(cfg, key), getattr(args, 'plain', False)), change)
         actions = [a for a in actions if history.disposition(cfg, record["actor"], a, record["signals"].get(a["key"])) == "outstanding"]
-        print(render(actions, links=render_core.terminal_links()
-                     and not render_core.plain_requested(args), cfg=cfg, args=args), flush=True)
+        if not getattr(args, "journey", False) or not actions:
+            print(render(actions, links=render_core.terminal_links()
+                         and not render_core.plain_requested(args), cfg=cfg, args=args), flush=True)
         today_cmd.save_actions(path, record, expected=previous)
         history.settle(cfg, record, cfg["_seen"], today_cmd.settings(cfg)["state_file"])
         from core import locations

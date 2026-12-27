@@ -45,16 +45,8 @@ def transition_category(transition):
 
 
 def _when_date(value):
-    if isinstance(value, dt.datetime):
-        return value.date()
-    if isinstance(value, dt.date):
-        return value
-    if not value:
-        return None
-    try:
-        return dt.date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return None
+    from core.window import parse_date
+    return parse_date(value)
 
 
 def first_in_flight(issue):

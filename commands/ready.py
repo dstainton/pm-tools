@@ -348,8 +348,7 @@ def render_plan(cfg, plan_rows, throughput=None):
     lines = [
         "## Planning",
         "",
-        "_Ready items can be planned. Throughput is recent history, not a "
-        "Sprint commitment and not a recommendation._",
+        "_Throughput is recent history, not a Sprint commitment._",
         "",
     ]
     by_epic, members, estimates, facts = {}, {}, {}, {}
@@ -371,7 +370,7 @@ def render_plan(cfg, plan_rows, throughput=None):
             dependencies.extend(context(issue, cfg))
     lines.append("Planning scope: " + ", ".join(w["abbrev"] for w, _, _ in plan_rows))
     lines.append("Counts use distinct Jira keys. Workstream totals can overlap.")
-    lines.append("Cached observations may be older than Jira. Verify current fields before committing.")
+    lines.append("Cached observations may be older than Jira.")
     labels = ("Ready", "Blocked", "Needs refinement")
     for key, item in facts.items():
         if len(members[key]) > 1:
@@ -459,7 +458,7 @@ def render_plan(cfg, plan_rows, throughput=None):
         lines.append("")
     else:
         lines.append(
-            "Recent throughput was not available. Check history before discussing capacity."
+            "Recent throughput was not available."
         )
         lines.append("")
     return "\n".join(lines)

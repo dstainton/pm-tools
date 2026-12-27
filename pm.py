@@ -425,7 +425,7 @@ def build_parser():
     p_mcp.set_defaults(func=mcp_server.run, needs_config=True)
 
     p_report = sub.add_parser("report", parents=[help_opts, common, write_opts],
-                              help="Weekly state-of-product report, with "
+                              help="Product update for the selected period, with "
                                    "comments since the last report")
     p_report.add_argument("--publish", action="store_true",
                           help="Also send the report to Confluence or a compatible text webhook")
@@ -1012,6 +1012,8 @@ def _main(argv=None, *, journey=False, expected=None, selection=None):
                 return role.run(preferences.profile(chosen)["_config_path"], args)
             return tasks.run(chosen, args)
         except maintenance.Back as stop:
+            if journey and stop.args == ("back",):
+                raise
             if not stop.args:
                 print("Stopped.")
             return

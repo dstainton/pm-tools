@@ -81,11 +81,15 @@ def run(cfg, args):
     print("Commands will be shown." if args.learning == "on" else "Commands will stay hidden.")
 
 
-def show(cfg, words):
+def show(cfg, words, *, sequence=None):
     """Only render portable, repeatable commands. Omit the entire line on sensitive input."""
     if not cfg.get("learn_commands", True) or not credentials.private():
         return
     from core.next_steps import automatic
+    from core import terminal
+    if sequence != "next":
+        print("\nRunning these pm-tools commands for you" if sequence == "start"
+              else "\nRunning this pm-tools command for you")
     private_flags = ("--reopen", "--topic=", "--for=", "--save", "--question=", "--document=",
                      "--url=", "--title=", "--context=", "--token", "--api-key", "--worksheet=", "--out=")
     private = any(w.startswith(private_flags) or re.fullmatch("[a-f0-9]{32}", w) for w in words)
@@ -94,7 +98,6 @@ def show(cfg, words):
         action = words[0]
         if action == "knowledge":
             action += " " + next((w for w in words if w in ("ask", "resume", "forget", "show")), "")
-        print("\nRunning this pm-tools command for you")
         # Show only the command actually dispatched. Values entered at the
         # prompt stay out of shell history. Do not teach an approval override.
         if "--yes" in words or action not in ("brief", "saved", "knowledge ask"):
@@ -121,7 +124,7 @@ def show(cfg, words):
                 parts.append(word)
             previous = word
         print("PowerShell equivalent with private prompts. Private values withheld.")
-        print("  " + " ".join(parts))
+        print("  " + terminal.emphasis(" ".join(parts), terminal.capabilities(), command=True))
         return
     args = ["pm"]
     path = cfg.get("_config_path")
@@ -131,8 +134,6 @@ def show(cfg, words):
     if any(not re.fullmatch(r"[A-Za-z0-9_./:= +,@\\-]+", w) for w in args):
         print("Running a command. Some details cannot be shown safely.")
         return
-    from core import terminal
-    print("\nRunning this pm-tools command for you")
     print("PowerShell")
     if paths.depends_on_folder(cfg) or (path and not automatic_local(cfg) and "--config" not in args):
         print("Use the same folder and settings if you try it later.")
@@ -141,7 +142,7 @@ def show(cfg, words):
 
 
 def settings(cfg):
-    from commands.maintenance import choose, invoke
+    from commands.maintenance import choose
     connected = has_project(cfg)
     from core import working, report_profiles, knowledge_sources
     from commands.tasks import AUDIENCES
@@ -163,8 +164,18 @@ def settings(cfg):
         ("Choose the usual audience for updates", "audience", AUDIENCES[report_profiles.resolve(cfg, None)]),
         ("Review new or changed settings", "review", "version " + str(cfg.get("config_version", "unknown"))),
         ("See where settings and work are stored", "details", "storage locations")]
-    choice = choose("Manage settings and connections", [(label + " | " + value, key)
-                    for label, key, value in rows], continuous=True)
+    while True:
+        choice = choose("Manage settings and connections", [(label + " | " + value, key)
+                        for label, key, value in rows], continuous=True)
+        try:
+            return _setting(cfg, choice, connected)
+        except maintenance.Back as stop:
+            if stop.args != ("back",):
+                raise
+
+
+def _setting(cfg, choice, connected):
+    from commands.maintenance import choose, invoke
     if choice == "learning":
         enabled = learning(cfg.get("learn_commands", True))
         if not maintenance.consent("Show commands for this profile?" if enabled else "Hide commands for this profile?"):

@@ -122,6 +122,8 @@ def listing(cfg, rows, *, remember=False):
     path = artifacts.folder(cfg) / "last-list.json"
     digest = artifacts.digest([row["selection"] for row in rows])
     with resources.guard(path, "draft list"):
+        if path.is_symlink():
+            sys.exit("Saved list unavailable. Check the private draft records.")
         if remember:
             if rows or path.exists():
                 state.save_state(path, {"digest": digest})

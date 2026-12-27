@@ -593,20 +593,23 @@ def _private_prep(cfg, args, sections, privacy, evidence):
         return
     with contextlib.redirect_stdout(sys.stderr):
         print("\nPRIVATE PREPARATION | Do not distribute. Excluded from the brief file.")
+        from core import locations
+        issues = [i for section in sections for i in section.get("private_issues", section["issues"])]
+        linked = locations.issue_references(cfg, issues)
         if privacy != "partner":
-            issues = [i for section in sections for i in section.get("private_issues", section["issues"])]
             dates, links, warnings = awareness.delivery(cfg, issues)
             print(awareness.freshness(cfg))
             for line in dates + links + warnings:
-                print(knowledge_cli._safe(line))
+                print(linked(knowledge_cli._safe(line)))
         if getattr(args, "documents", False):
             print("Collected documents | check original revisions before relying on them.")
             for section in sections:
                 for doc in section.get("documents", []):
-                    print(knowledge_cli._safe(f"{doc.get('title')} | page {doc.get('page_id')} "
-                          f"revision {doc.get('version') or 'unknown'} | {doc.get('url') or ''}"))
+                    title = knowledge_cli._safe(f"{doc.get('title')} | page {doc.get('page_id')} "
+                                                f"revision {doc.get('version') or 'unknown'}")
+                    print(locations.link(linked(title), doc.get("url"), plain=True))
                     for line in (doc.get("body_text") or doc.get("detail") or "No readable text.").splitlines():
-                        print(knowledge_cli._safe(line))
+                        print(linked(knowledge_cli._safe(line)))
             if cfg.get("_brief_incomplete") or cfg.get("_register_incomplete"):
                 print("Coverage incomplete. Check unavailable documents directly.")
         if selected:
@@ -619,7 +622,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
                     note = active.get(number)
                     if note:
                         label = "Follow-up" if note.get("follow_up") else "Note"
-                        print(f"{label} #{number} | " + knowledge_cli._safe(note["text"]))
+                        print(f"{label} #{number} | " + linked(knowledge_cli._safe(note["text"])))
                     else:
                         print(f"Note #{number} unavailable in this scope. Check this profile’s inbox.")
         if isinstance(evidence, list):

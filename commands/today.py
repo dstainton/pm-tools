@@ -11,7 +11,7 @@ writes to Jira, and appends a line to the write log.
 
 import requests
 
-from core import artifacts, citations, progress, proposals, resources
+from core import artifacts, citations, progress, proposals, resources, window
 import contextlib
 import datetime as dt
 import json
@@ -87,7 +87,7 @@ def save_actions(path, payload, *, expected=None):
 # ---------------------------------------------------------------------------
 
 def _parse_date(value):
-    return lint.parse_date(value)
+    return window.parse_date(value)
 
 
 def _parse_datetime(value):
@@ -190,7 +190,8 @@ def cleared_conditions(issue, cfg):
     # Missing rows, disabled checks and lower priority suggestions do not prove resolution.
     return [name for name, present in (("overdue", _is_overdue(issue)),
                                        ("unassigned", _is_unassigned(issue)),
-                                       ("blocked", _is_blocked(issue, cfg) or bool(issue.get("links"))))
+                                       ("blocked", _is_blocked(issue, cfg) or blocked_core.unavailable(issue, cfg)
+                                        or "links" not in issue or bool(issue["links"])))
             if not present]
 
 
@@ -198,10 +199,7 @@ def suggested_due(today=None, sprint_end=None):
     """Prefer the Sprint end. Today + 14 is only the fallback."""
     today = today or dt.date.today()
     if isinstance(sprint_end, str):
-        try:
-            sprint_end = dt.date.fromisoformat(sprint_end[:10])
-        except ValueError:
-            sprint_end = None
+        sprint_end = window.parse_date(sprint_end)
     if sprint_end and sprint_end >= today:
         return sprint_end
     return today + dt.timedelta(days=14)
@@ -396,11 +394,8 @@ def _open_sprint_end(sprints, today=None):
         raw = sprint.get("end")
         if not raw:
             continue
-        try:
-            end = dt.date.fromisoformat(str(raw)[:10])
-        except ValueError:
-            continue
-        if end >= today:
+        end = window.parse_date(raw)
+        if end and end >= today:
             ends.append(end)
     return min(ends) if ends else None
 

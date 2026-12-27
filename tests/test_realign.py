@@ -470,7 +470,7 @@ class Review(Journey):
         self.assertLess(screen.index("learn pm-tools commands"), screen.index("Review these changes"))
         self.assertIn("Project saved", screen)
         self.assertNotIn("Cancelled", screen)
-        self.assertNotIn("Running this pm-tools command for you", self.visit("settings", "/storage", "1", words=""))
+        self.assertNotIn("Running this pm-tools command for you", self.visit("settings", "/storage", "12", words=""))
         with patch.dict(os.environ, APP_TOKEN="private-fixture"):
             self.assertIn("All configured Jira projects", self.visit("more", "/summary", "1", words=""))
 

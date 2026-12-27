@@ -41,7 +41,8 @@ def _tty(stream=None):
 
 
 def _ask(prompt):
-    print(prompt, end="", flush=True)
+    from core import terminal
+    print(terminal.controls(prompt), end="", flush=True)
     return input("").strip()
 
 

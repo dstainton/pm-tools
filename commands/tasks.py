@@ -90,10 +90,22 @@ def help_page(topic, prefix):
 
 def guidance(cfg):
     """Offline only. A help selection can never start the described task."""
-    topic = choose("Get help", [
-        ("Find a task and see how to start", "tasks"), ("Examples by working role", "roles"),
-        ("What the terms mean", "terms"), ("Help with a command", "command"),
-        ("Recover after an interruption", "recover"), ("All commands", "all")])
+    from core import terminal
+    print(terminal.controls("Choose work by name or number. Type /word to search. [B] goes back and [Q] cancels."))
+    while True:
+        topic = choose("Get help", [
+            ("Find a task and see how to start", "tasks"), ("Examples by working role", "roles"),
+            ("What the terms mean", "terms"), ("Help with a command", "command"),
+            ("Recover after an interruption", "recover"), ("All commands", "all")])
+        try:
+            return _guidance(cfg, topic)
+        except Back as stop:
+            if stop.args != ("back",):
+                raise
+
+
+def _guidance(cfg, topic):
+    from core import terminal
     if topic == "terms":
         print("A Jira space contains issues. A workstream selects work with a saved rule.\n"
               "A product groups workstreams. Unclaimed issues match no workstream.\n"
@@ -105,8 +117,14 @@ def guidance(cfg):
     elif topic == "command":
         return invoke(cfg, "help", _ask("Command name").split()[0])
     elif topic == "tasks":
-        group = choose("Find a task", [(g, g) for g in PURPOSES])
-        key = choose(group, [(TASKS[k], k) for k in PURPOSES[group].split()])
+        while True:
+            group = choose("Find a task", [(g, g) for g in PURPOSES])
+            try:
+                key = choose(group, [(TASKS[k], k) for k in PURPOSES[group].split()])
+                break
+            except Back as stop:
+                if stop.args != ("back",):
+                    raise
         need = "Use a private terminal and the original profile."
         if key in ("assignments", "issue", "assess", "coverage"):
             need = "Connect a Jira space. You can start before adding a workstream."
@@ -148,14 +166,17 @@ def guidance(cfg):
             "role": "Choose one task or confirm a profile change. Check the role at the next menu.",
             "software": "Check the build and launcher here before replacement. Review settings separately.",
         }[key]
-        print(f"pm > Find another task > {group} > {TASKS[key]}\n{need}\n  pm task {key}\n{result}")
+        command = terminal.emphasis("pm task " + key, terminal.capabilities(), command=True)
+        print(f"pm > Find another task > {group} > {TASKS[key]}\n{need}\n  {command}\n{result}")
     else:
         return invoke(cfg, "help", topic)
 
 
 def _ask(label, optional=False):
     while True:
-        answer = setup._ask(label + " (press [Q] to cancel) ")
+        answer = setup._ask(label + " ([B] back, [Q] cancel) ")
+        if answer.casefold() == "b":
+            raise Back("back")
         if answer.casefold() == "q":
             raise Back
         if answer or optional:
@@ -187,6 +208,16 @@ def _selection(view, configured, grouped, search):
                 raise
 
 
+def _matches(key, word):
+    terms = {"refresh": "update sources index collect sync", "report": "prepare report draft",
+             "software": "upgrade install release", "issue": "Jira ticket",
+             "changes": "catch up since last review", "planning": "backlog readiness",
+             "triage": "overdue unassigned blocked mention", "repair": "doctor access",
+             "signin": "login credentials", "schedule": "timer"}
+    names = [TASKS[key], key, terms.get(key, ""), *(a for a, task in ALIASES.items() if task == key)]
+    return any(working.normalize(word) in working.normalize(name) for name in names)
+
+
 def find(word="", group=None, search=None):
     while True:
         if not group and not word:
@@ -198,7 +229,7 @@ def find(word="", group=None, search=None):
             if group not in PURPOSES:
                 return group
         keys = PURPOSES[group].split() if group and not word else TASKS
-        rows = [(TASKS[k], k) for k in keys if word in (TASKS[k] + " " + k).casefold()]
+        rows = [(TASKS[k], k) for k in keys if _matches(k, word)]
         if not rows:
             print("No match for " + _safe(word) + ". Try another word.")
             word = ""
@@ -216,7 +247,7 @@ def find(word="", group=None, search=None):
             continue
         if key.startswith("/") or key == "more":
             query = key[1:] if key != "more" else ""
-            if query and not any(query in (label + " " + name).casefold() for name, label in TASKS.items()):
+            if query and not any(_matches(name, query) for name in TASKS):
                 print("No match for " + _safe(query) + ". Try another word.")
                 continue
             word = query
@@ -335,20 +366,40 @@ def _period(cfg, args, key):
     options.insert(0, ("Open now" if default == "snapshot" else "Since last comparison or first look", default))
     while True:
         selection = choose("Which period?", options, default=default)
-        if selection != "sprint":
-            break
-        args.sprint = _sprint(cfg, args)
-        if args.sprint == "other":
-            args.sprint = None
-        if args.sprint:
+        try:
+            if selection == "sprint":
+                sprint = _sprint(cfg, args)
+                if sprint and sprint != "other":
+                    args.sprint = sprint
+                    return
+                continue
+            if selection == "date":
+                while True:
+                    try:
+                        args.since = str(working.date(_ask("Start date YYYY-MM-DD")))
+                        break
+                    except ValueError:
+                        print("Enter a valid calendar date.")
             return
-    if selection == "date":
-        while True:
-            try:
-                args.since = str(working.date(_ask("Start date YYYY-MM-DD")))
-                break
-            except ValueError:
-                print("Enter a valid calendar date.")
+        except Back as stop:
+            if stop.args != ("back",):
+                raise
+
+
+def _meeting_notes(notes):
+    from core import terminal
+    print("Private notes added or due in this period. Follow-ups will stay open.")
+    for i, note in enumerate(notes, 1):
+        label = "Follow-up" if note.get("follow_up") else "Note"
+        print(terminal.emphasis(f"{i}.", terminal.capabilities()), label, "|", _safe(note["text"][:68]))
+    while True:
+        value = _ask("Choose numbers separated by commas. [Enter] skips.", True)
+        if not value:
+            return []
+        numbers = [v.strip() for v in value.split(",")]
+        if all(v.isdecimal() and len(v) <= 6 and 1 <= int(v) <= len(notes) for v in numbers):
+            return list(dict.fromkeys(notes[int(v)-1]["n"] for v in numbers))
+        print(terminal.controls("Use the numbers shown or [Enter] to skip."))
 
 
 def _save_name(cfg, args, label):
@@ -508,8 +559,27 @@ def review_action(cfg, scope, route=None, listed=None, outstanding=False):
         return
     labels = []
     for row in rows:
-        labels.append((saved.action_label(row), row))
-    item = choose("Review an action. [Enter] keeps all choices.", labels)
+        label = saved.action_label(row)
+        if route == "triage":
+            label += " | " + _safe(row["tags"] + " | " + row["description"])
+        labels.append((label, row))
+    while True:
+        direct = listed is not None and route == "triage"
+        if direct:
+            item = choose("Choose an issue to open and review. [P] for personal choices. [Enter] keeps all choices.",
+                          labels, shortcuts={"p": "personal"})
+            direct = item != "personal"
+        if not direct:
+            item = choose("Review an action. [Enter] keeps all choices.", labels)
+        try:
+            return _respond(cfg, scope, item, pins, direct)
+        except Back as stop:
+            if stop.args != ("back",):
+                raise
+
+
+def _respond(cfg, scope, item, pins, direct):
+    from commands import saved
     for name, pin in pins.items():
         resources.check(saved.action_paths(cfg)[name], pin)
     number, route = str(item["n"]), item["route"]
@@ -519,13 +589,13 @@ def review_action(cfg, scope, route=None, listed=None, outstanding=False):
                ("Create a linked commitment", "commitment")]
     if item["available"]:
         options.insert(0, ("Open issue and review a change", "take"))
-    decision = choose("What would you like to do?", options)
+    decision = "take" if direct and item["available"] else choose("What would you like to do?", options)
     if decision == "take":
         work = ["--workstream=" + ",".join(item["members"])]
-        invoke(cfg, "show", *work, "--refresh", "--", item["key"])
+        invoke(cfg, "show", *work, "--refresh", "--", item["key"], sequence="start")
         if route == "triage":
-            return invoke(cfg, "triage", "--apply", number, *work, selection=pins[route])
-        return invoke(cfg, "do", number, *work, selection=pins[route])
+            return invoke(cfg, "triage", "--apply", number, *work, selection=pins[route], sequence="next")
+        return invoke(cfg, "do", number, *work, selection=pins[route], sequence="next")
     if decision == "commitment":
         return invoke(cfg, "note", "--follow-up", "--workstream=" + item["members"][0],
                       "--linked-issue=" + item["key"])
@@ -697,29 +767,90 @@ def _run(explicit, args, search):
         print("You’ll get a draft on this computer. Nothing will be sent.")
     if key == "overview":
         print("This creates a Product management report. It uses the same comparison as a Product management update.")
-    if key in SCOPED:
-        _scope(cfg, args, interactive, key)
+    _selections(cfg, args, key, interactive)
+    return _execute(cfg, args, key, interactive)
+
+
+def _selections(cfg, args, key, interactive):
+    """Back restores the arguments from just before the preceding question."""
     if key in ("report", "meeting") and not interactive and not args.audience:
         sys.exit("Choose an audience in a terminal or supply --audience.")
-    if key == "report":
+    if args.audience:
         args.audience = _audience(cfg, args.audience)
+    steps = []
+    if key in SCOPED and not (args.project or args.product or args.workstream):
+        if interactive and (len(cfg["workstreams"]) > 1 or
+                            (not cfg["workstreams"] and key in ("investigate", "risks")
+                             and len(knowledge_sources.projects(cfg)) > 1)):
+            steps.append("work")
+        else:
+            _scope(cfg, args, interactive, key)
+    if key == "report" and not args.audience:
+        steps.append("audience")
     if key == "meeting" and interactive and not args.meeting:
-        print("The meeting name appears in the audience brief and file name. Use a shareable name.")
-        args.meeting = _ask("Meeting name")
-        args.prepare_privately = True
-    if key in WINDOWED and interactive:
-        if key in ("meeting", "report", "overview") and not (args.since or args.period or args.sprint):
-            print("The first comparison establishes a baseline. A date or Sprint leaves that baseline unchanged.")
-        _period(cfg, args, key)
-    if key == "meeting":
-        args.audience = _audience(cfg, args.audience)
-    if key == "report":
-        if args.audience == "pm" and args.format != "markdown":
-            print("Product management JSON can include names and additional source detail.")
-        if interactive and not args.format:
-            args.format = choose("Local output", [("Editable Markdown draft", "markdown"),
-                                 ("Markdown and companion JSON for import", "both")], default="markdown")
-    return _execute(cfg, args, key, interactive)
+        steps.append("meeting")
+    if key in WINDOWED and interactive and not (args.since or args.days or args.sprint or args.period):
+        steps.append("period")
+    if key == "meeting" and not args.audience:
+        steps.append("audience")
+    if key == "report" and interactive and not args.format:
+        steps.append("format")
+    if "meeting" in steps:
+        steps.extend(["question", "notes"])
+        if not args.save:
+            steps.append("save")
+    if key == "investigate":
+        steps.append("question")
+        if not args.save:
+            steps.append("save")
+
+    previous = []
+    while len(previous) < len(steps):
+        step = steps[len(previous)]
+        snapshot = vars(args).copy()
+        try:
+            if step == "work":
+                _scope(cfg, args, interactive, key)
+            elif step == "meeting":
+                print("The meeting name appears in the audience brief and file name. Use a shareable name.")
+                args.meeting = _ask("Meeting name")
+                args.prepare_privately = True
+            elif step == "period":
+                if key in ("meeting", "report", "overview"):
+                    print("The first comparison establishes a baseline. A date or Sprint leaves that baseline unchanged.")
+                _period(cfg, args, key)
+            elif step == "audience":
+                args.audience = _audience(cfg, None)
+            elif step == "question":
+                if key == "meeting":
+                    print("Private preparation stays on screen. The audience draft excludes private notes.")
+                    args.question = _ask("Private question for the brief ([Enter] skips)", True)
+                else:
+                    args.question = _ask("What decision or evidence do you need to check?")
+            elif step == "notes":
+                flags = _flags(args, ("workstream", "product", "since", "sprint", "days"))
+                notes = invoke(cfg, "saved", "notes", "--for=" + args.meeting, *flags)
+                if not notes:
+                    if "save" not in steps:
+                        return
+                    args.save = _save_name(cfg, args, "meeting")
+                    return
+                args.selected_notes = _meeting_notes(notes)
+            elif step == "save":
+                args.save = _save_name(cfg, args, "meeting" if key == "meeting" else "question")
+            elif step == "format":
+                if args.audience == "pm":
+                    print("Product management JSON can include names and additional source detail.")
+                args.format = choose("Local output", [("Editable Markdown draft", "markdown"),
+                                     ("Markdown and companion JSON for import", "both")], default="markdown")
+            previous.append(snapshot)
+        except Back as stop:
+            if stop.args != ("back",) or not previous:
+                raise
+            vars(args).clear()
+            vars(args).update(previous.pop())
+    if key == "report" and args.audience == "pm" and args.format == "both" and "format" not in steps:
+        print("Product management JSON can include names and additional source detail.")
 
 
 def _flags(args, fields):
@@ -742,8 +873,7 @@ def _execute(cfg, args, key, interactive):
         print("Indexed leads only. Confirm status with the risk owner and current register.")
         return invoke(cfg, "knowledge", *scope, "ask", "outstanding risks")
     if key == "investigate":
-        question = _ask("What decision or evidence do you need to check?")
-        saved = _save_name(cfg, args, "question")
+        question, saved = args.question, args.save
         print("Checking verified local information. Choose Refresh sources for a new check.")
         return invoke(cfg, "knowledge", *scope, *(["--save=" + saved] if saved else []),
                       "--", "ask", question)
@@ -768,27 +898,12 @@ def _execute(cfg, args, key, interactive):
             if not interactive and not args.meeting:
                 sys.exit("Choose a meeting name in a terminal or use --for.")
             name = args.meeting or _ask("Meeting name")
-            print("Private preparation stays on screen. The audience draft excludes private notes.")
             if getattr(args, "prepare_privately", False):
-                topic = _ask("Private question for the brief ([Enter] skips)", True)
-                if topic:
-                    flags.append("--topic=" + topic)
-                notes = invoke(cfg, "saved", "notes", "--for=" + name, *scope, *window)
-                if notes:
-                    print("Private notes added or due in this period. Follow-ups will stay open.")
-                    for i, n in enumerate(notes, 1):
-                        label = "Follow-up" if n.get("follow_up") else "Note"
-                        print(f"{i}. {label} | " + _safe(n["text"][:68]))
-                    while True:
-                        value = _ask("Choose numbers separated by commas. [Enter] skips.", True)
-                        if not value:
-                            break
-                        numbers = [v.strip() for v in value.split(",")]
-                        if all(v.isdecimal() and 1 <= int(v) <= len(notes) for v in numbers):
-                            flags.extend("--note=" + str(notes[int(v)-1]["n"]) for v in dict.fromkeys(numbers))
-                            break
-                        print("Use the numbers shown or [Enter] to skip.")
-                args.save = _save_name(cfg, args, "meeting")
+                if args.question:
+                    flags.append("--topic=" + args.question)
+                flags.extend("--note=" + str(n) for n in getattr(args, "selected_notes", []))
+            else:
+                print("Private preparation stays on screen. The audience draft excludes private notes.")
             if args.save:
                 flags.append("--save-private=" + args.save)
             return invoke(cfg, "brief", "--documents", "--for=" + name, "--audience=" + level, *flags)

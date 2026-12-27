@@ -85,7 +85,7 @@ def decide(cfg, actor, row, status, until=None):
     with resources.guard(path, "action choices"):
         data = state.load_checkpoint(path)
         data[identity(cfg, actor, row)] = dict(status=status, until=until, revision=row["revision"],
-                                                  signal=row.get("signal"), decided=dt.datetime.now(dt.timezone.utc).isoformat())
+                                             signal=row.get("signal"), decided=dt.datetime.now(dt.timezone.utc).isoformat())
         state.save_state(path, data)
     print("Personal choice saved. Jira and any underlying risk are unchanged.")
 
@@ -151,6 +151,8 @@ def reconcile(previous, record, observations, allocate):
                 new["n"] = row["n"]
                 new["verified"] = False
                 new["last_verified"] = row.get("last_verified", context.get("date"))
+                if key in context.get("signals", {}):
+                    record.setdefault("signals", {})[key] = context["signals"][key]
                 del prior[number]
             continue
         if new is None:

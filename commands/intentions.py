@@ -20,8 +20,17 @@ def resume(cfg, scope=()):
              (f"Saved files, reports, briefs and worksheets ({size(drafts)})", "drafts"),
              (f"Saved questions and meeting choices ({size(saved)})", "saved"),
              (f"Unfinished checks ({checks})", "health")]
-    kind = maintenance.choose("Return to work", items, shortcuts={
-        "all notes": "inbox", "follow": "notes", "investigations": "saved"})
+    while True:
+        kind = maintenance.choose("Return to work", items, shortcuts={
+            "all notes": "inbox", "follow": "notes", "investigations": "saved"})
+        try:
+            return _resume(cfg, kind, scope, work, saved, active, notes, drafts, checks, count)
+        except maintenance.Back as stop:
+            if stop.args != ("back",):
+                raise
+
+
+def _resume(cfg, kind, scope, work, saved, active, notes, drafts, checks, count):
     from commands import tasks
     if ({"notes": notes, "inbox": active, "drafts": drafts, "saved": saved}.get(kind, []) is None
             or (kind == "actions" and count == "unavailable") or (kind == "health" and checks == "unavailable")):
@@ -72,9 +81,16 @@ def refresh(cfg):
     groups = [("Targeted reads", ("live", "folder", "epic", "scope", "tree", "register")),
               ("Index updates", ("auto", "incremental")),
               ("Verification or resumption", ("full", "continue", "verify"))]
-    kind = maintenance.choose("Refresh information", groups, shortcuts={v for _, v in choices})
-    if isinstance(kind, tuple):
-        kind = maintenance.choose("Choose the check", [row for row in choices if row[1] in kind])
+    while True:
+        kind = maintenance.choose("Refresh information", groups, shortcuts={v for _, v in choices})
+        if not isinstance(kind, tuple):
+            break
+        try:
+            kind = maintenance.choose("Choose the check", [row for row in choices if row[1] in kind])
+            break
+        except maintenance.Back as stop:
+            if stop.args != ("back",):
+                raise
     if kind == "verify":
         return maintenance.action(cfg, "verify", [], maintenance.invoke(cfg, "maintenance", "status")[0])
     if kind in ("auto", "full", "incremental", "continue"):
