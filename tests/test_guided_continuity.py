@@ -86,7 +86,10 @@ class Navigation(Journey):
         until = dt.date.today() + dt.timedelta(days=6)
         self.visit(words=f"saved actions 1 -w SDX --from-list today --decision later --until {until}")
         shown = self.visit(words="saved actions -w SDX")
-        self.assertEqual(shown.count("later until " + str(until)), 2)
+        self.assertEqual(shown.count("later until " + str(until)), 1)
+        self.assertIn("today #1 / triage #1", shown)
+        for route in ("today", "triage"):
+            self.assertIn("later until " + str(until), self.visit(words="saved actions -w SDX --from-list " + route))
         self.visit(words="saved actions 1 -w SDX --from-list triage --decision outstanding")
         with patch("core.writes.execute", side_effect=requests.Timeout) as send:
             with self.assertRaisesRegex(SystemExit, "failed"):
@@ -237,10 +240,10 @@ class Compatibility(Journey):
         self.visit(words="triage -w SDX")
         until = str(dt.date.today() + dt.timedelta(days=2))
         self.visit("1", "2", until, "y", words="task action -w SDX")
-        self.assertEqual(self.visit(words="saved actions -w SDX").count("later until " + until), 2)
-        rows = state.load_checkpoint("today.json")["actions"]
+        self.assertEqual(self.visit(words="saved actions -w SDX").count("later until " + until), 1)
         with patch("core.writes.execute", side_effect=AssertionError):
-            self.assertIn("Would PUT", self.visit(str(len(rows)+1), "1", "n", words="task action"))
+            self.assertIn("Would PUT", self.visit("1", "1", "n", words="task action"))
+            self.assertIn("Would PUT", self.visit(words="triage --apply 1 --dry-run -w SDX"))
 
     def test_legacy_triage_can_be_previewed_and_rechecked(self):
         self.visit(words="triage -w SDX")

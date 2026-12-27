@@ -181,6 +181,10 @@ def gather(cfg):
         sys.exit("Current Jira identity unavailable. Verify sign-in and list triage again.")
     cfg["_actor"] = artifacts.digest(me["accountId"]) if me.get("accountId") else None
     cfg["_seen"] = {}
+    cfg["_cleared"] = {}
+    cfg["_signals"] = {}
+    cfg["_memberships"] = {}
+    from core import actions as history
     from core import progress
     streams = cfg.get("_workstreams") or []
     items = []
@@ -198,12 +202,18 @@ def gather(cfg):
                       if jql else [])
             for issue in issues:
                 tagged = today_cmd._tag_issue(issue, ws, product)
+                cfg["_memberships"].setdefault(issue["key"], []).append(ws["abbrev"])
+                if issue["key"] == cfg.get("_verify_key"):
+                    original = cfg["_original_stream"]
+                    tagged = today_cmd._tag_issue(issue, original, product_core.resolve_product(cfg, original.get("product")))
                 kind = classify(tagged, opts, me, cfg["jira"], cfg=cfg)
                 if (tagged.get("_daily_fields") and tagged.get("updated") and tagged.get("_record_id")
                         and not tagged.get("restricted")):
                     cfg["_seen"][tagged["key"]] = kind or "clear"
+                    cfg["_cleared"][tagged["key"]] = today_cmd.cleared_conditions(tagged, cfg)
                 if not kind:
                     continue
+                cfg["_signals"][issue["key"]] = history.condition(tagged, kind)
                 items.append((KIND_RANK[kind], tagged, kind))
     progress.finish()
     items.sort(key=lambda row: (row[0], row[1].get("key") or ""))
@@ -276,7 +286,7 @@ def render(actions, links=False, cfg=None, args=None):
 
 def _verified(cfg, saved, n):
     if (not saved.get("complete", True) or saved.get("date") != dt.date.today().isoformat()
-            or saved.get("binding") != proposals.identity(cfg)):
+            or (not cfg.get("_verify_key") and saved.get("binding") != proposals.identity(cfg))):
         sys.exit("Stale triage list or different profile or scope. Review triage again.")
     matches = [row for row in saved["actions"] if row["n"] == n]
     if len(matches) != 1 or matches[0].get("attempted"):
@@ -289,6 +299,8 @@ def _verified(cfg, saved, n):
     live = proposals.fresh(cfg)
     actions, _ = gather(live)
     proposals.check(live)
+    if live.get("_verify_key") and set(live["_memberships"].get(expected["key"], [])) != live["_action_members"]:
+        sys.exit("Issue missing or membership changed. Review the selected scope again.")
     if saved.get("actor") and live.get("_actor") != saved["actor"]:
         sys.exit("Jira account changed. Review triage again.")
     rows = [row for row in actions if row["key"] == expected["key"]]
@@ -320,6 +332,7 @@ def run(cfg, args):
                       owner=artifacts.profile(cfg), actor=cfg.get("_actor"),
                       scope=[w["abbrev"] for w in cfg["_workstreams"]],
                       complete=bool(not getattr(args, "cached", False) and cfg.get("_actor") and not cfg["jira"]["_report_limits"]),
+                      memberships=cfg["_memberships"], signals=cfg["_signals"], cleared=cfg["_cleared"],
                       binding=proposals.identity(cfg), actions=actions)
         if ("owner" not in previous and previous.get("binding") == record["binding"]
                 and record["actor"] and record["complete"]):
@@ -343,10 +356,11 @@ def run(cfg, args):
             if change != "Rechecked":
                 from core import locations
                 print(locations.link(key, render_core.browse_url(cfg, key), getattr(args, 'plain', False)), change)
-        actions = [a for a in actions if history.disposition(cfg, record["actor"], a) == "outstanding"]
+        actions = [a for a in actions if history.disposition(cfg, record["actor"], a, record["signals"].get(a["key"])) == "outstanding"]
         print(render(actions, links=render_core.terminal_links()
                      and not render_core.plain_requested(args), cfg=cfg, args=args), flush=True)
         today_cmd.save_actions(path, record, expected=previous)
+        history.settle(cfg, record, cfg["_seen"], today_cmd.settings(cfg)["state_file"])
         from core import locations
         print("\nActions saved to " + locations.file(path, getattr(args, "plain", False)))
         return [dict(a, route="triage", choice="outstanding") for a in actions]
@@ -354,6 +368,10 @@ def run(cfg, args):
     if getattr(args, "selection", None):
         resources.check(path, args.selection)
     saved = history.select(state.load_checkpoint(path), n)
+    original = next((row for row in saved["actions"] if row["n"] == n), None)
+    if original and saved.get("owner") and (getattr(args, "product", None) or getattr(args, "workstream", None)):
+        cfg = history.compatible(cfg, saved, original)
+        cfg["_verify_key"] = original["key"]
     item = _verified(cfg, saved, n)
     actor = saved.get("actor") or today_cmd.daily_actor(cfg)
     history.reserve(cfg, actor, item)

@@ -409,10 +409,12 @@ def drafts(cfg, scope=()):
     print("Draft retained. Nothing sent.")
 
 
-def review_action(cfg, scope, route=None, listed=None):
+def review_action(cfg, scope, route=None, listed=None, outstanding=False):
     from commands import saved
     select = ["--from-list=" + route] if route else []
     rows, pins = invoke(cfg, "saved", "actions", *scope, *select)
+    if outstanding:
+        rows = [r for r in rows if r["choice"] == "outstanding"]
     if listed is not None:
         ordered = {(r["n"], r["key"], r["source"]): i for i, r in enumerate(listed)}
         rows = [r for r in rows if (r["n"], r["key"], r["source"]) in ordered]
@@ -426,7 +428,8 @@ def review_action(cfg, scope, route=None, listed=None):
     for row in rows:
         labels.append((saved.action_label(row), row))
     item = choose("Review an action. [Enter] keeps all choices.", labels)
-    resources.check(saved.action_paths(cfg)[item["route"]], pins[item["route"]])
+    for name, pin in pins.items():
+        resources.check(saved.action_paths(cfg)[name], pin)
     number, route = str(item["n"]), item["route"]
     print(_safe(item["description"]))
     options = [("Remind me later", "later"), ("Mark handled", "handled"),
@@ -436,14 +439,13 @@ def review_action(cfg, scope, route=None, listed=None):
         options.insert(0, ("Open issue and review a change", "take"))
     decision = choose("What would you like to do?", options)
     if decision == "take":
-        original = item["review_scope"]
-        work = scope or ["--workstream=" + ",".join(original)]
+        work = ["--workstream=" + ",".join(item["members"])]
         invoke(cfg, "show", *work, "--refresh", "--", item["key"])
         if route == "triage":
             return invoke(cfg, "triage", "--apply", number, *work, selection=pins[route])
         return invoke(cfg, "do", number, *work, selection=pins[route])
     if decision == "commitment":
-        return invoke(cfg, "note", "--follow-up", "--workstream=" + item["workstream"],
+        return invoke(cfg, "note", "--follow-up", "--workstream=" + item["members"][0],
                       "--linked-issue=" + item["key"])
     later = ["--until=" + _ask("Reminder date YYYY-MM-DD")] if decision == "later" else []
     if consent("Save this personal choice? It leaves Jira unchanged."):

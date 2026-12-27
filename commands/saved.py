@@ -42,21 +42,29 @@ def action_paths(cfg):
 
 def action_rows(cfg, actor=None, route=None):
     from core import actions, state
-    rows, pins = [], {}
+    combined, pins = {}, {}
     for name, path in action_paths(cfg).items():
         if route and route != name:
             continue
         pins[name] = resources.revision(path)
         data = state.load_checkpoint(path)
         resources.check(path, pins[name])
-        for row in actions.visible(cfg, data, actor or data.get("actor")):
-            rows.append(dict(row, route=name))
-    return rows, pins
+        account = actor or data.get("actor")
+        for row in actions.visible(cfg, data, account):
+            key = actions.identity(cfg, account, row)
+            prior = combined.get(key)
+            numbers = dict(prior["numbers"] if prior else {}, **{name: row["n"]})
+            if prior and (prior["observed"], prior["available"]) >= (row["observed"], row["available"]):
+                prior["numbers"] = numbers
+            else:
+                combined[key] = dict(row, route=name, numbers=numbers)
+    return sorted(combined.values(), key=lambda row: not row['available']), pins
 
 
 def action_label(item):
     verified = "" if item["available"] else " | unverified, writes blocked"
-    return _safe(f"{item['route']} #{item['n']} | {item['summary']} | {item['choice']} | "
+    references = " / ".join(f"{route} #{number}" for route, number in item["numbers"].items())
+    return _safe(f"{references} | {item['summary']} | {item['choice']} | "
                  f"last check {item['checked']}{verified}") + " " + locations.link(item["key"], item.get("url"), plain=True)
 
 
@@ -121,7 +129,7 @@ def run(cfg, args):
         if args.selection is not None and pins != args.selection:
             sys.exit("Action list changed. Review the list again.")
         if args.decision:
-            selected = [a for a in rows if a["n"] == args.number]
+            selected = [a for a in rows if a["n"] == args.number and (args.from_list or len(a["numbers"]) == 1)]
             if len(selected) != 1:
                 sys.exit("Choose one saved number and --from-list today or triage.")
             item = selected[0]
@@ -161,7 +169,7 @@ def run(cfg, args):
         notes = available(lambda: awareness.notes(cfg, args))
         try:
             actions = action_rows(cfg)[0] if cfg.get("jira") else []
-            count = len({(a["key"], a["kind"]) for a in actions if a["choice"] == "outstanding"})
+            count = sum(a["choice"] == "outstanding" for a in actions)
         except (SystemExit, OSError, ValueError, KeyError, TypeError):
             count = "unavailable"
         try:

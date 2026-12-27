@@ -109,3 +109,56 @@ class Planning(Journey):
         self.assertIn("Resolve the Jira blocker", text)
         self.assertIn(text.strip(), self.visit(words="saved open 1"))
 
+
+
+class Actions(Journey):
+    def test_one_decision_until_material_change(self):
+        for op in ("today", "triage"):
+            self.visit(words=op + " -w SDX --refresh")
+        self.assertIn("4 outstanding actions", self.visit(words="saved list -w SDX"))
+        out = self.visit(words="saved actions -w SDX")
+        self.assertEqual(len(re.findall(r"^\d+ ", out, re.M)), 4)
+        self.assertIn("today #1 / triage #1", out)
+        self.visit(words="saved actions 1 --from-list today --decision dismiss -w SDX")
+        self.issues["APS-30"].update(summary="Spelling only", updated="2026-11-22T05:00:00Z")
+        with self.assertRaisesRegex(SystemExit, "changed"):
+            self.visit(words="do 1 --dry-run")
+        self.visit(words="today --refresh -w SDX")
+        self.assertIn("today #1 / triage #1 | Spelling only | dismiss", self.visit(words="saved actions -w SDX"))
+        self.assertIn("3 outstanding actions", self.visit(words="saved list -w SDX"))
+        self.issues["APS-30"]["duedate"] = "2020-01-02"
+        self.visit(words="triage --refresh -w SDX")
+        self.assertIn("4 outstanding actions", self.visit(words="saved list -w SDX"))
+        with self.assertRaises(SystemExit):
+            self.visit(words="triage --apply 1 -w SDX --dry-run")
+
+    def test_resolution_and_recurrence_cross_lists(self):
+        for op in ("triage", "today"):
+            self.visit(words=op + " -w SDX --refresh")
+        self.visit(words="saved actions 1 --from-list today --decision handled -w SDX")
+        old = self.issues["APS-30"]["duedate"]
+        self.issues["APS-30"].update(duedate=None, assignee="Person")
+        self.visit(words="triage --refresh -w SDX")
+        self.assertNotIn("APS-30", self.visit(words="saved actions -w SDX"))
+        self.issues["APS-30"].update(duedate=old, assignee=None)
+        self.visit(words="today --refresh -w SDX")
+        self.assertIn("4 outstanding actions", self.visit(words="saved list -w SDX"))
+        with self.assertRaisesRegex(SystemExit, "closed"):
+            self.visit(words="do 1 --dry-run")
+
+    def test_compatible_direct_and_guided_reviews(self):
+        with patch("core.writes.execute", side_effect=AssertionError):
+            for source, scope in (("-w SDX", "--product=IP"), ("--product=IP", "-w SDX")):
+                self.visit(words="today --refresh " + source)
+                self.assertIn("Would PUT", self.visit(words="do 1 --dry-run " + scope))
+                self.assertIn("Would PUT", self.visit("1", "1", "1", "n", words="task saved " + scope))
+                with self.assertRaisesRegex(SystemExit, "scope"):
+                    self.visit(words="do 1 --dry-run -w ITK")
+            self.visit(words="triage --refresh --product=IP")
+            item = next(a for a in state.load_checkpoint("triage.json")["actions"] if a["key"] == "APS-50")
+            for ws in ("SDX", "APS"):
+                self.assertIn("Would PUT", self.visit(words=f"triage --apply {item['n']} --dry-run -w {ws}"))
+            self.issues["APS-50"]["components"] = []
+            with self.assertRaisesRegex(SystemExit, "membership"):
+                self.visit(words=f"triage --apply {item['n']} --dry-run -w APS")
+

@@ -31,7 +31,7 @@ def resume(cfg, scope=()):
         if not count:
             print("No outstanding actions. Use pm saved actions to review personal choices.")
             return
-        return tasks.review_action(cfg, work)
+        return tasks.review_action(cfg, work, outstanding=True)
     if kind in ("inbox", "drafts", "notes"):
         return tasks.drafts(cfg, scope) if kind == "drafts" else tasks.notes(cfg, kind == "notes", work)
     if kind == "health":

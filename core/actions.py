@@ -11,13 +11,58 @@ def identity(cfg, actor, row):
                              row["key"], row["kind"]])
 
 
+def condition(issue, kind):
+    """The reason for the suggestion, independent of title, fetch scope and write revision."""
+    facts = [issue.get("_record_id"), kind, issue.get("due_date")]
+    if kind == "blocked":
+        facts.extend([issue.get("status"), issue.get("flagged"),
+                      sorted((link.get("key") or "", link.get("relation") or "", link.get("status_category") or "")
+                             for link in issue.get("links") or [])])
+    if kind == "mention":
+        facts.append(issue.get("mention_comment"))
+    if kind in ("untouched", "new-bug"):
+        facts.append(issue.get("assignee"))
+    return artifacts.digest(facts)
+
+
+def memberships(issues):
+    result = {}
+    for issue in issues:
+        group = result.setdefault(issue["key"], [])
+        if issue.get("workstream") not in group:
+            group.append(issue.get("workstream"))
+    return result
+
+
+def streams(context, row):
+    return (context.get("memberships") or {}).get(row["key"]) or [row.get("workstream")]
+
+
+def compatible(cfg, saved, row):
+    """Validate the original binding locally, then read only the chosen intersection."""
+    from core import proposals
+    original = saved.get("scope") or []
+    available = {w["abbrev"]: w for w in cfg["workstreams"]}
+    selected = {w["abbrev"] for w in cfg["_workstreams"]}
+    if not original or not set(original) <= available.keys():
+        sys.exit("Saved scope unavailable. Review the action again.")
+    bound = dict(cfg, _workstreams=[available[code] for code in original])
+    if proposals.identity(bound) != saved.get("binding"):
+        sys.exit("Different profile or scope. Review the action again.")
+    check = [w for w in bound["_workstreams"] if w["abbrev"] in selected]
+    eligible = set(streams(saved, row)) & {w["abbrev"] for w in check}
+    if not eligible:
+        sys.exit("This action is outside the requested scope. Review the selected work.")
+    return dict(cfg, _workstreams=check, _action_members=eligible, _original_stream=available[row["workstream"]])
+
+
 def choices(cfg):
     return Path(paths.local_dir(cfg)) / ("action-choices-" + artifacts.profile(cfg) + ".json")
 
 
-def disposition(cfg, actor, row):
+def disposition(cfg, actor, row, signal=None):
     item = state.load_checkpoint(choices(cfg)).get(identity(cfg, actor, row), {})
-    if item.get("revision") != row.get("revision"):
+    if (item["signal"] != signal if item.get("signal") else item.get("revision") != row.get("revision")):
         return "outstanding"
     if item.get("until") and item["until"] <= str(dt.date.today()):
         return "outstanding"
@@ -39,7 +84,8 @@ def decide(cfg, actor, row, status, until=None):
     path = choices(cfg)
     with resources.guard(path, "action choices"):
         data = state.load_checkpoint(path)
-        data[identity(cfg, actor, row)] = dict(status=status, until=until, revision=row["revision"])
+        data[identity(cfg, actor, row)] = dict(status=status, until=until, revision=row["revision"],
+                                                  signal=row.get("signal"), decided=dt.datetime.now(dt.timezone.utc).isoformat())
         state.save_state(path, data)
     print("Personal choice saved. Jira and any underlying risk are unchanged.")
 
@@ -86,7 +132,8 @@ def reconcile(previous, record, observations, allocate):
         row["n"] = None
     for number, old in sorted(list(prior.items()), key=lambda pair: int(pair[0])):
         context, row = old["context"], old["row"]
-        if context.get("owner") != owner or row.get("workstream") not in scope:
+        if context.get("owner") != owner or (
+                row["key"] not in observations and not scope.intersection(streams(context, row))):
             continue
         if not actor and old["status"] == "active":
             old["status"] = "unverified"
@@ -114,8 +161,10 @@ def reconcile(previous, record, observations, allocate):
             else:
                 old["status"] = "unverified"
             continue
+        signal = context.get("signals", {}).get(key)
         if (row["kind"] == new["kind"] and new["n"] is None
-                and (row.get("source") == new.get("source")
+                and ((signal and signal == record.get("signals", {}).get(key))
+                     or (not signal and row.get("source") == new.get("source"))
                      or (not row.get("verified") and row.get("revision") == new.get("revision")))):
             new["n"] = row["n"]
             del prior[number]
@@ -129,18 +178,70 @@ def reconcile(previous, record, observations, allocate):
     return changes
 
 
+def settle(cfg, record, observations, peer_path):
+    """Retire corresponding references only after publishing complete positive evidence."""
+    if not record["complete"] or not record.get("actor"):
+        return
+    current = {r["key"]: r for r in record["actions"] if r.get("verified")}
+
+    def resolution(item):
+        row, context = item["row"], item["context"]
+        key = row["key"]
+        if (key not in observations or context.get("owner") != record["owner"]
+                or context.get("actor") != record["actor"]
+                or context.get("generated_at", "") > record["generated_at"]):
+            return
+        signal = context.get("signals", {}).get(key)
+        if key in current and current[key]["kind"] == row["kind"]:
+            if signal and signal != record["signals"].get(key):
+                return "replaced"
+        elif row["kind"] in record.get("cleared", {}).get(key, []):
+            return "closed"
+
+    closed = [item for item in entries(record).values()
+              if item["status"] in ("closed", "replaced") and resolution(item)]
+    if Path(peer_path).is_file():
+        with resources.guard(peer_path, "actions"):
+            peer = state.load_checkpoint(peer_path)
+            retired = {}
+            for number, item in entries(peer).items():
+                reason = resolution(item)
+                if reason and item["status"] in ("active", "unverified"):
+                    retired[number] = dict(item, status=reason, checked=record["date"])
+                    closed.append(item)
+            if retired:
+                peer["actions"] = [r for r in peer["actions"] if str(r["n"]) not in retired]
+                peer.setdefault("retained", {}).update(retired)
+                peer["generation"] = generation(peer)
+                state.save_state(peer_path, peer)
+    path = choices(cfg)
+    if closed and path.exists():
+        with resources.guard(path, "action choices"):
+            data = state.load_checkpoint(path)
+            for item in closed:
+                row = item["row"]
+                key = identity(cfg, record["actor"], row)
+                choice = data.get(key, {})
+                signal = item["context"].get("signals", {}).get(row["key"])
+                if (choice.get("decided", "") <= record["generated_at"]
+                        and (not choice.get("signal") or choice["signal"] == signal)):
+                    data.pop(key, None)
+            state.save_state(path, data)
+
+
 def visible(cfg, record, actor):
     selected = {w["abbrev"] for w in cfg.get("_workstreams", cfg.get("workstreams", []))}
     for item in entries(record).values():
         row, context = item["row"], item["context"]
         if (context.get("owner") != artifacts.profile(cfg) or context.get("actor") != actor
-                or row.get("workstream") not in selected or item["status"] in ("closed", "replaced")):
+                or not selected.intersection(streams(context, row)) or item["status"] in ("closed", "replaced")):
             continue
         verified = item["status"] == "active" and context.get("complete") and row.get("verified")
         verified = verified and not row.get("attempted") and context["date"] == str(dt.date.today())
         yield dict(row, checked=row.get("last_verified") or context["date"], available=bool(verified),
-                   review_scope=context["scope"],
-                   choice=disposition(cfg, actor, row))
+                   review_scope=context["scope"], members=[w for w in streams(context, row) if w in selected],
+                   observed=context.get("generated_at", ""), signal=context.get("signals", {}).get(row["key"]),
+                   choice=disposition(cfg, actor, row, context.get("signals", {}).get(row["key"])))
 
 
 def reserve(cfg, actor, row, *, commit=False, confirmed=False):
