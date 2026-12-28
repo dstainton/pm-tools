@@ -3,9 +3,27 @@
   <img src="docs/branding/pm-tools-logo.webp" width="380" alt="pm-tools">
 </picture>
 
-# Start with pm
+# pm-tools
 
-pm-tools helps delivery teams turn Jira work, project documents and personal reminders into plans and updates. It runs in a terminal, the window where you type commands. You can use it to prepare a meeting, check what changed or find the evidence behind a decision.
+pm-tools is a command-line application that helps product and delivery teams keep track of their work, prepare for meetings, find information, and communicate what's important.
+
+## Why I'm building pm-tools
+
+I like having projects on the go that give me an opportunity to experiment and learn. In this case, I'm particularly interested in accessibility, service design, and user experience.
+
+I thought it would be interesting to get back to basics. Take away most of the visual elements of a modern application and see what it takes to make a command-line application genuinely accessible and easy to use.
+
+I'm also curious about how useful local AI can be on an ordinary work laptop.
+
+There's an added benefit, too. As a product manager, I thought I had a pretty good handle on what goes into preparing for sprint planning. Then I tried designing a tool to help someone else do it.
+
+My daughter used to study biology by explaining what she'd learned in class to me. Every so often, she'd stop, look something up, correct herself, and carry on.
+
+Apparently, I'm studying product management by explaining it to a computer.
+
+## Start with pm
+
+You run pm-tools in a terminal, the window where you type commands. It brings together Jira work, project documents, and personal reminders so you can check what changed or find the evidence behind a decision.
 
 **Before Sprint Planning**, for example, you want to know which stories need attention. With a project and workstream connected, type `pm`. If planning is missing, choose **Find another task** and type `/planning`. Choose **Prepare for Sprint Planning** and select your team. You get a plan grouped by Epic. One story might lack an estimate. Another might belong to two teams. Check missing information and discuss the risks before committing.
 
