@@ -335,7 +335,7 @@ class Intentions(unittest.TestCase):
             self.assertIn("Project review", label)
             with patch("commands.maintenance.choose", side_effect=["saved", (label, name, kind), True]), \
                     patch("commands.maintenance.invoke", side_effect=[
-                        (private_context.catalogue(cfg), [], [], ""), None]) as invoke:
+                        (private_context.catalogue(cfg), [], [], 0, 0), None]) as invoke:
                 intentions.resume(cfg)
                 self.assertEqual([item.args for item in invoke.call_args_list], [
                     (cfg, "saved", "list"), (cfg, "brief", "--reopen", "hard_to_recall")])
@@ -403,7 +403,7 @@ class GuidedJourney(unittest.TestCase):
             maintenance.verify(config.load_config(self.path), "files:Plans")
         current = config.load_config(self.path)
         self.assertEqual(health.inspect(current)["files:Plans"]["indexed"], 1)
-        with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", side_effect=["2","2","y"]):
+        with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", side_effect=["1", "2", "y"]):
             maintenance.folders(current)
         self.assertNotIn("files:Plans", health.inspect(config.load_config(self.path)))
 

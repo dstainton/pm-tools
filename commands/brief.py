@@ -135,6 +135,7 @@ def prep_level(cfg, args, previous):
 
 
 def gather(cfg, audience_name, window=None, author=True):
+    from core import window as periods
     streams = cfg.get("_workstreams") or []
     prev = state.load_checkpoint(cfg.get("_meeting_path") or _state_path(cfg, audience_name))
     explicit = (window or {}).get("explicit")
@@ -184,7 +185,6 @@ def gather(cfg, audience_name, window=None, author=True):
             cutoff = comments.audience_cutoff(last, comments.settings(cfg))
             before = None
             if explicit:
-                from core import window as periods
                 cutoff, before = periods.comment_bounds(window)
             comments.attach(cfg, cfg["jira"], issues, cutoff, author=author, before=before)
             for issue in issues:
@@ -214,7 +214,7 @@ def gather(cfg, audience_name, window=None, author=True):
                     **audience_core.restriction_flag(issue),
                     "labels": list(issue.get("labels") or []),
                     "due": issue.get("due_date") or "",
-                    "updated": str(issue.get("updated") or "")[:10],
+                    "updated": str(periods.parse_date(issue.get("updated")) or ""),
                     "url": issue.get("url") or "",
                 })
             epic_rows.extend(epic_core.build(cfg, ws, report_items, window, ([], [], [])))
@@ -269,12 +269,18 @@ def gather(cfg, audience_name, window=None, author=True):
     from core import page_summaries
     registered = {str(row["page_id"]) for r in found
                   for row in [r["root"], *r.get("snapshot_catalog", r["catalog"]), *r["entries"]]}
+    if cfg.get("_workstream_filter"):
+        registered.update(reserved)
     if privacy:
         found = report._report_registers(cfg, found, reserved)
         cfg["_register_memory"] = registers.snapshot(found)
+    if cfg.get("_draft_audience"):
+        found = [report.attributed(record, cfg["_draft_audience"]) for record in found]
     for section in sections:
         docs = section["pages"]
-        section["documents"] = [p for p in docs if str(p["page_id"]) not in registered]
+        section["documents"] = [p for p in docs if str(p["page_id"]) not in registered
+                                and not (cfg.get("_workstream_filter") and
+                                         registered.intersection(p.get("ancestor_ids") or []))]
         visible = report._report_pages(cfg, section["documents"], reserved)
         section["document_count"] = len({str(p["page_id"]) for p in visible})
         # Filtering must not widen the original five-page model input.
@@ -489,7 +495,10 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
                 if k in ("overdue", "blocked")]
         needed = [(k, i) for k, i in section["needs"]
                   if k not in ("overdue", "blocked")]
-        lines.append("### What you owe the room")
+        focus = {"work": "Blockers and next steps", "analyst": "Requirements and open questions",
+                 "developer": "Technical dependencies and blockers",
+                 "service-designer": "Research and service changes"}
+        lines.append("### " + focus.get(level, "What you owe the room"))
         lines.append("")
         if level == "leadership":
             overdue = sum(1 for kind, _issue in section["needs"] if kind == "overdue")
@@ -506,7 +515,7 @@ def render_prep(audience, sections, last, level="pm", cfg=None):
                         f"- {_issue_ref(issue)}: {issue.get('summary')} "
                         f"({kind} — {today_cmd.describe_action(kind, issue)})")
         lines.append("")
-        lines.append("### What you need from the room")
+        lines.append("### Current issues to review")
         lines.append("")
         if not needed:
             lines.append("_Nothing waiting on this room._")
@@ -588,25 +597,28 @@ def _private_prep(cfg, args, sections, privacy, evidence):
         return
     with contextlib.redirect_stdout(sys.stderr):
         print("\nPRIVATE PREPARATION | Do not distribute. Excluded from the brief file.")
+        from core import locations
+        issues = [i for section in sections for i in section.get("private_issues", section["issues"])]
+        linked = locations.issue_references(cfg, issues)
         if privacy != "partner":
-            issues = [i for section in sections for i in section.get("private_issues", section["issues"])]
             dates, links, warnings = awareness.delivery(cfg, issues)
             print(awareness.freshness(cfg))
             for line in dates + links + warnings:
-                print(knowledge_cli._safe(line))
+                print(linked(knowledge_cli._safe(line)))
         if getattr(args, "documents", False):
             print("Collected documents | check original revisions before relying on them.")
             for section in sections:
                 for doc in section.get("documents", []):
-                    print(knowledge_cli._safe(f"{doc.get('title')} | page {doc.get('page_id')} "
-                          f"revision {doc.get('version') or 'unknown'} | {doc.get('url') or ''}"))
+                    title = knowledge_cli._safe(f"{doc.get('title')} | page {doc.get('page_id')} "
+                                                f"revision {doc.get('version') or 'unknown'}")
+                    print(locations.link(linked(title), doc.get("url"), plain=True))
                     for line in (doc.get("body_text") or doc.get("detail") or "No readable text.").splitlines():
-                        print(knowledge_cli._safe(line))
+                        print(linked(knowledge_cli._safe(line)))
             if cfg.get("_brief_incomplete") or cfg.get("_register_incomplete"):
                 print("Coverage incomplete. Check unavailable documents directly.")
         if selected:
             try:
-                active = {n["n"]: n for n in awareness.notes(cfg, args, include_global=True)}
+                active = {n["n"]: n for n in awareness.notes(cfg, args)}
             except SystemExit:
                 print("Inbox unavailable. Check this profile’s inbox.")
             else:
@@ -614,7 +626,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
                     note = active.get(number)
                     if note:
                         label = "Follow-up" if note.get("follow_up") else "Note"
-                        print(f"{label} #{number} | " + knowledge_cli._safe(note["text"]))
+                        print(f"{label} #{number} | " + linked(knowledge_cli._safe(note["text"])))
                     else:
                         print(f"Note #{number} unavailable in this scope. Check this profile’s inbox.")
         if isinstance(evidence, list):
@@ -625,6 +637,19 @@ def _private_prep(cfg, args, sections, privacy, evidence):
         elif evidence:
             print(evidence)
         print("End of private preparation.", flush=True)
+
+
+def meeting_window(cfg, args, previous):
+    from core import window as window_core
+    try:
+        projects = []
+        if getattr(args, "sprint", None) is not None:
+            progress.start("Finding the meeting sprint")
+            projects = dict.fromkeys(workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"])
+        return window_core.resolve(cfg, args, default_start=window_core.parse_date(previous.get("_last")),
+                                     projects=[p for p in projects if p])
+    except window_core.WindowError as exc:
+        sys.exit(str(exc))
 
 
 def run_prep(cfg, args):
@@ -647,15 +672,7 @@ def run_prep(cfg, args):
                if level in report_profiles.PROFILES else level)
     print(f"Preparing the brief for {audience} ({level}) ...")
     from core import window as window_core
-    try:
-        projects = []
-        if getattr(args, "sprint", None) is not None:
-            progress.start("Finding the meeting sprint")
-            projects = dict.fromkeys(workstreams.project_of(cfg, ws) for ws in cfg["_workstreams"])
-        window = window_core.resolve(cfg, args, default_start=window_core.parse_date(previous.get("_last")),
-                                     projects=[p for p in projects if p])
-    except window_core.WindowError as exc:
-        sys.exit(str(exc))
+    args.activity_window = window = meeting_window(cfg, args, previous)
     period = dict(kind="sprint" if window["sprint_id"] else "since" if args.since else "comparison",
                   start=str(window["start"]), end=str(window["end"]), sprint_id=window["sprint_id"])
     if window["sprint_id"]:
@@ -667,12 +684,19 @@ def run_prep(cfg, args):
     evidence_cfg = dict(cfg, workstreams=[dict(w) for w in cfg.get("workstreams", [])])
     if privacy in ("leadership", "partner"):
         cfg = report._report_config(cfg, privacy)
+    cfg["_draft_audience"] = level
     sections, snapshot, last = gather(
         cfg, audience, window, author=audience_core.names_people(privacy))
     text = render_prep(audience, sections, last, level, cfg=cfg)
-    if window["explicit"]:
-        text = text.replace("\n", "\n\nPeriod | " + window["label"]
-                            + "\nCurrent status and outstanding matters are checked at preparation time.\n", 1)
+    if privacy == "partner" and getattr(args, "publish", False):
+        sys.exit("Partner meeting briefs are for internal preparation only.")
+    label = window["label"]
+    if window["sprint_id"]:
+        from core import locations
+        label = locations.sprint(cfg, dict(name=label, id=window["sprint_id"]), markdown=True)
+    text = text.replace("\n", f"\n\nPrepared {dt.date.today()} | {report_profiles.display_name(cfg, level)}"
+                        + f"\nPeriod | {label} ({window['start']} to {window['end']})"
+                        + "\nCurrent status and outstanding matters are checked at preparation time.\n", 1)
     if getattr(args, "reopen", None):
         for line in text.splitlines():
             print(knowledge_cli._safe(line))
@@ -684,13 +708,19 @@ def run_prep(cfg, args):
         text = text.replace("\n", "\n\n" + notice + "\n\n", 1)
     snapshot["_audience_level"] = privacy
     snapshot["_profile"] = level
+    token = dt.datetime.now(dt.timezone.utc).isoformat()
+    snapshot["_comparison_id"] = token
+    if not window["explicit"] and last:
+        print("Previous meeting | " + artifacts.previous_link(
+            cfg, "brief", audience, previous.get("_comparison_id"), str(last)))
     path = output.place(
-        cfg, f"brief_{_slug(audience)}_{dt.date.today().isoformat()}.md",
+        cfg, f"brief_{_slug(audience)}_{'partner-internal' if level == 'partner' else audience_core.file_label(level)}_{dt.date.today()}.md",
         getattr(args, "out", None))
     advance = not (window.get("explicit") or cfg.get("_brief_scope_changed")
                    or cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"))
     with artifacts.draft(cfg, args, path, "brief", level, window.get("label"),
-                         checkpoint, expected, snapshot if advance else None, meeting=audience) as path:
+                         checkpoint, expected, snapshot if advance else None, meeting=audience,
+                         comparisons={audience: token} if advance else {}) as path:
         with output.required_file(path, checkpoint) as fh:
             fh.write(text)
         terminal.show(text, args)
@@ -711,8 +741,11 @@ def run_prep(cfg, args):
             print("Different meeting scope. Meeting memory unchanged.")
         elif cfg.get("_register_incomplete") or cfg.get("_brief_incomplete"):
             print("Incomplete source coverage. Meeting memory unchanged.")
-    print(f"\nBrief written to: {path}")
+    from core import locations
+    print("\nBrief written to: " + locations.file(path, getattr(args, "plain", False)))
     if getattr(args, "publish", False):
+        if cfg.get("_brief_incomplete") or cfg.get("_register_incomplete"):
+            sys.exit("Incomplete brief saved locally. Restore coverage before publishing.")
         from commands import publish as pub
         public_args = type(args)(**{k: v for k, v in vars(args).items()
                                    if k not in ("topic", "note", "retrieval", "documents", "save_private", "reopen")})
@@ -853,6 +886,7 @@ def _reopen(cfg, args):
         sys.exit("Meeting scope changed. Prepare a new brief.")
     args.for_audience, args.audience = saved["audience"], saved["profile"]
     args.product, args.workstream = saved["product"], saved["workstream"]
+    cfg["_workstream_filter"] = bool(args.workstream)
     args.note, args.topic, args.since = saved["note"], saved["topic"], saved["since"]
     period = saved.get("period")
     if period is None:

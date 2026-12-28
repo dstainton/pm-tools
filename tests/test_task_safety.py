@@ -69,7 +69,9 @@ class Preparation(Journey):
         for issue in self.issues.values():
             issue["story_points"] = 2
         text = self.visit(words="ready --plan --refresh")
-        self.assertIn("Ready to plan: 8 item(s), 16 point(s)", text)
+        self.assertIn("Selection: 8 items | 16 known points | 14 ready points", text)
+        self.assertIn("Blocked: 1 item | 2 known points", text)
+        self.assertIn("Ready to plan: 7 item(s), 14 point(s)", text)
         self.assertIn("items per week", text)
         self.file.write_bytes(self.file.read_bytes().replace(b"max_results: 500", b"max_results: 2"))
         result = self.visit(words="ready --plan -w SDX")
@@ -167,7 +169,7 @@ class Files(Journey):
     def test_failed_delivery_retains_exact_draft(self):
         self.settings(publish={"teams": {"enabled": True, "webhook": self.jira.url + "/teams/webhook"}})
         self.visit(words="task report --period comparison -w SDX --audience leadership --format markdown")
-        path = next(Path().glob("weekly*.md"))
+        path = next(Path().glob("update_*.md"))
         original = path.read_bytes()
         with patch("core.writes.send_action", side_effect=requests.Timeout()) as send:
             with self.assertRaisesRegex(SystemExit, "saved file remains"):
@@ -175,4 +177,4 @@ class Files(Journey):
             send.assert_called_once()
         self.assertEqual(original, path.read_bytes())
         self.assertIn(path.name, self.visit("1", "n", words="task drafts"))
-        self.assertEqual(len(list(Path().glob("weekly*.md"))), 1)
+        self.assertEqual(len(list(Path().glob("update_*.md"))), 1)

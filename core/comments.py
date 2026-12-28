@@ -82,7 +82,8 @@ def format_line(comment, excerpt_chars, author=True):
         return ""
     created = sources.parse_timestamp(comment.get("created"))
     if created:
-        when = created.astimezone(dt.timezone.utc).date().isoformat()
+        from core import window
+        when = str(window.parse_date(comment["created"]) or "undated")
     else:
         when = "undated"
     if author:
@@ -108,6 +109,11 @@ def report_cutoff(snapshot, opts, now=None):
 def audience_cutoff(last, opts, now=None):
     """When this audience was last briefed, or `report_days` before now."""
     now = now or dt.datetime.now(dt.timezone.utc)
+    if last and len(str(last)) == 10:
+        from core import window
+        day = window.parse_date(last)
+        if day:
+            return dt.datetime.combine(day, dt.time.min).astimezone(dt.timezone.utc)
     parsed = sources.parse_timestamp(last) if last else None
     if parsed:
         return parsed

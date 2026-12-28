@@ -56,10 +56,16 @@ def boundary(cfg, source):
         return digest([1, roots(cfg).get(source), cfg.get("products"), cfg.get("workstreams")])
     # Never persist credentials. Account, credential and membership changes invalidate access.
     keys = [source, "products", "workstreams", "membership", "queries", "_queries"]
+    version = 3  # Pre-M6 scans lack inventory identity and hierarchy verification.
     if source == "confluence":
+        from core import confluence_tree
         keys += ["registers", "jira"]
-    # Pre-M6 scans lack inventory identity and hierarchy verification.
-    return digest([3, {key: cfg.get(key) for key in keys}])
+        # A prior index may grant every sibling the whole shared location.
+        # Require independent verification only for affected configurations.
+        if any(not ws.get("confluence_labels") and confluence_tree.shared_location(cfg, ws)
+               for ws in cfg.get("workstreams") or []):
+            version = 4
+    return digest([version, {key: cfg.get(key) for key in keys}])
 
 
 @contextmanager

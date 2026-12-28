@@ -64,7 +64,9 @@ def run(cfg, args):
           "Blocker check unavailable." if blocked.unavailable(issue, cfg) else "No configured blocker marker.")
     for detail in ready.context(issue, cfg):
         print(_safe(detail))
-    print("Parent:", _safe(issue.get("epic") or "unknown"))
+    from core import locations
+    parent = issue.get("epic")
+    print("Parent:", locations.link(parent, render.browse_url(cfg, parent), plain) if parent else "unknown")
     names = set(issue.get("components", []))
     print("Components:", _safe(", ".join(sorted(names))) or "none returned")
     matches = [ws["abbrev"] for ws in cfg.get("_workstreams", [])

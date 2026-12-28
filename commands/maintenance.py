@@ -11,7 +11,8 @@ class Back(Exception):
     pass
 
 
-def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=None, primary=False):
+def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=None, primary=False, continuous=False,
+           headings=None, search=False):
     """Show at most six options at once, including a way back."""
     from core.working import normalize
     if not options:
@@ -20,33 +21,54 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
     all_options = options
     offset = 0
     while True:
-        print("\n" + title)
+        from core import terminal
+        print("\n" + terminal.controls(title))
         rows = options[offset:offset+page_size]
         if primary:
-            rows = rows + [("Find another task", "more"), ("Change or update settings", "settings"),
-                           ("Get help with commands", "help")]
-        for i, (label, _) in enumerate(rows, 1):
+            rows = rows + [("Find another task", "more"), ("Manage settings and connections", "settings"),
+                           ("Get help", "help")]
+        caps = terminal.capabilities()
+        if continuous:
+            first, last = (all_options.index(r) + 1 for r in (rows[0], rows[-1]))
+            if options is all_options:
+                print(terminal.controls(f"Showing {first} to {last} of {len(all_options)}. "
+                                        f"Choose any number from 1 to {len(all_options)}."))
+            else:
+                print("Matching settings keep their original numbers.")
+        for i, (label, value) in enumerate(rows, 1):
+            if continuous:
+                i = all_options.index((label, value)) + 1
             if primary and i == len(rows)-2:
                 print()
-            print(f"  {i}. {cli._safe(label)}")
+            if headings and value in headings:
+                print(headings[value])
+            indent = "    " if label.startswith("  ") else "  "
+            number = terminal.emphasis(f"{i}.", caps)
+            print(f"{indent}{number} {cli._safe(label.strip())}")
         if sign_in:
             print("  s. Check or restore sign-in")
         more = len(options) > page_size
-        if len(all_options) > page_size:
-            print("Press [M] for more choices or type /word to filter.")
+        if len(all_options) > page_size or search:
+            next_page = "Press [M] for more choices. " if more else ""
+            if more and continuous and options is all_options:
+                start = (offset + page_size) % len(options)
+                next_page = f"Press [M] to see {start+1} to {min(len(options), start+page_size)}. "
+            print(terminal.controls(next_page + "Type /word to filter."))
         label = next((label for label, value in all_options if value == default), default)
         end = ("Press [Enter] to leave this step." if default is None else
                f"Press [Enter] to choose {cli._safe(label)}.")
-        if primary:
-            print("Enter a number or type a name shown above.")
-            answer = setup._ask("Press [Enter] to exit. ").casefold()
-        else:
-            cancel = " Press [Q] to cancel." if default is not None else ""
-            answer = setup._ask("Enter a number or type a name shown above.\n" + end + cancel + " ").casefold()
+        hint = ("[Enter] exits." if primary else end + " [B] goes back. [Q] cancels.")
+        print(terminal.controls(hint))
+        answer = setup._ask("Enter a number to continue.\n").casefold()
         if primary and not answer:
             return "exit"
-        if primary and answer.startswith("/"):
+        if (primary or search) and answer.startswith("/"):
             return answer
+        if answer == "b":
+            if offset or options is not all_options:
+                options, offset = all_options, 0
+                continue
+            raise Back("back")
         if not answer and default is not None:
             return default
         if not answer:
@@ -56,7 +78,7 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
         if sign_in and answer == "s":
             return "signin"
         if shortcuts and answer in shortcuts:
-            return answer
+            return shortcuts[answer] if isinstance(shortcuts, dict) else answer
         if answer.startswith("/"):
             options = [row for row in all_options if answer[1:] in str(row[0]).casefold()]
             if not options:
@@ -74,8 +96,12 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
                 return hits[0]
         if more and answer == "m":
             offset = offset+page_size if offset+page_size < len(options) else 0
-        elif answer.isdecimal() and len(answer) <= 2 and 1 <= int(answer) <= len(rows):
-            return rows[int(answer)-1][1]
+        elif answer.isdecimal() and len(answer) <= 6 and 1 <= int(answer) <= len(all_options if continuous else rows):
+            entry = (all_options if continuous else rows)[int(answer)-1]
+            if continuous and entry not in options:
+                print("Choose a matching setting or press [B] to clear the filter.")
+                continue
+            return entry[1]
         else:
             print("Choose one of the numbers shown.")
 
@@ -90,15 +116,15 @@ def consent(prompt):
         print("Choose yes or no.")
 
 
-def invoke(cfg, *args, selection=None):
+def invoke(cfg, *args, selection=None, sequence=None):
     """Carry checked selections privately. Never parse output or execute shell text."""
     import pm
     from commands import preferences
     progress.finish()
     pin = cfg.get("_config_path")
     prefix = ["--config", str(pin)] if pin and cfg.get("_revision") else []
-    if args[0] not in ("task", "help") and args != ("role",):
-        preferences.show(cfg, args)
+    if args[0] != "help" and args != ("role",):
+        preferences.show(cfg, args, sequence=sequence)
     return pm._main([*prefix, *args], journey=True, expected=cfg.get("_revision"), selection=selection)
 
 
@@ -285,13 +311,31 @@ def after_save(cfg, revision, source):
 
 
 def folders(cfg):
-    choices = [("Add a folder", None)]
-    choices.extend((r["name"], i) for i, r in enumerate(cfg.get("file_roots") or []))
-    index = choose("Knowledge folders", choices)
-    remove = False
-    if index is not None:
-        remove = choose("Manage this folder", [("Change location or settings", False),
-                                                ("Stop collecting", True)])
+    from core import locations
+    states = health.inspect(cfg)
+    choices = []
+    for i, root in enumerate(cfg.get("file_roots") or []):
+        name = root["name"]
+        status = states.get("files:" + name, {})
+        coverage = root.get("workstream") or root.get("product") or root.get("project") or "All approved work"
+        choices.append((" | ".join([name, locations.file(root["path"], plain=True),
+                                     "Purpose: " + (root.get("purpose") or "unspecified"),
+                                     "Coverage: " + coverage, "Status: " + status.get("status", "not collected"),
+                                     str(status.get("indexed", 0)) + " indexed"]), i))
+    choices.append(("Add a folder", None))
+    while True:
+        index = choose("Knowledge folders. Select a folder to change or remove it.", choices)
+        remove = False
+        if index is None:
+            break
+        try:
+            remove = choose("Manage " + cli._safe(cfg["file_roots"][index]["name"]),
+                            [("Change location or settings", False),
+                             ("Remove this folder and stop collecting", True)])
+            break
+        except Back as stop:
+            if stop.args != ("back",):
+                raise
     selected = [cfg["file_roots"][index]["name"]] if index is not None else []
     invoke(cfg, "maintenance", "stop-folder" if remove else "folder", *selected)
 
@@ -304,17 +348,18 @@ def purge(cfg):
 
 
 def describe(cfg):
-    print(f"Settings selected by {cfg.get('_selection', 'path')} at {cli._safe(cfg['_config_path'])}")
+    from core import locations
+    print(f"Settings selected by {cfg.get('_selection', 'path')} at " + locations.file(cfg["_config_path"]))
     print("Selection order is --config, PM_CONFIG, current folder, home, installation.")
     from core import paths
-    print("Personal files", cli._safe(paths.local_dir(cfg)))
-    print("Inbox", cli._safe(paths.shared_dir(cfg)))
+    print("Personal files", locations.file(paths.local_dir(cfg)))
+    print("Inbox", locations.file(paths.shared_dir(cfg)))
     print("Projects " + (", ".join(knowledge_sources.projects(cfg)) or "None configured"))
     print("Sources " + (", ".join(map(cli._safe, knowledge_sources.configured(cfg))) or "None configured"))
     embeddings = (cfg.get("knowledge") or {}).get("allow_embeddings") is True
     print("Local embeddings " + ("authorized" if embeddings else "off"))
     for root in cfg.get("file_roots") or []:
-        print(cli._safe(f"{root['name']} includes subfolders of {root['path']}"))
+        print(cli._safe(root["name"]) + " includes subfolders of " + locations.file(root["path"]))
 
 
 def action(cfg, name, items, states):
@@ -374,7 +419,17 @@ def action(cfg, name, items, states):
     elif name == "wiki":
         invoke(cfg, "setup", "--change", "wiki")
     elif name == "timer":
-        invoke(cfg, "schedule")
+        jobs = invoke(cfg, "schedule")
+        if jobs:
+            choice = choose("Schedule settings", [("Change the refresh interval", "change"),
+                            ("Remove a saved job", "remove"), ("Finish viewing", "done")])
+            if choice == "done":
+                return
+            if choice == "remove":
+                job = choose("Remove which job?", [(j["name"], j) for j in jobs])
+                if consent("Remove " + job["name"] + " from this schedule?"):
+                    return invoke(cfg, "schedule", "remove", job["name"], selection=job)
+                return
         print("Saving a schedule can register a Windows task. On Unix install the snippet separately.")
         hours = choose("Refresh interval. Full check after 12 hours, batch checks in between.",
                        [(f"Every {n} hours", n) for n in (4, 2, 6, 12)] + [("Every hour", 1)])

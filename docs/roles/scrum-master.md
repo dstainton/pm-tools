@@ -12,6 +12,6 @@ Choose **Prepare for Sprint Planning**. Select the teams involved or all configu
 
 ## After an interruption
 
-Choose **Catch up on changes** and the period. A completed default review updates that scope’s comparison. For a read without moving it, choose a date or Sprint. **Review my day** separately shows obligations that may have stayed open throughout. If you were covering a colleague, use `pm role back` to return early. The selected report audience stays in place.
+Choose **Catch up on changes** and the period. A completed default review updates that scope’s comparison. For a read without moving it, choose a date or Sprint. **Review today’s priorities and follow-ups** separately shows obligations that may have stayed open throughout. If you were covering a colleague, use `pm role back` to return early. The selected report audience stays in place.
 
 [Choose another outcome](../JOURNEYS.md) · [All roles](README.md)

@@ -241,7 +241,7 @@ class Everyday(Case):
 
     def test_home_live_navigation(self):
         from commands import intentions
-        with patch("commands.setup._ask", side_effect=["1", "APP-1", "meeting"]), \
+        with patch("commands.setup._ask", side_effect=["1", "1", "APP-1", "meeting"]), \
                 patch("commands.maintenance.invoke") as invoke:
             intentions.refresh(self.cfg)
         self.assertEqual([call.args[1:] for call in invoke.call_args_list], [
@@ -298,7 +298,7 @@ class Integration(Case):
         choice, = private_context.catalogue(self.cfg)
         with patch("commands.maintenance.choose", side_effect=["saved", choice, True]), \
                 patch("commands.maintenance.consent", return_value=True), patch("commands.maintenance.invoke", side_effect=[
-                    ([choice], [], [], ""), None]) as call:
+                    ([choice], [], [], 0, 0), None]) as call:
             intentions.resume(self.cfg)
         self.assertEqual([r.args[1:] for r in call.call_args_list], [
             ("saved", "list"), ("knowledge", "resume", "saved")])

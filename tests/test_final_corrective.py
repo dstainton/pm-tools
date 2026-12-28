@@ -53,13 +53,13 @@ class Independence(Case):
         self.f.sync("confluence")
         with patch("core.knowledge_sources.Feed.page", return_value=([], [0, "next"], 0)):
             self.f.sync(pages=1, mode="incremental")
-        with patch("commands.setup._ask", side_effect=["2", "y"]), patch.object(
+        with patch("commands.setup._ask", side_effect=["2", "1", "y"]), patch.object(
                 maintenance, "invoke", side_effect=lambda cfg, cmd, *args: self.run_cli(*args)) as invoked:
             before = k.status(self.db, self.cfg)["confluence"]["started"]
             intentions.refresh(self.cfg)
             invoked.assert_called_once_with(self.cfg, "knowledge", "sync")
             self.assertNotEqual(before, k.status(self.db, self.cfg)["confluence"]["started"])
-        with patch("commands.setup._ask", side_effect=["m", "4", "y"]), patch.object(
+        with patch("commands.setup._ask", side_effect=["3", "2", "y"]), patch.object(
                 maintenance, "invoke") as invoked:
             maintenance.action(self.cfg, "refresh", [], {})
             invoked.assert_called_once_with(self.cfg, "knowledge", "sync", "--continue")

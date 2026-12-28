@@ -123,6 +123,8 @@ def build_worksheet(cfg, ws, rows, titles, criteria, estimate):
         rules = {f["rule"] for f in findings}
         key = issue["key"]
         lines.extend([f"## {key}", f"# was: {_line(issue['summary'])}"])
+        if issue.get("url"):
+            lines.append("# Jira: " + _line(issue["url"]))
         for reason in verdict["failed"] + verdict["advisory"]:
             lines.append(f"# {reason['criterion']}: {_line(reason['reason'])}")
         for hint in ready.context(issue, cfg):
@@ -292,6 +294,8 @@ def _actions(cfg, ws, record, planned):
 
 def apply_sheet(cfg, args, ws, path):
     revision = resources.revision(path)
+    if getattr(args, "selection", None) and args.selection != revision:
+        sys.exit("The worksheet changed. Reopen it and review this revision.")
     ledger, record, planned = _read(cfg, ws, path)
     if not planned:
         print("No proposed values. Nothing sent.")
@@ -324,6 +328,8 @@ def apply_sheet(cfg, args, ws, path):
 
 
 def run(cfg, args):
+    from core import locations
+    plain = getattr(args, "plain", False)
     if getattr(args, "command", "") == "review":
         print("Note: `pm review` is a deprecated alias of `pm refine`.")
         if not getattr(args, "apply", False):
@@ -340,7 +346,7 @@ def run(cfg, args):
             if not path:
                 print(f"{ws['abbrev']}: no worksheet; skipped.")
                 continue
-            print(f"{ws['abbrev']}: reviewing {path}")
+            print(f"{ws['abbrev']}: reviewing " + locations.file(path, plain))
             apply_sheet(cfg, args, ws, path)
         return
 
@@ -383,12 +389,13 @@ def run(cfg, args):
             print(notice)
         for issue, findings, verdict in rows:
             reasons = ", ".join(f["criterion"] + " (" + f["reason"] + ")" for f in verdict["failed"])
-            print(f"  {issue['key']} {_line(issue['summary'])}: {reasons}")
+            key = locations.link(issue["key"], issue.get("url"), plain)
+            print(f"  {key} {_line(issue['summary'])}: {reasons}")
             for line in ready.context(issue, cfg):
                 print(line)
             if blocked.is_blocked(issue, cfg):
                 print("Confirmed blocker marker.")
             if issue["key"] in titles or issue["key"] in criteria:
                 print("Optional suggestion in the worksheet.")
-        print(f"Drafts in {path}")
+        print("Drafts in " + locations.file(path, plain))
         print("Edit the worksheet. Choose Saved work in this profile to review it before sending.")

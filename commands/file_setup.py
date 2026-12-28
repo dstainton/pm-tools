@@ -24,6 +24,7 @@ def configure(cfg, args, index=None, remove=False):
     if remove:
         name = old["name"]
         entries.pop(index)
+        print("Other approved folders can still supply overlapping files. Originals stay in place.")
         preview = [f"Stop collecting {name}. Existing evidence stays on disk, withheld.",
                    "Saved questions stay private. Deleting either requires a separate choice."]
     else:
@@ -44,6 +45,9 @@ def configure(cfg, args, index=None, remove=False):
         root = dict(old or dict(product=None, workstream=None, project="", formats=list(file_sources.FORMATS),
                                 exclude=[], max_files=1000, max_mb=8), path=str(folder), name=name)
         if ask("Change organizational scope or advanced limits? Press [Y] for yes or [Enter] for no.").lower() in ("y", "yes"):
+            purpose = ask("Purpose of this folder", old.get("purpose") or "")
+            if purpose:
+                root["purpose"] = purpose
             kind, code = guided._scope(cfg)
             root.update(product=code if kind == "product" else None,
                         workstream=code if kind == "workstream" else None)
@@ -64,6 +68,12 @@ def configure(cfg, args, index=None, remove=False):
 
             root["max_files"] = limit("Maximum files", "max_files", 10000)
             root["max_mb"] = limit("Maximum MiB per file", "max_mb", 32)
+        for other in entries:
+            if other is old:
+                continue
+            target = Path(other["path"])
+            if folder == target or target in folder.parents or folder in target.parents:
+                print("Overlaps", knowledge._safe(other["name"]), "which can independently collect these files.")
         file_sources.validate(cfg, root)
         file_sources._check(folder)
         if not folder.is_dir() or not os.access(folder, os.R_OK):

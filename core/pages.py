@@ -175,8 +175,8 @@ def normalise(raw, base_url, ws=None, product=None, projects=None,
     if not raw_html and raw.get("body_text"):
         raw_html = raw["body_text"]
     version = raw.get("version") if isinstance(raw.get("version"), dict) else {}
-    updated = str(version.get("when") or raw.get("when") or "")[:10]
-    created = str(((raw.get("history") or {}).get("createdDate") or raw.get("created") or ""))[:10]
+    updated = str(periods.parse_date(version.get("when") or raw.get("when")) or "")
+    created = str(periods.parse_date((raw.get("history") or {}).get("createdDate") or raw.get("created")) or "")
     title = raw.get("title") or ""
     webui = (raw.get("_links") or {}).get("webui") or f"/pages/{page_id}"
     base = (base_url or "").rstrip("/")
@@ -230,6 +230,17 @@ def excluded(page, cfg, skip_ids=None):
     """True for the tool's own published reports and register pages."""
     if str(page.get("page_id") or "") in set(skip_ids or []):
         return True
+    if cfg.get("_workstream_filter"):
+        ids = {str(page.get("page_id")), *(page.get("ancestor_ids") or [])}
+        if ids.intersection(skip_ids or ()):
+            return True
+        titles = {page.get("title"), *(page.get("ancestor_titles") or [])}
+        for reg in cfg.get("registers") or []:
+            if reg.get("page_id"):
+                if str(reg["page_id"]) in ids:
+                    return True
+            elif reg.get("title") in titles and (not reg.get("space") or reg["space"] == page.get("space")):
+                return True
     from core import confluence_tree
     if confluence_tree.skipped(cfg, page.get("title"), page.get("page_id"),
                                page.get("ancestor_titles"), page.get("ancestor_ids")):
@@ -256,7 +267,7 @@ def _window_start(window):
 
 
 def bounded_query(cql, window):
-    if cql and (window or {}).get("explicit"):
+    if cql and periods.bounded(window):
         return f"({cql}) AND lastmodified < '{periods.after_end(window)}'"
     return cql
 
@@ -284,14 +295,14 @@ def _fetch_dropping_rejected_types(cfg, ws, scope, types, since, limit, window):
 
 def in_period(page, since, window, limited):
     """Classify the latest revision before summarizing or attributing activity."""
-    if (window or {}).get("explicit"):
+    if periods.bounded(window):
         if not periods.parse_date(page.get("updated")) and limited is not None:
             limited.add("undated documents")
         page["is_new"] = periods.contains(window, page.get("created"))
         return periods.contains(window, page.get("updated"))
     if not since:
         return True
-    updated = str(page.get("updated") or "")[:10]
+    updated = str(periods.parse_date(page.get("updated")) or "")
     return not updated or updated >= since
 
 
@@ -335,6 +346,7 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
             seen.add(page["page_id"])
             pages.append(page)
     if opts.get("follow_jira_links"):
+        by_id = {page["page_id"]: page for page in pages}
         for epic in epics or []:
             key = epic.get("key")
             if not key or epic.get("in_scope") is False:
@@ -342,6 +354,10 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
             for link in sources.fetch_remote_links(cfg, key):
                 page_id = _remote_page_id(link, base)
                 if not page_id or page_id in seen:
+                    # The same page may already be in the space search. Keep
+                    # its direct association without reading it a second time.
+                    if page_id in by_id and not by_id[page_id].get("epic"):
+                        by_id[page_id].update(epic=key, epic_match="link")
                     continue
                 raw = sources.fetch_confluence_page(cfg, page_id)
                 if not raw:
@@ -353,6 +369,17 @@ def gather(cfg, ws, product=None, epics=None, window=None, skip_ids=None, *, lim
                 page["epic_match"] = "link"
                 seen.add(page_id)
                 pages.append(page)
+    from core import confluence_tree
+    if (product is None and ws in (cfg.get("_workstreams") or [])
+            and confluence_tree.shared_location(cfg, ws)):
+        # A bare, shared location is not a workstream selector. Use only
+        # memberships already established by this command's Jira reads.
+        owned = [dict(key=key) for key in ws.get("_resolved_epic_keys") or []]
+        map_to_epics(pages, owned, cfg=cfg, infer=False)
+        labels = ws.get("confluence_labels") if scope == "labelled" else []
+        if isinstance(labels, str):
+            labels = [part.strip() for part in labels.split(",")]
+        pages = [p for p in pages if p.get("epic") or set(labels or []).intersection(p["labels"])]
     pages.sort(key=lambda page: page.get("updated") or "", reverse=True)
     if limited is not None and len(pages) > opts["max_pages"]:
         limited.add(ws["abbrev"])
@@ -371,7 +398,7 @@ def _remote_page_id(link, base_url):
     return match.group(1) if match else None
 
 
-def map_to_epics(pages, epics, parent_of=None, cfg=None):
+def map_to_epics(pages, epics, parent_of=None, cfg=None, *, infer=True):
     """Rules 1–3. Rule 4 (the model) is filled in by page summaries."""
     by_key = {row.get("key"): row for row in epics if row.get("key")}
     parent_of = parent_of or {}
@@ -404,7 +431,7 @@ def map_to_epics(pages, epics, parent_of=None, cfg=None):
                 by_key[parent["epic"]].setdefault("pages", []).append(page)
                 break
     opts = page_settings(cfg or {})
-    if opts.get("match_epics_with_model"):
+    if infer and opts.get("match_epics_with_model"):
         from core import page_summaries
         for page in pages:
             if page.get("epic") or not page.get("summary"):

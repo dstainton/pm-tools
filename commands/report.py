@@ -25,7 +25,7 @@ def build_report(cfg, sections, all_items, scope_note):
     today = dt.date.today().isoformat()
     audience = cfg.get("output", {}).get("audience") or "stakeholders"
     lines = [
-        "# Weekly State-of-Product Report",
+        "# Product update",
         f"_Prepared for {audience} on {today}.{scope_note}_",
         "",
         "This snapshot covers in-sprint work, roadmap movement, decisions, "
@@ -134,6 +134,8 @@ def _report_config(cfg, privacy):
 def _visible_issues(cfg, issues):
     privacy = cfg.get("_report_privacy", "leadership")
     opts = audience.settings(cfg)[privacy]
+    if privacy == "partner":
+        audience.remember_private(cfg, issues)
     if privacy == "leadership":
         visible = [item for item in issues if audience.leadership_visible(item, opts)]
     else:
@@ -150,8 +152,38 @@ def _visible_issues(cfg, issues):
     return visible
 
 
+def requested(entry, who):
+    """Only a linked, explicit request can call for an audience decision."""
+    if not re.match(r"^https?://[^/\s]+/", entry.get("url") or ""):
+        return False
+    roles = {who, audience.file_label(who)}
+    for key, value in (entry.get("fields") or {}).items():
+        if str(key).strip().casefold() in {"needed from", "decision by", "input from", "escalate to"}:
+            if str(value).strip().casefold().replace(" ", "-") in roles:
+                return True
+    if who == "leadership" and report_render._marked_for(entry, who):
+        return True
+    tags = {str(tag).strip().casefold() for tag in entry.get("labels") or []}
+    return any({f"needs-{r}", f"{r}-needed", f"{r}-decision"} & tags for r in roles)
+
+
+def attributed(record, who):
+    if record["type"] != "decision":
+        return record
+    output = dict(record)
+    for field in ("catalog", "entries", "removed"):
+        output[field] = [item for item in record.get(field, []) if requested(item, who)]
+    output["total"] = len(output["catalog"])
+    return output
+
+
 def _report_pages(cfg, pages, reserved=None):
     privacy = cfg.get("_report_privacy")
+    who = cfg.get("_draft_audience")
+    if privacy == "partner":
+        audience.remember_private(cfg, pages)
+    if who:
+        pages = [p for p in pages if str(p.get("kind", "")).casefold() != "decision" or requested(p, who)]
     if cfg.get("_register_incomplete") and privacy in ("leadership", "partner"):
         # Unidentified register entries must never fall through to general summaries.
         pages = [p for p in pages if p.get("source") == "SharePoint"]
@@ -266,6 +298,27 @@ def _leadership_facts(cfg, row, epic_keys):
     return lines
 
 
+def _comparison_window(window, prepared, partner):
+    """Separate the retrieval horizon from the comparisons readers actually see."""
+    if window["explicit"]:
+        return window
+    comparisons = []
+    for ws, row in prepared:
+        start = row.get("compared_from") or None
+        entry = dict(start=start, first_look=bool(row["first_run"]))
+        if not partner:
+            entry["workstream"] = ws["abbrev"]
+        comparisons.append(entry)
+    starts = {entry["start"] for entry in comparisons}
+    common = next(iter(starts)) if len(starts) == 1 else None
+    result = dict(window, start=common, comparisons=comparisons)
+    if partner and comparisons:
+        labels = [("From " + c["start"] if c["start"] else
+                   "First look" if c["first_look"] else "Previous date unavailable") for c in comparisons]
+        result["label"] = "Through " + str(window["end"]) + ". " + ", ".join(dict.fromkeys(labels))
+    return result
+
+
 def _shared_export(who, window, report):
     """Only distribute sections that survived audience rendering and redaction."""
     sections = []
@@ -287,14 +340,20 @@ def _shared_export(who, window, report):
                         break
                     table["rows"].append(terminal._split_row(data))
                 section.setdefault("tables", []).append(table)
-    return {"audience": who, "window": {k: window.get(k) for k in ("label", "start", "end", "explicit")},
-            "sections": sections}
+    period = {k: window.get(k) for k in ("label", "start", "end", "explicit")}
+    if "comparisons" in window:
+        period["comparisons"] = window["comparisons"]
+    return {"audience": who, "window": period, "sections": sections}
 
 
 def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
             author=True):
     """Items and the change block `pm report` will send. Writes nothing."""
     prefix = ws["abbrev"]
+    if "_report_starts" not in (window or {}):
+        window = periods.report_collection(window or periods.resolve(cfg), previous, [ws])
+    window = periods.for_scope(window, [prefix])
+    compared_from = window.get("_report_starts", {}).get(prefix)
     label = progress_label or f"{ws.get('name') or prefix} ({prefix})"
 
     def phase(name):
@@ -331,28 +390,32 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
     prev_snapshot = previous.get(prefix, {}) if isinstance(previous, dict) else {}
     if not isinstance(prev_snapshot, dict):
         prev_snapshot = {}
-    page_window = dict(window or {})
     if explicit:
         cutoff, before = periods.comment_bounds(window)
     else:
         cutoff = comments.report_cutoff(prev_snapshot, comments.settings(cfg))
-        if cutoff is not None:
-            page_window.setdefault("start", cutoff.date() if hasattr(cutoff, "date") else cutoff)
+        if compared_from and periods.bounded(window):
+            # Comments have exact instants. A legacy date alone means local midnight.
+            start, before = periods.comment_bounds(window)
+            if len(str(prev_snapshot.get("_ran_at"))) == 10:
+                cutoff = start
     phase("reading Confluence")
-    got = _read(cfg, "Confluence", [], page_core.gather, cfg, ws, window=page_window, skip_ids=skip_ids,
-                           limited=cfg.get("_report_limits"))
+    got = _read(cfg, "Confluence", [], page_core.gather, cfg, ws, window=window, skip_ids=skip_ids,
+                limited=cfg.get("_report_limits"))
     from core import page_summaries
     got = _report_pages(cfg, got, skip_ids)
-    page_summaries.fill(cfg, got)
+    if cfg.get("_report_privacy") != "partner":
+        page_summaries.fill(cfg, got)
     items += got
     idx = 1
     sharepoint = cfg.get("sharepoint") or {}
     if sharepoint.get("enabled") and ws.get("sharepoint_query"):
         phase("reading SharePoint")
+    dated = bool(explicit or compared_from)
     got, idx = _read(cfg, "SharePoint", ([], idx), sources.fetch_sharepoint,
-                     dict(sharepoint, _report_limits=cfg.get("_report_limits"), _explicit_period=explicit),
-                                        ws.get("sharepoint_query"), prefix, idx)
-    if explicit:
+                     dict(sharepoint, _report_limits=cfg.get("_report_limits"), _explicit_period=dated),
+                     ws.get("sharepoint_query"), prefix, idx)
+    if dated:
         got = [page for page in got if page_core.in_period(page, window["start"], window, cfg.get("_report_limits"))]
     items += _report_pages(cfg, got)
     first_run = prefix not in previous
@@ -388,6 +451,7 @@ def prepare(cfg, ws, previous, window=None, skip_ids=None, progress_label=None,
         "change_block": change_block,
         "snapshot": state.snapshot_items(items),
         "first_run": first_run,
+        "compared_from": str(compared_from or ""),
         "new": new,
         "changed": changed,
         "dropped": dropped,
@@ -411,16 +475,57 @@ def _inside(page, folder_ids):
     return any(str(a) in folder_ids for a in page.get("ancestor_ids") or [])
 
 
+def _page_owners(rows, codes, window):
+    # A parent shown for context alone cannot establish membership. For an
+    # Epic owned in several selected streams use its earliest comparison.
+    targets = {}
+    owner = {}
+    ordered = sorted(codes, key=lambda code: periods.for_scope(window, [code]).get("start") or dt.date.max)
+    for code in ordered:
+        for epic in rows[code].get("epics") or []:
+            key = epic.get("key")
+            if key and epic.get("in_scope") and key not in targets:
+                targets[key] = epic
+                owner[key] = code
+    return next(iter(ordered), None), list(targets.values()), owner
+
+
+def _shared_pages(cfg, found, epics, owner, window, skip_ids):
+    """A shared search spans the group. Only attach activity in the owning period."""
+    from core import page_summaries
+    found = _report_pages(cfg, found, skip_ids)
+    # Stage deterministic links before attaching anything to model inputs or
+    # exported Epic facts. Inference cannot establish workstream membership.
+    page_core.map_to_epics(found, [dict(e, pages=[]) for e in epics], cfg=cfg, infer=False)
+    targets = {e["key"]: e for e in epics}
+    eligible = []
+    for page in found:
+        key = page.get("epic")
+        code = owner.get(key)
+        if code:
+            period = periods.for_scope(window, [code])
+            if periods.bounded(period) and not page_core.in_period(
+                    page, period["start"], period, cfg.get("_report_limits")):
+                continue
+            targets[key].setdefault("pages", []).append(page)
+        elif cfg.get("_workstream_filter"):
+            continue
+        eligible.append((page, code))
+    if cfg.get("_report_privacy") != "partner":
+        page_summaries.fill(cfg, [page for page, _ in eligible])
+    return eligible
+
+
 def _attach_product_pages(cfg, groups, prepared, window, skip_ids):
     """Pages from a product space or folder, attached to the owning workstream.
 
     A product folder is read once. Pages already gathered for a workstream,
     or kept inside a workstream folder, are left to that workstream. A
     product that only sets `confluence_space` still contributes the whole
-    space. A page that no in-scope Epic owns is marked `product_only`; it is
-    material for the first workstream and is listed under the product.
+    space. Only product-wide reviews keep unattributed pages. Those pages
+    are listed under the product using the earliest applicable comparison.
     """
-    from core import confluence_tree, page_summaries
+    from core import confluence_tree
     from core import pages as page_core
     by_abbrev = {ws["abbrev"]: row for ws, row in prepared}
     seen = _seen_page_ids(prepared)
@@ -451,29 +556,23 @@ def _attach_product_pages(cfg, groups, prepared, window, skip_ids):
                 "confluence_labels": [],
                 "product": product.get("abbrev") or "",
             }
-        epics = []
-        owner = {}
-        for ws in streams:
-            for epic in (by_abbrev[ws["abbrev"]].get("epics") or []):
-                epics.append(epic)
-                if epic.get("key"):
-                    owner[epic["key"]] = ws["abbrev"]
+        codes = [ws["abbrev"] for ws in streams]
+        shared = periods.for_scope(window, codes)
+        first, epics, owner = _page_owners(by_abbrev, codes, window)
         found = page_core.gather(
-            cfg, fake_ws, product=product, epics=epics, window=window, skip_ids=skip_ids,
+            cfg, fake_ws, product=product, epics=epics, window=shared, skip_ids=skip_ids,
             limited=cfg.get("_report_limits"))
-        found = [page for page in found if not _inside(page, stream_folders)
+        # A shared product root is not a dedicated workstream folder.
+        dedicated = stream_folders - {located.get("ancestor_id")}
+        found = [page for page in found if not _inside(page, dedicated)
                  and str(page.get("page_id") or "") not in seen]
-        found = _report_pages(cfg, found, skip_ids)
-        page_summaries.fill(cfg, found)
-        page_core.map_to_epics(found, epics, cfg=cfg)
-        for page in found:
+        for page, target in _shared_pages(cfg, found, epics, owner, window, skip_ids):
             if str(page.get("page_id") or "") in seen:
                 continue
             seen.add(str(page.get("page_id") or ""))
-            target = owner.get(page.get("epic"))
             if not target:
                 page["product_only"] = True
-                target = streams[0]["abbrev"]
+                target = first
             row = by_abbrev[target]
             row["items"].append(page)
             if page.get("product_only"):
@@ -523,7 +622,7 @@ def team_pages(cfg, prepared, window, skip_ids):
     A page an in-scope Epic owns joins that workstream instead. The rest are
     marked `team_only` and listed once, near the top of the report.
     """
-    from core import confluence_tree, page_summaries
+    from core import confluence_tree
     from core import pages as page_core
     if not confluence_tree.has_team_page(cfg):
         return []
@@ -536,26 +635,17 @@ def team_pages(cfg, prepared, window, skip_ids):
     folders.discard(root)
     seen = _seen_page_ids(prepared)
     by_abbrev = {ws["abbrev"]: row for ws, row in prepared}
-    epics, owner = [], {}
-    for ws, row in prepared:
-        for epic in row.get("epics") or []:
-            epics.append(epic)
-            if epic.get("key"):
-                owner[epic["key"]] = ws["abbrev"]
+    _, epics, owner = _page_owners(by_abbrev, by_abbrev, window)
     fake_ws = {"abbrev": "TEAM", "confluence_space": space,
                "confluence_page_id": root, "confluence_labels": []}
     found = page_core.gather(
-        cfg, fake_ws, epics=None, window=window, skip_ids=skip_ids,
+        cfg, fake_ws, epics=None, window=periods.for_scope(window, by_abbrev), skip_ids=skip_ids,
         limited=cfg.get("_report_limits"))
     found = [page for page in found if not _inside(page, folders)
              and str(page.get("page_id") or "") not in seen
              and str(page.get("page_id") or "") != root]
-    found = _report_pages(cfg, found, skip_ids)
-    page_summaries.fill(cfg, found)
-    page_core.map_to_epics(found, epics, cfg=cfg)
     team = []
-    for page in found:
-        target = owner.get(page.get("epic"))
+    for page, target in _shared_pages(cfg, found, epics, owner, window, skip_ids):
         if target:
             row = by_abbrev[target]
             row["items"].append(page)
@@ -738,7 +828,10 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
             if removed:
                 print(f"  ({product.get('abbrev')}: {removed} citation removed — not in the material)")
         else:
-            body = model.infer_partner(cfg["model"], product, text, cfg=cfg)
+            product = dict(name=audience.partner_text(product.get("name"), cfg) or "Work")
+            facts = audience.partner_text(text, cfg)
+            narrative = model.infer_partner(cfg["model"], product, facts, cfg={"_prompts": cfg.get("_prompts")})
+            body = audience.partner_narrative(narrative, facts, cfg)
         summaries.append(body)
     return summaries
 
@@ -746,7 +839,7 @@ def _audience_summaries(cfg, groups, prepared, sections, who):
 def _partner_facts(cfg, product, streams, by_ws):
     """Feature names, status phrases, and progress. No keys or team names."""
     opts = audience.settings(cfg)["partner"]
-    lines = [f"Product: {product.get('name')}", "", "Features:"]
+    lines = [f"Product: {audience.partner_text(product.get('name'), cfg)}", "", "Features:"]
     docs = []
     for ws in streams:
         row = by_ws.get(ws["abbrev"], (None, {}, ""))[1]
@@ -759,19 +852,16 @@ def _partner_facts(cfg, product, streams, by_ws):
             done = epic.get("children_done") or 0
             phrase = {"new": "Planned", "done": "Delivered"}.get(
                 (epic.get("status_category") or "").lower(), "In progress")
-            due = ""
-            if opts.get("show_target_dates") and epic.get("due"):
-                due = f" | target {epic['due']}"
+            target = periods.parse_date(epic.get("due")) if opts.get("show_target_dates") else None
+            due = f" | target {target}" if target else ""
             count = f"{done} of {total} items complete" if total else "no backlog items"
             lines.append(f"- {epic.get('summary') or 'Feature'} | {phrase} | {count}{due}")
             titles = []
-            excluded = {str(label).lower() for label in opts.get("exclude_labels") or []}
             for item in epic.get("items") or []:
-                labels = {str(label).lower() for label in item.get("labels") or []}
-                if labels & excluded:
+                if not audience.partner_visible_epic(item, ws, opts):
                     continue
                 if (item.get("status_category") or "").lower() == "done":
-                    titles.append(item.get("summary") or "")
+                    titles.append(audience.partner_text(item.get("summary"), cfg))
             if titles:
                 lines.append("  Currently done: " + ", ".join(titles))
         for item in row.get("items") or []:
@@ -965,6 +1055,7 @@ def run(cfg, args):
                             _report_cached=bool(getattr(args, "cached", False)),
                             _report_stream_filter=bool(getattr(args, "workstream", None)))
     cfg = model.optional_drafting(_report_config(cfg, privacy), args)
+    cfg["_draft_audience"] = who
     cfg["_products"] = [p for p, _ in product_core.group_workstreams(cfg, selected)]
     state_path = audience.state_path(cfg, who, args)
     expected = resources.revision(state_path)
@@ -983,25 +1074,33 @@ def run(cfg, args):
         sys.exit(str(exc))
 
     if window.get("sprint_id"):
-        window["label"] = periods.describe(window)
+        if privacy == "partner":
+            cfg["_partner_private"] = {window["label"]}
+            window["label"] = f"Activity from {window['start']} to {window['end']}"
+        else:
+            window["label"] = periods.describe(window)
+    if not window["explicit"]:
+        window["label"] = "Changes since the last comparison for each workstream or first look"
     if cfg.get("registers"):
         progress.start("Reading registers")
-    found_registers, skip_ids = registers.gather(cfg, window, previous, tolerate_errors=True)
+    collection = periods.report_collection(window, previous, selected)
+    found_registers, skip_ids = registers.gather(cfg, collection, previous, tolerate_errors=True)
     register_memory = registers.saved_memory(cfg, found_registers)
     cfg.pop("_register_memory", None)
-    found_registers = _report_registers(cfg, found_registers, skip_ids)
+    if privacy == "partner":
+        audience.remember_private(cfg, found_registers)
+    found_registers = [attributed(record, who) for record in _report_registers(cfg, found_registers, skip_ids)]
     prepared = []
     total = len(selected)
     for index, ws in enumerate(selected, 1):
-        label = progress.numbered(index, total, f"{ws['name']} ({ws['abbrev']})")
-        row = prepare(cfg, ws, previous, window, skip_ids=skip_ids,
+        # Eligibility is unknown until this read finishes. Do not preview internal scope names.
+        label = ("Checking partner eligibility" if privacy == "partner" else
+                 progress.numbered(index, total, f"{ws['name']} ({ws['abbrev']})"))
+        row = prepare(cfg, ws, previous, collection, skip_ids=skip_ids,
                       progress_label=label, author=report_profiles.names_people(who))
         row["registers"] = found_registers
-        prior = previous.get(ws["abbrev"])
-        if isinstance(prior, dict):
-            row["compared_from"] = str(prior.get("_ran_at") or "")[:10]
         stamp_register_entries(row)
-        if not window["explicit"] and not row["first_run"]:
+        if privacy != "partner" and not window["explicit"] and not row["first_run"]:
             print(f"  changes: {len(row['new'])} new, "
                   f"{len(row['changed'])} changed, "
                   f"{len(row['dropped'])} dropped")
@@ -1014,10 +1113,17 @@ def run(cfg, args):
     team = []
     if len(selected) == len(cfg["workstreams"]) and _has_team_page(cfg):
         progress.start("Reading team pages")
-        team = _read(cfg, "Confluence", [], team_pages, cfg, prepared, window, skip_ids)
+        team = _read(cfg, "Confluence", [], team_pages, cfg, prepared, collection, skip_ids)
     if _will_read_product_pages(cfg):
         progress.start("Reading product pages")
-    _read(cfg, "Confluence", None, _attach_product_pages, cfg, groups, prepared, window, skip_ids)
+    _read(cfg, "Confluence", None, _attach_product_pages, cfg, groups, prepared, collection, skip_ids)
+
+    if privacy == "partner":
+        prepared = audience.partner_rows(cfg, prepared)
+        names = cfg["_partner_private"]
+        groups = product_core.group_workstreams(cfg, [ws for ws, _ in prepared])
+        visible_codes = {ws["abbrev"] for ws, _ in prepared}
+        new_state = dict(previous, **{code: new_state[code] for code in visible_codes})
 
     sections = []
     all_items = []
@@ -1073,37 +1179,20 @@ def run(cfg, args):
         for epic in row.get("epics") or []:
             if epic.get("key") and not epic.get("url") and base:
                 epic["url"] = f"{base}/browse/{epic['key']}"
+    window = _comparison_window(window, prepared, privacy == "partner")
     if privacy == "leadership":
         summaries = _audience_summaries(cfg, groups, prepared, sections, privacy)
         epic_keys = {e["key"] for _, row in prepared for e in row["epics"] if e.get("key")}
         for _, row in prepared:
             row["leadership_facts"] = _leadership_facts(cfg, row, epic_keys)
         report = report_render.render_leadership(cfg, groups, prepared, summaries, window)
-        report += ("\nCoverage includes accessible sprint and roadmap work, displayed Epic targets "
-                   "and explicit links. Check Jira for other commitments. Current risks include highlighted entries and outstanding "
-                   "leadership requests. Check register status and missing sources directly.\n")
         if not found_registers:
-            report += "No in-scope registers available. Confirm outstanding decisions and risks.\n"
+            report += "\nNo in-scope registers available. Decisions and risks may be missing.\n"
     elif privacy == "partner":
         opts = audience.settings(cfg)["partner"]
-        visible = []
-        for ws, row in prepared:
-            for epic in row.get("epics") or []:
-                if epic.get("key") and audience.partner_visible_epic(epic, ws, opts):
-                    visible.append(epic)
-        if not visible:
-            sys.exit("No Epic is marked for partners. Add the label "
-                     "partner-visible to an Epic, or set partner_visible: true "
-                     "on a workstream.")
+        visible = [e for _, row in prepared for e in row["epics"]]
         summaries = _audience_summaries(cfg, groups, prepared, sections, privacy)
         report = report_render.render_partner(cfg, groups, prepared, summaries, window)
-        names = set()
-        for _ws, row in prepared:
-            for item in row["items"]:
-                if item.get("assignee"):
-                    names.add(item["assignee"])
-                if item.get("updated_by"):
-                    names.add(item["updated_by"])
         allowed = {epic["key"] for epic in visible} if opts.get("include_jira_links") else set()
         report, removed = audience.redact(report, names, allowed, drop_all_keys=not opts.get("include_jira_links"))
         if removed:
@@ -1123,8 +1212,12 @@ def run(cfg, args):
                            else "Register coverage incomplete. Some decisions or risks may be missing. Check access and search limits.")
     if window["explicit"]:
         period_note = prepared[0][1]["period_note"] if prepared else "Historical status unverified."
+        if privacy == "partner":
+            period_note = "Activity in the selected period. Status reflects the current check."
         report = report.replace("\n", "\n\n" + period_note + "\n", 1)
     else:
+        if privacy != "partner":
+            report = report.replace("\n", "\n\nJira status, roadmap and outstanding items reflect the current check.\n", 1)
         report = _append_delivery(cfg, report, profile)
     limited = cfg["_report_limits"] or cfg.get("_dropped_content_types")
     if limited:
@@ -1149,44 +1242,79 @@ def run(cfg, args):
         if refs:
             from core import report_evidence
             report += "\n\n" + "\n".join(report_evidence.selected(evidence_cfg, refs, names)) + "\n"
+    from core import locations
+    comparisons = {}
+    starts = []
+    for ws, row in prepared:
+        code = ws["abbrev"]
+        comparisons[code] = new_state[code]["_ran_at"]
+        start = row.get("compared_from") or ("first look" if row["first_run"] else "previous date unavailable")
+        if not window["explicit"]:
+            prior = (previous.get(code) or {})
+            token = prior.get("_ran_at") if isinstance(prior, dict) else None
+            if privacy != "partner":
+                print(f"{code} | " + artifacts.previous_link(cfg, "report", code, token, start))
+            starts.append(f"{code} from {start}")
+    if privacy != "partner":
+        scope = ", ".join(starts or comparisons)
+        report = report.replace("\n", f"\n\nWorkstreams | {scope}\n", 1)
+        if window["sprint_id"]:
+            sprint = locations.sprint(cfg, {"id": window["sprint_id"], "name": "Sprint issues"}, markdown=True)
+            report = report.replace("\n", "\n" + sprint + "\n", 1)
+    naming = dict(cfg)
+    if getattr(args, "product", None) and not getattr(args, "workstream", None):
+        naming["_work_code"] = "-".join(p["abbrev"] for p, streams in groups)
     out_path = output.place(
-        cfg, audience.output_name(cfg, who, dt.date.today().isoformat()),
+        cfg, audience.output_name(naming, who, dt.date.today().isoformat()),
         getattr(args, "out", None))
-    advance = not (window.get("explicit") or limited or cfg.get("_register_incomplete"))
+    advance = bool(prepared) and not (window.get("explicit") or limited or cfg.get("_register_incomplete"))
+    companion_text = None
+    if getattr(args, "json", False):
+        import json
+        if privacy != "pm":
+            payload = _shared_export(who, window, report)
+        else:
+            payload = {"audience": who, "window": window, "products": [], "markdown": report,
+                       "team_pages": team}
+            if window["explicit"]:
+                payload["period_note"] = period_note
+            for product, streams in groups:
+                block = {"abbrev": product.get("abbrev") or "", "workstreams": [],
+                         "pages": _product_pages(prepared, streams)}
+                for ws in streams:
+                    row = next(r for w, r in prepared if w["abbrev"] == ws["abbrev"])
+                    section = next((body for w, body in sections if w["abbrev"] == ws["abbrev"]), "")
+                    block["workstreams"].append({
+                        "abbrev": ws["abbrev"],
+                        "epics": row.get("epics") or [],
+                        "pages": [it for it in row["items"] if it.get("source") != "Jira"
+                                  and not it.get("product_only")],
+                        "section": section,
+                    })
+                payload["products"].append(block)
+        if privacy == "pm" and (notice or limited or cfg.get("_register_incomplete")):
+            payload["warnings"] = ([notice] if notice else []) + (
+                ["Source coverage incomplete."] if limited or cfg.get("_register_incomplete") else [])
+        companion_text = json.dumps(payload, default=str, indent=2)
     with artifacts.draft(cfg, args, out_path, "report", who, window.get("label"),
-                         state_path, expected, new_state if advance else None) as out_path:
+                         state_path, expected, new_state if advance else None,
+                         comparisons=comparisons if advance else {}, limited=bool(limitations),
+                         content_id=artifacts.digest(report),
+                         expected_files=artifacts.report_revisions(report, companion_text),
+                         partner_reviewed=privacy == "partner" and bool(prepared),
+                         repeat=None if refs or selection else dict(
+                             since=getattr(args, "since", None),
+                             sprint=("id:" + str(window["sprint_id"])) if window.get("sprint_id") else None,
+                             sources=getattr(args, "sources", None), facts=bool(getattr(args, "facts", False)),
+                             cached=bool(getattr(args, "cached", False)), product=getattr(args, "product", None),
+                             workstream=getattr(args, "workstream", None))) as out_path:
         with output.required_file(out_path, state_path) as fh:
             fh.write(report)
 
-        if getattr(args, "json", False):
-            import json
-            if privacy != "pm":
-                payload = _shared_export(who, window, report)
-            else:
-                payload = {"audience": who, "window": window, "products": [],
-                           "team_pages": team}
-                if window["explicit"]:
-                    payload["period_note"] = period_note
-                for product, streams in groups:
-                    block = {"abbrev": product.get("abbrev") or "", "workstreams": [],
-                             "pages": _product_pages(prepared, streams)}
-                    for ws in streams:
-                        row = next(r for w, r in prepared if w["abbrev"] == ws["abbrev"])
-                        section = next((body for w, body in sections if w["abbrev"] == ws["abbrev"]), "")
-                        block["workstreams"].append({
-                            "abbrev": ws["abbrev"],
-                            "epics": row.get("epics") or [],
-                            "pages": [it for it in row["items"] if it.get("source") != "Jira"
-                                      and not it.get("product_only")],
-                            "section": section,
-                        })
-                    payload["products"].append(block)
-            if privacy == "pm" and (notice or limited or cfg.get("_register_incomplete")):
-                payload["warnings"] = ([notice] if notice else []) + (
-                    ["Source coverage incomplete."] if limited or cfg.get("_register_incomplete") else [])
+        if companion_text is not None:
             json_path = artifacts.companion(out_path)
             with output.required_file(json_path, state_path) as fh:
-                json.dump(payload, fh, default=str, indent=2)
+                fh.write(companion_text)
         if cfg.get("_register_incomplete"):
             print("Register coverage incomplete. Previous report memory unchanged.")
         elif limited:
@@ -1196,13 +1324,16 @@ def run(cfg, args):
         if not getattr(args, "journey", False):
             print(f"{calls} model call(s), {hits} already cached.")
         if not getattr(args, "result_json", False):
-            shown, rest = terminal.preview(report)
+            shown, rest = (report, 0) if getattr(args, "journey", False) else terminal.preview(report)
             print()
             terminal.show(shown, args)
             if rest:
                 print(f"\n({rest} more lines in the file.)")
         sys.stdout.flush()
-    print(f"\nDone. Report written to: {out_path}")
+    plain = getattr(args, "plain", False)
+    print("\nDone. Report written to: " + locations.file(out_path, plain))
+    if getattr(args, "json", False):
+        print("Companion JSON: " + locations.file(json_path, plain))
     if getattr(args, "result_json", False):
         from pathlib import Path
         args.result = dict(markdown=str(Path(out_path).absolute()), audience=who,
@@ -1217,6 +1348,8 @@ def run(cfg, args):
         _source_advice(cfg, args, who, window)
     if getattr(args, "publish", False):
         from commands import publish as pub
+        if limitations:
+            sys.exit("Incomplete report saved locally. Restore coverage before publishing.")
         print("Local report complete. Starting external publishing.")
         pub.publish_file(cfg, args, out_path, prepared=report,
                          labels=["pm-report", f"pm-audience-{who}"])

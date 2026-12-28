@@ -12,7 +12,9 @@ from core.working import NAMES
 def _dates(today, role):
     def read(label, default, earliest):
         while True:
-            answer = setup._ask(label + "\nType another date as YYYY-MM-DD or press [Q] to cancel. ")
+            answer = setup._ask(label + "\nType another date as YYYY-MM-DD. [B] goes back. [Q] cancels. ")
+            if answer.casefold() == "b":
+                raise maintenance.Back("back")
             if answer.casefold() == "q":
                 raise maintenance.Back
             if not answer:
@@ -24,8 +26,13 @@ def _dates(today, role):
                 print(f"Choose {earliest} or later.")
             except ValueError:
                 print("Enter a calendar date such as 2027-01-15.")
-    start = read(f"When will you start as {role}? Press [Enter] for today, {today}.", today, None)
-    return start, read("What is your last day in this role? Press [Enter] for no end date.", None, max(today, start))
+    while True:
+        start = read(f"When will you start as {role}? Press [Enter] for today, {today}.", today, None)
+        try:
+            return start, read("What is your last day in this role? Press [Enter] for no end date.", None, max(today, start))
+        except maintenance.Back as stop:
+            if stop.args != ("back",):
+                raise
 
 
 def run(path, args):
@@ -44,40 +51,30 @@ def run(path, args):
     current = working.resolve(cfg, today=today)
     interactive = credentials.private() and not args.yes
     if guided:
+        print("Effective role: " + NAMES[current.effective] + ".")
         print(current.reminder(cfg) if current.cover else "Your usual role is " + NAMES[current.usual] + ".")
-    if not name:
-        if not interactive:
-            sys.exit("Open pm role in a terminal or supply a role and how to use it.")
-        if current.cover and not (dated or args.once or args.usual):
-            label = "Return to " + NAMES[current.usual] if current.active else "Cancel scheduled coverage"
-            name = maintenance.choose("Manage coverage", [(label, "back"), ("Choose another role", "")])
+    requested = name
+    while True:
+        name = requested
         if not name:
-            name = maintenance.choose("Choose a working role", [
-                (title + (" (current)" if key == current.effective else ""), key)
-                for key, title in NAMES.items()])
-    if name == "back":
-        if not current.cover:
-            print("No current or scheduled assignment. Nothing changed.")
+            if not interactive:
+                sys.exit("Open pm role in a terminal or supply a role and how to use it.")
+            if current.cover and not (dated or args.once or args.usual):
+                label = "Return to " + NAMES[current.usual] if current.active else "Cancel scheduled coverage"
+                name = maintenance.choose("Manage coverage", [(label, "back"), ("Choose another role", "")])
+            if not name:
+                name = maintenance.choose("Choose a working role", [
+                    (title + (" (current)" if key == current.effective else ""), key)
+                    for key, title in NAMES.items()])
+        try:
+            mode = _choose_mode(cfg, args, name, dated, current, guided, interactive, today)
+        except maintenance.Back as stop:
+            if stop.args != ("back",) or requested:
+                raise
+            continue
+        if mode is None:
             return
-        mode = "back"
-    elif args.once or args.usual or dated:
-        mode = "once" if args.once else "usual" if args.usual else "cover"
-    elif interactive:
-        mode = maintenance.choose("How would you like to use " + NAMES[name] + "?", [
-            ("Just this once", "once"), ("Temporarily cover this role", "cover"),
-            ("Make this my usual role", "usual")])
-    else:
-        sys.exit("Use --once, --usual, --starts, or --ends. Saving without a terminal needs --yes.")
-    if guided and interactive:
-        flags = []
-        if mode == "cover" and not dated:
-            start, end = _dates(today, NAMES[name])
-            flags = ["--starts", str(start)] + (["--ends", str(end)] if end else [])
-        elif mode == "cover":
-            flags = [f"--{k}={getattr(args, k)}" for k in ("starts", "ends") if getattr(args, k)]
-        elif mode != "back":
-            flags = ["--" + mode]
-        return maintenance.invoke(cfg, "role", name, *flags)
+        break
     if mode == "once":
         if raw is None:
             print("Your role for this visit is " + NAMES[name] + ".")
@@ -86,6 +83,10 @@ def run(path, args):
     if not interactive and not args.yes:
         sys.exit("Review the role change in a terminal or explicitly confirm with --yes.")
     def save(key, value, message):
+        print("Proposed change. " + message)
+        if interactive and not maintenance.consent("Save this role change for this profile?"):
+            print("Nothing changed.")
+            return
         if cfg.get("_starter"):
             from commands import guided as onboarding
             from core import migrations
@@ -97,16 +98,20 @@ def run(path, args):
                 return
         else:
             preferences.save(path, raw, key, value)
-        print(message)
+        print("Role settings saved.")
+        if key == "perspective":
+            print("Your usual role is now " + NAMES[value] + ".")
 
     if mode == "back":
-        return save("acting_role", "none", "Coverage cancelled. Working as " + NAMES[current.usual] + ".")
+        return save("acting_role", "none", "Cancel coverage and return to " + NAMES[current.usual] + ".")
     if mode == "usual":
         if current.cover:
             print("Existing coverage stays in effect for its scheduled dates.")
-        return save("perspective", name, "Your usual role is now " + NAMES[name] + ".")
+        return save("perspective", name, "Your usual role will be " + NAMES[name] + ".")
     if current.cover:
-        sys.exit("An assignment already exists. Use pm role back with this profile first.")
+        if not getattr(args, "replace", False):
+            sys.exit("An assignment already exists. Use pm role back with this profile first or review --replace.")
+        print("Replacing coverage. " + current.reminder(cfg))
     if dated:
         try:
             start = working.date(args.starts) if args.starts is not None else today
@@ -122,3 +127,36 @@ def run(path, args):
     if end and end < dt.date.max:
         message += f" Usual role resumes on {end + dt.timedelta(days=1)}."
     return save("acting_role", value, message)
+
+
+def _choose_mode(cfg, args, name, dated, current, guided, interactive, today):
+    if name == "back":
+        if not current.cover:
+            print("No current or scheduled assignment. Nothing changed.")
+            return
+        mode = "back"
+    elif args.once or args.usual or dated:
+        mode = "once" if args.once else "usual" if args.usual else "cover"
+    elif interactive:
+        mode = maintenance.choose("How would you like to use " + NAMES[name] + "?", [
+            ("One-time overview", "once"), ("Temporarily cover this role", "cover"),
+            ("Make this my usual role", "usual"), ("Choose one task in this role", "task")])
+    else:
+        sys.exit("Use --once, --usual, --starts, or --ends. Saving without a terminal needs --yes.")
+    if mode == "task":
+        maintenance.invoke(cfg, "task", "--perspective", name)
+        return
+    if guided and interactive:
+        flags = []
+        if mode == "cover" and not dated:
+            start, end = _dates(today, NAMES[name])
+            flags = ["--starts", str(start)] + (["--ends", str(end)] if end else [])
+        elif mode == "cover":
+            flags = [f"--{k}={getattr(args, k)}" for k in ("starts", "ends") if getattr(args, k)]
+        elif mode != "back":
+            flags = ["--" + mode]
+        if mode == "cover" and current.cover:
+            flags.append("--replace")
+        maintenance.invoke(cfg, "role", name, *flags)
+        return
+    return mode

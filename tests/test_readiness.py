@@ -296,7 +296,7 @@ class Recovery(Case):
                 raise SystemExit(1)
             return invoke(cfg, *words, **kwargs)
 
-        with patch("commands.setup._ask", side_effect=["1", "APP-1", "", "1"]), patch(
+        with patch("commands.setup._ask", side_effect=["1", "1", "APP-1", "", "1"]), patch(
                 "commands.maintenance.invoke", side_effect=fail_first_read), patch("core.sources.send", self.service):
             intentions.refresh(self.cfg)
             maintenance.recheck(self.cfg, "jira")

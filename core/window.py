@@ -18,12 +18,46 @@ class WindowError(Exception):
     """The user named a window we could not resolve."""
 
 
-def parse_date(value):
-    text = str(value or "")[:10]
+def parse_date(value, zone=None):
+    """Use the reader's calendar for instants. A date without a time stays put."""
+    if isinstance(value, dt.date) and not isinstance(value, dt.datetime):
+        return value
+    text = str(value or "").strip()
     try:
-        return dt.date.fromisoformat(text)
-    except ValueError:
+        if len(text) == 10:
+            return dt.date.fromisoformat(text)
+        text = re.sub(r"Z$", "+00:00", text)
+        text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
+        stamp = dt.datetime.fromisoformat(text)
+        return (stamp.astimezone(zone) if stamp.tzinfo else stamp).date()
+    except (ValueError, OverflowError, OSError):
         return None
+
+
+def report_collection(window, previous, streams):
+    """Keep first looks distinct from established dates. This map stays private."""
+    if window.get("explicit"):
+        return window
+    starts = {}
+    for ws in streams:
+        code = ws["abbrev"]
+        prior = previous.get(code)
+        starts[code] = parse_date(prior.get("_ran_at")) if isinstance(prior, dict) else None
+    return dict(window, _report_starts=starts)
+
+
+def for_scope(window, codes):
+    """Read a shared source once from the earliest applicable local day."""
+    starts = window.get("_report_starts")
+    if not starts:
+        return window
+    dates = [starts[code] or window.get("start") for code in codes if code in starts]
+    return dict(window, start=min((date for date in dates if date), default=window.get("start")))
+
+
+def bounded(window):
+    return bool(window and (window.get("explicit") or
+                            ("_report_starts" in window and window.get("start") and window.get("end"))))
 
 
 def contains(period, value):
@@ -38,7 +72,7 @@ def after_end(period):
 
 
 def comment_bounds(period):
-    return tuple(dt.datetime.combine(day, dt.time.min, tzinfo=dt.timezone.utc)
+    return tuple(dt.datetime.combine(day, dt.time.min).astimezone(dt.timezone.utc)
                  for day in (period["start"], after_end(period)))
 
 

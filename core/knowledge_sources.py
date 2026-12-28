@@ -349,6 +349,7 @@ class Feed:
                     products[code] = row
 
     def _context(self, raw, meta):
+        from core import confluence_tree
         path = meta["ancestor_ids"] + [_id(raw)]
         tree = meta.get("tree_root")
         scopes = []
@@ -367,6 +368,8 @@ class Feed:
                 if isinstance(labels, str):
                     labels = [value.strip() for value in labels.split(",")]
                 if labels and not set(labels).intersection(meta["labels"]):
+                    continue
+                if kind == "stream" and not labels and confluence_tree.shared_location(self.cfg, entry):
                     continue
                 if root and (str(root) in path or str(root) == tree):
                     scopes.append(self._scope(**{kind: code}))

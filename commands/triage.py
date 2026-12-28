@@ -65,6 +65,8 @@ def _mentioned(issue, me, within_days, jira_cfg, cfg=None):
     except Exception:                              # noqa: BLE001
         if jira_cfg.get("_require_complete_keys"):
             sys.exit("Cannot verify the current discussion. Check Jira before acting.")
+        if "_report_limits" in jira_cfg:
+            jira_cfg["_report_limits"].add("discussion")
         return False
     matched = None
     for comment in thread:
@@ -101,6 +103,8 @@ def _blocked_by_link(issue, jira_cfg, cfg=None):
     except Exception:                              # noqa: BLE001
         if jira_cfg.get("_require_complete_keys"):
             sys.exit("Cannot verify current dependencies. Check Jira before acting.")
+        if "_report_limits" in jira_cfg:
+            jira_cfg["_report_limits"].add("dependencies")
         return None
     for link in links:
         if _is_blocked_by(link, cfg):
@@ -175,6 +179,12 @@ def gather(cfg):
         me = {}
     if cfg["jira"].get("_require_complete_keys") and not me.get("accountId"):
         sys.exit("Current Jira identity unavailable. Verify sign-in and list triage again.")
+    cfg["_actor"] = artifacts.digest(me["accountId"]) if me.get("accountId") else None
+    cfg["_seen"] = {}
+    cfg["_cleared"] = {}
+    cfg["_signals"] = {}
+    cfg["_memberships"] = {}
+    from core import actions as history
     from core import progress
     streams = cfg.get("_workstreams") or []
     items = []
@@ -186,23 +196,44 @@ def gather(cfg):
                 seen, len(streams),
                 f"{ws.get('name')} ({ws.get('abbrev')})"))
             jql = workstreams.scope_jql(cfg, ws, "lint")
+            if not jql and "_report_limits" in cfg["jira"]:
+                cfg["jira"]["_report_limits"].add("scope")
             issues = (sources.fetch_jira_detailed(cfg["jira"], jql)
                       if jql else [])
             for issue in issues:
                 tagged = today_cmd._tag_issue(issue, ws, product)
+                cfg["_memberships"].setdefault(issue["key"], []).append(ws["abbrev"])
+                if issue["key"] == cfg.get("_verify_key"):
+                    original = cfg["_original_stream"]
+                    tagged = today_cmd._tag_issue(issue, original, product_core.resolve_product(cfg, original.get("product")))
                 kind = classify(tagged, opts, me, cfg["jira"], cfg=cfg)
+                if (tagged.get("_daily_fields") and tagged.get("updated") and tagged.get("_record_id")
+                        and not tagged.get("restricted")):
+                    cfg["_seen"][tagged["key"]] = kind or "clear"
+                    cfg["_cleared"][tagged["key"]] = today_cmd.cleared_conditions(tagged, cfg)
                 if not kind:
                     continue
+                cfg["_signals"][issue["key"]] = history.condition(tagged, kind)
                 items.append((KIND_RANK[kind], tagged, kind))
     progress.finish()
     items.sort(key=lambda row: (row[0], row[1].get("key") or ""))
     actions = []
-    for n, (_rank, issue, kind) in enumerate(items, start=1):
+    seen = set()
+    for _, issue, kind in items:
+        if issue["key"] in seen:
+            continue
+        seen.add(issue["key"])
+        n = len(actions) + 1
         actions.append({
             "n": n,
             "key": issue["key"],
-            "source": artifacts.digest([issue, me.get("accountId")]),
-            "verified": bool(issue.get("_record_id") and issue.get("updated") and me.get("accountId")),
+            # Keep the legacy source fingerprint. The new completeness check is
+            # a separate precondition, not a Jira field.
+            "source": artifacts.digest([{k: v for k, v in issue.items() if k != "_daily_fields"},
+                                        me.get("accountId")]),
+            "revision": artifacts.digest([issue.get("_record_id"), issue.get("updated")]),
+            "verified": bool(issue.get("_record_id") and issue.get("updated") and me.get("accountId")
+                             and issue.get("_daily_fields") and not issue.get("restricted")),
             "summary": issue.get("summary") or "",
             "kind": kind,
             "product": issue.get("product"),
@@ -219,7 +250,7 @@ def gather(cfg):
 
 def render(actions, links=False, cfg=None, args=None):
     lines = [
-        "Review before sending. A new triage list replaces these numbers.",
+        "Review before sending. Saved numbers identify actions across reviews.",
         f"TRIAGE ({len(actions)})",
         "",
     ]
@@ -236,6 +267,8 @@ def render(actions, links=False, cfg=None, args=None):
             f"  {action['n']:<2} "
             f"{render_core.issue_cell(action['key'], action.get('url'), 8, links)} "
             f"{sources.short(action['summary'], 52)}")
+        if action.get("url") and not links:
+            lines.append("     " + action["url"])
         lines.append(f"     {action['tags']}")
         lines.append(f"     {action['description']}")
         op = next_steps.scoped(args, f"triage --apply {action['n']}")
@@ -252,8 +285,8 @@ def render(actions, links=False, cfg=None, args=None):
 
 
 def _verified(cfg, saved, n):
-    if (saved.get("date") != dt.date.today().isoformat()
-            or saved.get("binding") != proposals.identity(cfg)):
+    if (not saved.get("complete", True) or saved.get("date") != dt.date.today().isoformat()
+            or (not cfg.get("_verify_key") and saved.get("binding") != proposals.identity(cfg))):
         sys.exit("Stale triage list or different profile or scope. Review triage again.")
     matches = [row for row in saved["actions"] if row["n"] == n]
     if len(matches) != 1 or matches[0].get("attempted"):
@@ -266,14 +299,27 @@ def _verified(cfg, saved, n):
     live = proposals.fresh(cfg)
     actions, _ = gather(live)
     proposals.check(live)
+    if live.get("_verify_key") and set(live["_memberships"].get(expected["key"], [])) != live["_action_members"]:
+        sys.exit("Issue missing or membership changed. Review the selected scope again.")
+    if saved.get("actor") and live.get("_actor") != saved["actor"]:
+        sys.exit("Jira account changed. Review triage again.")
     rows = [row for row in actions if row["key"] == expected["key"]]
+    if "owner" not in saved and len(rows) == 1:
+        # A pre-continuity proposal had no separate revision or field marker.
+        legacy = dict(rows[0], n=n)
+        legacy.pop("revision", None)
+        if legacy == expected:
+            return dict(rows[0], n=n)
     if len(rows) != 1 or dict(rows[0], n=n) != expected:
-        sys.exit("This item changed, is missing, or has ambiguous membership. Review triage again.")
+        sys.exit("This item changed, was replaced, is missing, or has ambiguous membership. Review triage again.")
     return expected
 
 
 def run(cfg, args):
-    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=set(), _proposal_fields=True))
+    from core import actions as history
+    cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=set(), _proposal_fields=True, _readiness=True))
+    if not getattr(args, "cached", False):
+        cfg["jira"].pop("_fetch_cache", None)
     path = settings(cfg)["state_file"]
     n = getattr(args, "apply", None)
     if n is None:
@@ -281,16 +327,60 @@ def run(cfg, args):
         actions, _ = gather(cfg)
         if cfg["jira"]["_report_limits"]:
             print("Incomplete triage. Verify access and limits before acting.")
-        today_cmd._reserve_numbers(path, actions)
-        today_cmd.save_actions(path, dict(date=dt.date.today().isoformat(), generated_at=started,
-                                          binding=proposals.identity(cfg), actions=actions))
-        print(render(actions, links=render_core.terminal_links()
-                     and not render_core.plain_requested(args), cfg=cfg, args=args))
-        print(f"\nActions saved to {path}.")
-        return actions
+        previous = state.load_checkpoint(path)
+        record = dict(date=dt.date.today().isoformat(), generated_at=started,
+                      owner=artifacts.profile(cfg), actor=cfg.get("_actor"),
+                      scope=[w["abbrev"] for w in cfg["_workstreams"]],
+                      complete=bool(not getattr(args, "cached", False) and cfg.get("_actor") and not cfg["jira"]["_report_limits"]),
+                      memberships=cfg["_memberships"], signals=cfg["_signals"], cleared=cfg["_cleared"],
+                      binding=proposals.identity(cfg), actions=actions)
+        if ("owner" not in previous and previous.get("binding") == record["binding"]
+                and record["actor"] and record["complete"]):
+            # Only attach legacy proposals that match this account, scope and
+            # original evidence exactly. Keep all other numbers unavailable.
+            live = {a["key"]: a for a in actions if a["verified"]}
+            matched, other = [], {}
+            for old in previous.get("actions", []):
+                now = live.get(old["key"])
+                if now and not old.get("attempted") and now["source"] == old["source"] and now["kind"] == old["kind"]:
+                    matched.append(old)
+                else:
+                    other[str(old["n"])] = dict(row=old, status="unverified", context={})
+            previous_for_match = dict(previous, actions=matched, retained=other, owner=record["owner"],
+                                      actor=record["actor"])
+        else:
+            previous_for_match = previous
+        changes = history.reconcile(previous_for_match, record, cfg.get("_seen", {}),
+                                    lambda rows: today_cmd._reserve_numbers(path, rows))
+        for key, change in changes.items():
+            if change != "Rechecked":
+                from core import locations
+                print(locations.link(key, render_core.browse_url(cfg, key), getattr(args, 'plain', False)), change)
+        actions = [a for a in actions if history.disposition(cfg, record["actor"], a, record["signals"].get(a["key"])) == "outstanding"]
+        if not getattr(args, "journey", False) or not actions:
+            print(render(actions, links=render_core.terminal_links()
+                         and not render_core.plain_requested(args), cfg=cfg, args=args), flush=True)
+        today_cmd.save_actions(path, record, expected=previous)
+        history.settle(cfg, record, cfg["_seen"], today_cmd.settings(cfg)["state_file"])
+        from core import locations
+        print("\nActions saved to " + locations.file(path, getattr(args, "plain", False)))
+        return [dict(a, route="triage", choice="outstanding") for a in actions]
     revision = resources.revision(path)
-    saved = state.load_checkpoint(path)
+    if getattr(args, "selection", None):
+        resources.check(path, args.selection)
+    explicit = getattr(args, "workstream", None) or getattr(args, "product", None)
+    selected = {w["abbrev"] for w in cfg["_workstreams"]} if explicit else None
+    saved = history.select(state.load_checkpoint(path), n, selected)
+    original = next((row for row in saved["actions"] if row["n"] == n), None)
+    if original and saved.get("owner") and (getattr(args, "product", None) or getattr(args, "workstream", None)):
+        cfg = history.compatible(cfg, saved, original)
+        cfg["_verify_key"] = original["key"]
     item = _verified(cfg, saved, n)
+    actor = saved.get("actor") or today_cmd.daily_actor(cfg)
+    history.reserve(cfg, actor, item)
+    print("Jira account", cfg["jira"].get("email"), "|", item.get("url"))
+    if item["kind"] in ("unassigned", "new-bug", "overdue"):
+        print("Current values | " + item["tags"])
     preview = dict(item["preview"])
     for field in ("key", "summary", "kind"):
         preview.setdefault(field, item[field])
@@ -301,7 +391,15 @@ def run(cfg, args):
             _verified(cfg, saved, n)
             if writes._fill_current_user(cfg, preview) != approved:
                 sys.exit("Jira identity changed. Review triage again.")
-            item["attempted"] = True
-            state.save_state(path, saved)
+            history.reserve(cfg, actor, item, commit=True)
+            # Keep older readers aware of an attempt, even after a rollback.
+            current = state.load_checkpoint(path)
+            for action in current["actions"]:
+                if action["n"] == n:
+                    action["attempted"] = True
+            if "generation" in current:
+                current["generation"] = history.generation(current)
+            state.save_state(path, current)
 
-    return writes.apply_action(cfg, args, preview, before_send=reserve)
+    return writes.apply_action(cfg, args, preview, before_send=reserve,
+                               confirmed=lambda: history.reserve(cfg, actor, item, confirmed=True))

@@ -375,7 +375,7 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
                     ask=ask, secret=secret, out=out)
     queue = review.items(report, every=every)
     if fill[0]:
-        review.say(f"Added {len(fill[0])} missing setting"
+        review.say(f"Proposing {len(fill[0])} missing setting"
                    f"{'s' if len(fill[0]) != 1 else ''} with the shipped default "
                    "first. Each one is in the list.")
     learning = ct.load(text).get("learn_commands", True)
@@ -396,6 +396,9 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
         finished = False
         review.say("")
         review.say("Stopped the review. Unreviewed settings stay on the list.")
+        if not review.reviewed and not review.changes:
+            review.say("Nothing was written.")
+            return
     except KeyboardInterrupt:
         print("\nStopped. Nothing was written.", file=out)
         sys.exit(1)
@@ -404,6 +407,17 @@ def run(args, path, interactive, ask=None, secret=None, out=None):
     problem = _problem(review.text)
     if problem and problem != _problem(original):
         sys.exit(f"Refusing to write: {problem}\nThe file was not changed.")
+    if review.text != original:
+        if text != original:
+            review.say("Saving will also bring the profile up to date and add missing defaults.")
+        review.say(f"Changes you made in the review: {review.changes}. Other tasks use this profile too.")
+        try:
+            answer = review.ask("Save the proposed settings? [Y] saves. [Enter] declines.\n")
+        except (KeyboardInterrupt, EOFError):
+            answer = ""
+        if (answer or "").strip().casefold() not in ("y", "yes"):
+            review.say("Nothing was written.")
+            return
     with resources.guard(path):
         resources.editable(path)
         resources.check(path, expected)

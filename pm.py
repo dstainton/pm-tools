@@ -193,6 +193,17 @@ def build_parser():
     saved_cmd.add_argument("action", nargs="?", default="list",
                            choices=["list", "notes", "drafts", "actions", "open", "send"])
     saved_cmd.add_argument("number", nargs="?", type=int, help="Draft number for open or send")
+    saved_cmd.add_argument("--from-list", choices=("today", "triage"))
+    saved_cmd.add_argument("--decision", choices=("later", "handled", "dismiss", "outstanding"))
+    saved_cmd.add_argument("--until")
+    saved_cmd.add_argument("--for", dest="meeting", help="Filter notes for this meeting")
+    saved_when = saved_cmd.add_mutually_exclusive_group()
+    saved_when.add_argument("--since")
+    saved_when.add_argument("--sprint")
+    saved_cmd.add_argument("--kind", choices=("planning", "worksheet", "report", "brief"))
+    saved_cmd.add_argument("--audience")
+    saved_cmd.add_argument("--companion", action="store_true")
+    saved_cmd.add_argument("--revision", help="Exact selection shown by saved drafts")
     saved_cmd.set_defaults(func=saved.run)
     sprint_cmd = sub.add_parser("sprints", parents=[help_opts, common], help="Check available Sprint dates")
     sprint_cmd.set_defaults(func=saved.sprints)
@@ -212,13 +223,16 @@ def build_parser():
     p_role.add_argument("--ends", help="Last local date, inclusive")
     p_role.add_argument("--yes", action="store_true", help="Approve this explicit settings change")
     usage = p_role.add_mutually_exclusive_group()
+    usage.add_argument("--replace", action="store_true", help="Review replacing existing coverage")
     usage.add_argument("--once", action="store_true", help="Show this overview without saving")
     usage.add_argument("--usual", action="store_true", help="Save the usual working role")
     task = sub.add_parser("task", parents=[help_opts, common], help="Choose and complete one task")
     task.add_argument("intent", nargs="*", help="Intention, such as planning or meeting")
     task.add_argument("--perspective", dest="view", type=working.normalize, choices=VIEWS)
     task.add_argument("--format", choices=("markdown", "both"), help="Markdown or Markdown with JSON for an update")
-    task.add_argument("--audience", help="Report or meeting audience")
+    task.add_argument("--audience", help="Report, meeting or saved file audience")
+    task.add_argument("--kind", choices=("planning", "worksheet", "report", "brief"))
+    task.add_argument("--companion", action="store_true", help="Open saved companion JSON")
     task.add_argument("--project", help="Project to assess or search")
     task.add_argument("--period", choices=("snapshot", "comparison"), help="Use the default period directly")
     task.add_argument("--since", help="Start on YYYY-MM-DD")
@@ -411,7 +425,7 @@ def build_parser():
     p_mcp.set_defaults(func=mcp_server.run, needs_config=True)
 
     p_report = sub.add_parser("report", parents=[help_opts, common, write_opts],
-                              help="Weekly state-of-product report, with "
+                              help="Product update for the selected period, with "
                                    "comments since the last report")
     p_report.add_argument("--publish", action="store_true",
                           help="Also send the report to Confluence or a compatible text webhook")
@@ -522,6 +536,7 @@ def build_parser():
                         help="With edit, mark a private follow-up")
     follow.add_argument("--clear-follow-up", dest="follow_up", action="store_false",
                         default=None, help="With edit, clear the flag and keep the note")
+    p_note.add_argument("--linked-issue", help="Link a personal follow-up to a Jira key")
     for capture in (p_note, p_inbox, task):
         capture.add_argument("--review", metavar="YYYY-MM-DD", help="Bring the note back on this date")
         capture.add_argument("--due", metavar="YYYY-MM-DD", help="Record a deadline independently of review")
@@ -838,6 +853,7 @@ def build_parser():
         description="Open issues no workstream claims, issues two or more "
                     "workstreams claim, and components no workstream names. "
                     "Exits 1 when unclaimed work exists.")
+    p_cover.add_argument("--project", help="Inspect one configured Jira space")
     p_cover.set_defaults(func=coverage.run, needs_config=True)
 
     p_notes = sub.add_parser(
@@ -883,7 +899,7 @@ def build_parser():
 
     sub.choices["setup"].add_argument("--connect-only", action="store_true", help="Stop after verifying and saving Jira")
     sub.choices["setup"].add_argument("--change", choices=("product", "workstream", "page", "register",
-        "model", "role", "folder", "points", "wiki"), help="Review one setting")
+        "model", "role", "audience", "folder", "points", "wiki"), help="Review one setting")
     children = {}
     for action in sub._choices_actions:
         child = sub.choices.get(action.dest)
@@ -959,6 +975,10 @@ def _main(argv=None, *, journey=False, expected=None, selection=None):
         return _help(parser, topic, advanced, explicit, view)
     args = parser.parse_args(words)
     command = args.command
+    for field in ("workstream", "product", "project"):
+        value = getattr(args, field, None)
+        if isinstance(value, str) and not all(part.strip() for part in value.split(",")):
+            sys.exit("Empty scope. Choose a specific name or omit the filter.")
     chosen = selected_config(args)
     from commands import credentials, home
     if args.help_requested:
@@ -992,6 +1012,8 @@ def _main(argv=None, *, journey=False, expected=None, selection=None):
                 return role.run(preferences.profile(chosen)["_config_path"], args)
             return tasks.run(chosen, args)
         except maintenance.Back as stop:
+            if journey and stop.args == ("back",):
+                raise
             if not stop.args:
                 print("Stopped.")
             return
@@ -1083,7 +1105,7 @@ def _configured(args, chosen, journey, expected):
         if expected and profile["_revision"] != expected:
             sys.exit("Settings changed. Open settings again.")
         return args.func(profile, args)
-    private_read = command == "saved" and args.action != "actions"
+    private_read = command == "saved" and args.action != "actions" and not args.sprint
     if private_read or command == "note" or command == "inbox" and args.action in ("list", "edit", "drop"):
         from commands import preferences
         local_cfg = preferences.profile(chosen)
@@ -1136,7 +1158,7 @@ def _configured(args, chosen, journey, expected):
     if daily_screen and not cfg["workstreams"]:
         return home.run(chosen, journey=journey)
     if not cfg["workstreams"] and command not in (
-            "assess", "doctor", "workstreams", "products", "note", "inbox", "schedule", "show", "me", "saved", "maintenance"):
+            "assess", "coverage", "doctor", "workstreams", "products", "note", "inbox", "schedule", "show", "me", "saved", "maintenance"):
         sys.exit("This command needs a workstream. Use pm assess for the project "
                  "or pm setup --guided to add a workstream.")
     # `pm workstreams add/remove` edits this file, and every command mentions it
@@ -1172,7 +1194,12 @@ def _configured(args, chosen, journey, expected):
     )
     if product_sel and not skip_product_filter:
         selected = filter_by_product(cfg, selected, product_sel)
+    if not selected and (product_sel and not skip_product_filter or getattr(args, "workstream", None)):
+        sys.exit("No work in this selection. Check the product or workstream.")
     cfg["_workstreams"] = selected
+    # A named workstream can be the only member of a product. The list alone
+    # cannot distinguish that choice from a request for the entire product.
+    cfg["_workstream_filter"] = bool(getattr(args, "workstream", None))
     if command in ("report", "changes") or command == "release-notes" and args.since:
         config.check_sources(cfg, report=command == "report")
     if command == "report" and args.publish and publish.settings(cfg)["confluence_enabled"]:

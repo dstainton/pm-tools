@@ -1,4 +1,4 @@
-"""Deterministic Markdown for the weekly report."""
+"""Deterministic Markdown for product updates."""
 
 import datetime as dt
 import re
@@ -762,7 +762,7 @@ def render_pm(cfg, groups, rows, sections, window, scope_note, who="pm",
         from core import audience
         name = audience.display_name(cfg, who)
     names = report_profiles.names_people(profile["id"])
-    title = "# Weekly State-of-Product Report"
+    title = "# Product update"
     if profile["id"] != "pm":
         title += f" — {name}"
     label = (window or {}).get("label") or "since last report"
@@ -910,13 +910,11 @@ def render_leadership(cfg, groups, rows, summaries, window):
     label = (window or {}).get("label") or "since last report"
     several = len(groups) > 1
     lines = [
-        f"# Weekly State-of-Product Report — {name}",
+        f"# Product update for {name}",
         f"_Audience: {name} · Window: {label} · Generated {today}_",
         "",
     ]
-    lines.extend(["Workstreams: " + ", ".join(ws["abbrev"] for ws, _ in rows), "",
-                  "Delivery activity alone cannot establish product outcomes. "
-                  "Check any generated summaries against the records below.", ""])
+    lines.extend(["Workstreams: " + ", ".join(ws["abbrev"] for ws, _ in rows), ""])
     if not several and any(summaries):
         lines.extend([
             "## Summary",
@@ -993,7 +991,7 @@ def _partner_input(rows, product_abbrev=None, links=False):
     """Partner-visible decisions whose fields say the partner needs to act."""
     lines = []
     seen = set()
-    for record in _register_records(rows):
+    for record in (r for _, row in rows for r in row.get("registers") or []):
         if record.get("type") != "decision" or not record.get("partner_visible"):
             continue
         scope = record.get("scope") or {}
@@ -1013,19 +1011,25 @@ def _partner_input(rows, product_abbrev=None, links=False):
 def render_partner(cfg, groups, rows, summaries, window):
     from core import audience
     today = dt.date.today().isoformat()
-    name = audience.display_name(cfg, "partner")
+    rows = audience.partner_rows(cfg, rows)
+    name = audience.partner_text(audience.display_name(cfg, "partner"), cfg) or "Partners"
     opts = audience.settings(cfg)["partner"]
     label = (window or {}).get("label") or "since last report"
     lines = [
-        f"# Weekly State-of-Product Report — {name}",
+        f"# Product update for {name}",
         f"_Audience: {name} · Window: {label} · Generated {today}_",
         "",
-        "\n\n".join(summaries),
+        "\n\n".join(audience.partner_text(summary, cfg) for summary in summaries) if rows else "",
         "",
     ]
     by_ws = {ws["abbrev"]: row for ws, row in rows}
+    if not rows:
+        lines.append("No work marked for partners was found in the available sources.")
     for product, streams in groups:
-        lines.append(f"## {product.get('name')}")
+        streams = [w for w in streams if w["abbrev"] in by_ws]
+        if not streams:
+            continue
+        lines.append("## " + (audience.partner_text(product.get("name"), cfg) or "Work"))
         lines.append("")
         show_percent = bool(opts.get("show_backlog_percent"))
         if show_percent:
@@ -1053,7 +1057,7 @@ def render_partner(cfg, groups, rows, summaries, window):
                     lines.append(f"| {feature} | {phrase} | {items} | {pct} |")
                 else:
                     lines.append(f"| {feature} | {phrase} | {items} |")
-        needed = _partner_input(rows, product.get("abbrev"),
+        needed = _partner_input([(ws, by_ws[ws["abbrev"]]) for ws in streams], product.get("abbrev"),
                                 links=bool(opts.get("include_confluence_links")))
         if needed:
             lines.append("")

@@ -170,10 +170,11 @@ class SelectionTests(unittest.TestCase):
 class ReportTests(CliTestCase):
     def test_shared_json_has_only_audience_material(self):
         self.run_pm("note", "--follow-up", "Private follow-up")
+        from core import audience
         for who in ("partner", "leadership", "work"):
             self.run_pm("report", "--audience", who, "--product", "IP", "--json")
-            raw = self.read_output(rf"weekly_report_{who}_.*\.json")
-            md = self.read_output(rf"weekly_report_{who}_.*\.md")
+            raw = self.read_output(rf"update_ip_{audience.file_label(who)}_.*\.json")
+            md = self.read_output(rf"update_ip_{audience.file_label(who)}_.*\.md")
             data = json.loads(raw)
             self.assertEqual(data["audience"], who)
             self.assertTrue(any(s.get("tables") for s in data["sections"]))
@@ -197,10 +198,10 @@ class ReportTests(CliTestCase):
         checkpoint.write_bytes(previous)
         self.run_pm(*args, "--since", "2025-01-01")
         self.assertEqual(checkpoint.read_bytes(), previous)
-        text = self.read_output(r"weekly_report_leadership_.*\.md")
+        text = self.read_output(r"update_.*_leadership_.*\.md")
         self.assertIn("withheld", text)
         self.assertIn("Secure exchange platform", text)
-        path = Path(self.dir, f"weekly_report_leadership_{dt.date.today()}.json")
+        path = Path(self.dir, f"update_sdx_leadership_{dt.date.today()}.json")
         path.rename(path.with_suffix(".old"))
         path.mkdir()
         self.run_pm(*args, expect=1)
@@ -242,7 +243,7 @@ class ReportTests(CliTestCase):
         checkpoint = Path(self.dir, "report_state_leadership.json")
         checkpoint.write_bytes(b'{"previous": {}}')
         self.run_pm("report", "--audience", "leadership", "-w", "SDX")
-        self.assertIn("coverage incomplete", self.read_output(r"weekly_report_leadership_.*\.md"))
+        self.assertIn("coverage incomplete", self.read_output(r"update_.*_leadership_.*\.md"))
         self.assertEqual(checkpoint.read_bytes(), b'{"previous": {}}')
 
 
@@ -323,7 +324,7 @@ class CorrectionTests(unittest.TestCase):
             self.assertEqual(read.call_count, 1)
         self.assertEqual(self.fill.call_args.args[1], [])
         for value in [str(self.infer_report_section.call_args), str(self.infer_leadership.call_args),
-                      *(p.read_text(encoding="utf8") for p in self.path.glob("weekly_report*"))]:
+                      *(p.read_text(encoding="utf8") for p in self.path.glob("update_*"))]:
             for denied in ("Hidden", "APP-2", "2042-01-01", "blocking link", "private-principal"):
                 self.assertNotIn(denied, value)
         for path in self.path.glob("*.json"):
@@ -347,7 +348,7 @@ class CorrectionTests(unittest.TestCase):
             report.run(self.cfg, self.args)
         self.assertEqual(self.fill.call_args.args[1], [])
         for value in [str(self.infer_report_section.call_args), str(self.infer_leadership.call_args),
-                      *(p.read_text(encoding="utf8") for p in self.path.glob("weekly_report*"))]:
+                      *(p.read_text(encoding="utf8") for p in self.path.glob("update_*"))]:
             for denied in ("Hidden", "APP-2", "2042-01-01", "blocking link"):
                 self.assertNotIn(denied, value)
         self.assertIn("Visible commitment", next(self.path.glob("*.md")).read_text(encoding="utf8"))

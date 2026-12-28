@@ -81,11 +81,15 @@ def run(cfg, args):
     print("Commands will be shown." if args.learning == "on" else "Commands will stay hidden.")
 
 
-def show(cfg, words):
+def show(cfg, words, *, sequence=None):
     """Only render portable, repeatable commands. Omit the entire line on sensitive input."""
     if not cfg.get("learn_commands", True) or not credentials.private():
         return
     from core.next_steps import automatic
+    from core import terminal
+    if sequence != "next":
+        print("\nRunning these pm-tools commands for you" if sequence == "start"
+              else "\nRunning this pm-tools command for you")
     private_flags = ("--reopen", "--topic=", "--for=", "--save", "--question=", "--document=",
                      "--url=", "--title=", "--context=", "--token", "--api-key", "--worksheet=", "--out=")
     private = any(w.startswith(private_flags) or re.fullmatch("[a-f0-9]{32}", w) for w in words)
@@ -94,7 +98,33 @@ def show(cfg, words):
         action = words[0]
         if action == "knowledge":
             action += " " + next((w for w in words if w in ("ask", "resume", "forget", "show")), "")
-        print(f"Running {action.strip()} for you. Private details or approval withheld. This is not a complete command.")
+        # Show only the command actually dispatched. Values entered at the
+        # prompt stay out of shell history. Do not teach an approval override.
+        if "--yes" in words or action not in ("brief", "saved", "knowledge ask"):
+            print(f"  {action.strip()} (private arguments withheld)")
+            return
+        masked = {"--for": "Meeting", "--topic": "Question", "--save": "New name",
+                  "--save-private": "New name", "--note": "Note number", "--reopen": "Saved name"}
+        parts = ["pm"]
+        if cfg.get("_config_path") and not automatic(cfg["_config_path"], words[0]):
+            parts.extend(["--config", "(Read-Host 'Settings path')"])
+        previous = None
+        for index, word in enumerate(words):
+            flag, sep, value = word.partition("=")
+            if action == "knowledge ask" and index == len(words) - 1:
+                parts.append("(Read-Host 'Question')")
+            elif previous == "--reopen":
+                parts.append("(Read-Host 'Saved name')")
+            elif flag in masked and sep:
+                parts.append("('" + flag + "=' + (Read-Host '" + masked[flag] + "'))")
+            elif (word.startswith(private_flags) and word != "--reopen") or not re.fullmatch(r"[\w./:=+,-]+", word):
+                print(f"  {action.strip()} (private arguments withheld)")
+                return
+            else:
+                parts.append(word)
+            previous = word
+        print("PowerShell equivalent with private prompts. Private values withheld.")
+        print("  " + terminal.emphasis(" ".join(parts), terminal.capabilities(), command=True))
         return
     args = ["pm"]
     path = cfg.get("_config_path")
@@ -104,25 +134,52 @@ def show(cfg, words):
     if any(not re.fullmatch(r"[A-Za-z0-9_./:= +,@\\-]+", w) for w in args):
         print("Running a command. Some details cannot be shown safely.")
         return
-    print("\nRunning this for you. No typing needed.")
+    print("PowerShell")
     if paths.depends_on_folder(cfg) or (path and not automatic_local(cfg) and "--config" not in args):
         print("Use the same folder and settings if you try it later.")
-    print("  " + " ".join("'" + w + "'" if any(c in w for c in " ,@\\") else w for w in args))
+    line = " ".join("'" + w + "'" if any(c in w for c in " ,@\\") else w for w in args)
+    print("  " + terminal.emphasis(line, terminal.capabilities(), command=True))
 
 
 def settings(cfg):
-    from commands.maintenance import choose, invoke
+    from commands.maintenance import choose
     connected = has_project(cfg)
-    rows = [("Choose my working role", "role"), ("Show or hide commands", "learning"),
-            ("Connect Jira or change project settings", "setup"),
-            ("Manage sign-ins and move passwords out of settings", "signin"),
-            ("Connect Confluence or a register", "page"), ("Manage approved folders", "folder"),
-            ("Add a product", "product"), ("Add a workstream", "workstream"),
-            ("Choose local AI", "model"), ("Set the usual report audience", "audience"),
-            ("Review other settings", "review"), ("Check settings and storage locations", "details")]
-    choice = choose("What would you like to change?", rows)
+    from core import working, report_profiles, knowledge_sources
+    from commands.tasks import AUDIENCES
+    role = working.resolve(cfg)
+    def count(key):
+        return str(len(cfg.get(key) or []))
+    rows = [
+        ("Change my working role", "role", working.NAMES[role.effective]),
+        ("Show the commands pm-tools runs for me", "learning", "on" if cfg.get("learn_commands", True) else "off"),
+        ("Connect Jira or review a Jira space", "setup", ", ".join(knowledge_sources.projects(cfg)) or "no space"),
+        ("Check, replace, or remove a sign-in", "signin", "Jira configured" if connected else "no Jira connection"),
+        ("Manage Confluence pages and registers", "page", "connected" if cfg.get("confluence") else "not configured"),
+        ("Manage folders pm-tools can search", "folder", count("file_roots")),
+        ("View or add products", "product", count("products")),
+        ("View or add workstreams", "workstream", count("workstreams")),
+        ("Set up or turn off local AI", "model",
+         "drafting " + ("on" if (cfg.get("model") or {}).get("enabled") else "off") +
+         ", embedding search " + ("on" if (cfg.get("knowledge") or {}).get("allow_embeddings") else "off")),
+        ("Choose the usual audience for updates", "audience", AUDIENCES[report_profiles.resolve(cfg, None)]),
+        ("Review new or changed settings", "review", "version " + str(cfg.get("config_version", "unknown"))),
+        ("See where settings and work are stored", "details", "storage locations")]
+    while True:
+        choice = choose("Manage settings and connections", [(label + " | " + value, key)
+                        for label, key, value in rows], continuous=True)
+        try:
+            return _setting(cfg, choice, connected)
+        except maintenance.Back as stop:
+            if stop.args != ("back",):
+                raise
+
+
+def _setting(cfg, choice, connected):
+    from commands.maintenance import choose, invoke
     if choice == "learning":
         enabled = learning(cfg.get("learn_commands", True))
+        if not maintenance.consent("Show commands for this profile?" if enabled else "Hide commands for this profile?"):
+            return
         return invoke(cfg, "preferences", "--learning", "on" if enabled else "off")
     if choice == "details":
         return invoke(cfg, "maintenance", "settings")
@@ -143,4 +200,9 @@ def settings(cfg):
     if choice == "page":
         choice = choose("What would you like to connect?", [
             ("A Confluence page", "page"), ("A decision or risk register", "register")])
-    return invoke(cfg, "setup", "--change", "role" if choice == "audience" else choice)
+    if choice in ("product", "workstream"):
+        for row in cfg.get(choice + "s") or []:
+            print(maintenance.cli._safe(f"{row['abbrev']}  {row.get('name', '')}  {row.get('product') or ''}"))
+        if not maintenance.consent("Add a " + choice + " to this profile?"):
+            return
+    return invoke(cfg, "setup", "--change", choice)

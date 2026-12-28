@@ -201,8 +201,10 @@ def run(cfg, args):
             context.append(f"{project}: no active Sprint verified.")
         if len(sprints) > 1:
             context.append(f"{project} has multiple Sprint records. Confirm the team’s Sprint.")
+        from core import locations
         for sprint in sprints:
-            context.append(f"{project} | {sprint.get('name')} | {window.currency(sprint)} | "
+            label = locations.sprint(cfg, sprint, markdown=True)
+            context.append(f"{project} | {label} | {window.currency(sprint)} | "
                            f"{sprint.get('start') or '?'} to {sprint.get('end') or '?'} | "
                            f"Recorded goal: {sprint.get('goal') or 'unavailable'}")
     report = ready.coverage(limits) + "\n".join(context) + "\n" + build_markdown(cfg, results, days, group_by)
@@ -212,7 +214,8 @@ def run(cfg, args):
         cfg, f"daily_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
     out_path = artifacts.save(cfg, args, out_path, report)
-    print(f"\nDone. Daily Scrum written to: {out_path}")
+    from core import locations
+    print("\nDone. Daily Scrum written to: " + locations.file(out_path, getattr(args, "plain", False)))
 
     if getattr(args, "print", True):
         print()

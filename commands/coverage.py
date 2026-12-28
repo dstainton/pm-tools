@@ -99,6 +99,8 @@ def render(reports, links=False):
         for issue in unclaimed:
             key = render_core.issue_cell(issue.get("key"), issue.get("url"), 8, links)
             lines.append(f"  {key} {issue.get('summary') or ''}")
+            if not links and issue.get("url"):
+                lines.append("  " + issue["url"])
         lines.append("")
         overlap = report["overlap"]
         lines.append(f"Claimed by more than one workstream ({len(overlap)})")
@@ -109,6 +111,8 @@ def render(reports, links=False):
             lines.append(
                 f"  {render_core.issue_cell(issue.get('key'), issue.get('url'), 8, links)} "
                 f"{issue.get('summary') or ''}  ({owners})")
+            if not links and issue.get("url"):
+                lines.append("  " + issue["url"])
         lines.append("")
         unused = report["unused"]
         lines.append(f"Components no workstream names ({len(unused)})")
@@ -127,6 +131,14 @@ def run(cfg, args):
     limits = set()
     cfg = dict(cfg, jira=dict(cfg["jira"], _report_limits=limits))
     projects = _projects(cfg)
+    if getattr(args, "project", None):
+        from core import knowledge_sources
+        project = args.project.upper()
+        if args.product or args.workstream or project not in knowledge_sources.projects(cfg):
+            sys.exit("Choose one configured Jira space without product or workstream filters.")
+        projects = [project]
+    if not projects:
+        sys.exit("Choose a configured Jira space with --project.")
     reports = []
     for project in projects:
         from core import progress

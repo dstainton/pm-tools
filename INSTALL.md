@@ -18,7 +18,11 @@ If refused, keep the existing installation intact. Ask the environment owner for
 
 ## Try the task menu
 
-The task menu is part of the unpublished 0.19.0rc1 candidate. With approval to test development software, follow [Development version on main](#development-version-on-main). Use a separate approved account and synthetic examples for your [first session](docs/START.md).
+The guided work changes are under review on `feat/guided-work-and-continuity`. The published release is 0.18.0. Both the [development version on main](#development-version-on-main) and this review can display 0.19.0rc1. Check the actual commit before comparing them.
+
+Use an isolated test account, synthetic services, disposable storage and separate environments for each build. In a review checkout, check `git rev-parse HEAD`. Use the [isolated Windows review](#isolated-windows-review) for a verified candidate wheel. On Unix, in a fresh disposable home with its own credential backend, use `python3 -m venv trial` and `trial/bin/python -m pip install .`. From outside the checkout, use the full path to each trial launcher with `--version` and `help tasks`. Leave the daily installation, settings and scheduled jobs alone.
+
+To return to the baseline, stop the trial and keep its entire private home intact. Select the separate baseline environment built from [db4a6bac](https://github.com/dstainton/pm-tools/commit/db4a6bac430fffb1839cc51d607e11992b50af1d) and its own settings. Test compatibility only on an isolated copy. Earlier writers can replace newer list fields. Preserve both action lists, their `.numbers` databases, personal choices, attempts, comparison files, drafts and audit log together. Never restore an older counter over new work. List files with `pm saved drafts` in the trial profile before using a number. Recheck the filename and revision after switching builds. Reconcile possible sends at the destination before taking any action. See [saved work](docs/JOURNEYS.md#return-to-saved-work).
 
 ## Published release
 

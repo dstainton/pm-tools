@@ -116,10 +116,12 @@ class PersonalTests(unittest.TestCase):
                 dict(page_id="33", title="Public decision"),
                 dict(page_id="34", title="Check APP-2")]
         for page in docs:
-            page.update(kind="decision", version="1", body_text=page["title"])
+            page.update(kind="decision", version="1", body_text=page["title"],
+                        url="https://wiki.example/pages/" + page["page_id"], labels=page.get("labels", []) + ["needs-leadership"])
         entries = [dict(page_id="71", title="Secret entry", status="Open", labels=["staff"]),
                    dict(page_id="72", title="Secret restriction", status="Open", restricted=True),
-                   dict(page_id="73", title="Public entry", status="Open")]
+                   dict(page_id="73", title="Public entry", status="Open", url="https://wiki.example/pages/73",
+                        fields={"Needed from": "Leadership"})]
         record = dict(type="decision", scope={}, root=dict(page_id="70"), name="Register",
                       catalog=entries, entries=entries, total=3)
         args = self.parse(["brief", "--for", "Board", "--audience", "leadership", "--publish", "--documents"])
@@ -177,10 +179,13 @@ class PersonalTests(unittest.TestCase):
             cfg = f.cfg
             cfg["_workstreams"] = cfg["workstreams"]
             cfg["output"] = self.cfg["output"]
-            inbox.run_note(cfg, self.parse(["note", "First private thought", "--follow-up"]))
-            inbox.run_note(cfg, self.parse(["note", "Second private thought"]))
+            inbox.run_note(cfg, self.parse(["note", "First private thought", "-w", "W", "--follow-up"]))
+            inbox.run_note(cfg, self.parse(["note", "Second private thought", "-w", "W"]))
             args = self.parse(["brief", "--for", "Board", "--note", "1", "--topic", "Juniper",
                                "--lexical", "--publish"])
+            # The synthetic Juniper revisions were recorded in March 2024.
+            from core import state
+            state.save_state(brief._state_path(cfg, "Board"), {"_last": "2024-03-01"})
             with patch("commands.publish.publish_file") as publish, patch("core.model.call_model") as model, \
                     patch("core.workstreams.scope_jql", return_value=None), \
                     patch("core.pages.gather", return_value=[]), patch("core.epics.build", return_value=[]), \

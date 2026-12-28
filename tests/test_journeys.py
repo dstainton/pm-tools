@@ -28,7 +28,8 @@ class Journey(cli.CliTestCase):
         data = fake_jira.link_parents(cli.backlog())
         self.issues = {r["key"]: r for r in data}
         for p in (patch.object(fake_jira._Handler, "backlog", data),
-                  patch.dict(os.environ, HOME=self.dir, USERPROFILE=self.dir, PM_CONFIG=str(self.file)),
+                  patch.dict(os.environ, HOME=self.dir, USERPROFILE=self.dir, PM_CONFIG=str(self.file),
+                             NO_COLOR="1"),
                   patch("commands.setup._tty", return_value=True),
                   patch.object(sys, "stdin", Terminal())):
             p.start()
@@ -64,17 +65,17 @@ class Intentions(Journey):
         with self.assertRaises(SystemExit) as check:
             self.visit("more", "coverage")
         self.assertEqual(check.exception.code, 1)  # Unclaimed open issues
-        self.assertIn("Actions saved", self.visit("day", "1"))
+        self.assertIn("Actions saved", self.visit("day", "1", ""))
         self.assertIn("Observed changes", self.visit("more", "changes", "1", ""))
         self.assertIn("Drafts in", self.visit("more", "refinement", "SDX"))
         self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
         with patch.dict(os.environ, COLUMNS="60", NO_COLOR="1"):
             self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
         self.assertIn("Nothing was sent", self.visit("triage", "APS", "1", "n"))
-        self.assertIn("Local AI draft", self.visit("overview", "1"))
+        self.assertIn("Local AI draft", self.visit("overview", "1", ""))
         self.assertIn("Indexed leads", self.visit("more", "risks", "1"))
         self.assertIn("Refresh information", self.visit("more", "refresh", "q"))
-        self.assertIn("APS-40", self.visit("more", "refresh", "1", "APS-40", ""))
+        self.assertIn("APS-40", self.visit("more", "refresh", "1", "1", "APS-40", ""))
         with patch("core.local_models.probe", return_value=[]):
             self.assertIn("Checking local servers", self.visit("more", "model", ""))
         self.assertTrue(Path("today.json").exists())
@@ -94,8 +95,8 @@ class Intentions(Journey):
         result = self.visit("1", "SDX", "What is the routing decision?", "review")
         self.assertIn("Saved privately", result)
         self.assertIn("routing decision", self.visit("saved", "investigations", "1", "1"))
-        self.visit(words=["note", "private canary"])
-        meeting = self.visit("meeting", "1", "", "pm", "Design", "", "1", "design")
+        self.visit(words=["note", "-w", "SDX", "private canary"])
+        meeting = self.visit("meeting", "SDX", "Design", "", "pm", "", "1", "design")
         self.assertIn("private canary", meeting)
         self.assertNotIn("private canary", next(Path().glob("brief_*.md")).read_text(encoding="utf8"))
         result = self.visit("saved", "investigations", "Design", "1")
@@ -119,15 +120,15 @@ class Intentions(Journey):
             network.assert_not_called()
 
     def test_audience_scope_and_revision_at_review(self):
-        self.visit("report", "SDX", "", "Leadership", "both")
-        original = next(Path().glob("weekly_report_leadership*.md"))
+        self.visit("report", "SDX", "Leadership", "", "both")
+        original = next(Path().glob("update_*_leadership*.md"))
         old = original.read_bytes()
-        self.visit("report", "ITK", "", "Leadership", "")
-        self.visit("report", "SDX", "", "Partner", "")
+        self.visit("report", "ITK", "Leadership", "", "")
+        self.visit("report", "SDX", "Partner", "", "")
         self.assertEqual(old, original.read_bytes())
         self.assertTrue(original.with_suffix(".json").is_file())
-        self.assertEqual(len(list(Path().glob("weekly_report*.md"))), 3)
-        self.assertNotEqual(old, next(Path().glob("weekly_report_partner*.md")).read_bytes())
+        self.assertEqual(len(list(Path().glob("update_*.md"))), 3)
+        self.assertNotEqual(old, next(Path().glob("update_*_partner*.md")).read_bytes())
         with patch("commands.publish.publish_file") as publish:
             self.visit("saved", "drafts", "3", "y")
             self.assertEqual(publish.call_args.args[2], str(original.absolute()))
@@ -147,7 +148,7 @@ class Intentions(Journey):
                 with self.subTest(page=page.name, example=example):
                     args = parser.parse_args(shlex.split(example)[1:])
                     if args.command == "task" and args.intent:
-                        self.assertIn(" ".join(args.intent), TASKS)
+                        self.assertIn(" ".join(args.intent), set(TASKS) | {"find", "settings", "help"})
         for topic in ("planning", "refinement", "meeting"):
             self.assertIn("task " + topic, self.visit(words="help " + topic))
 
@@ -185,22 +186,22 @@ class Roles(Journey):
         old = self.file.read_bytes()
         self.assertIn("Scrum Master", self.visit("role", "3", "1"))
         self.assertEqual(old, self.file.read_bytes())
-        self.assertIn("Acting as Scrum Master", self.visit("2", "bad", "", "", words="role Scrum Master"))
+        self.assertIn("Acting as Scrum Master", self.visit("2", "bad", "", "", "y", words="role Scrum Master"))
         self.assertIn("Acting as Scrum Master", self.visit("", words=""))
         self.assertIn("no end date", self.visit(""))
         self.assertIn("Daily Scrum", self.visit(""))
         self.assertNotIn("Acting as", self.visit("", words="--perspective analyst task"))
         self.assertIn("Acting as", self.visit(words="ready -w ITK"))
         self.assertNotIn("Acting as", self.visit(words="show APS-20 --json"))
-        self.assertIn("Leadership", self.visit("report", "SDX", "", "Leadership", ""))
-        self.assertNotIn(b"Acting as", next(Path().glob("weekly*.md")).read_bytes())
+        self.assertIn("Leadership", self.visit("report", "SDX", "Leadership", "", ""))
+        self.assertNotIn(b"Acting as", next(Path().glob("update_*.md")).read_bytes())
         with self.assertRaisesRegex(SystemExit, "already exists"):
             self.visit(words="role analyst --starts 2099-01-04")
-        self.visit(words="role back")
+        self.visit("y", words="role back")
         self.assertIn("Nothing changed", self.visit(words="role back"))
-        self.assertIn("Scheduled", self.visit(words="role analyst --starts 2099-01-04"))
-        self.assertIn("Cancel scheduled", self.visit("1", words="role"))
-        self.visit("3", words="role business analyst")
+        self.assertIn("Scheduled", self.visit("y", words="role analyst --starts 2099-01-04"))
+        self.assertIn("Cancel scheduled", self.visit("1", "y", words="role"))
+        self.visit("3", "y", words="role business analyst")
         self.assertEqual(yaml.safe_load(self.file.read_bytes()),
                          dict(yaml.safe_load(old), perspective="analyst", acting_role="none"))
 
@@ -212,7 +213,7 @@ class Roles(Journey):
         self.visit("2", "", KeyboardInterrupt(), words="role sm")
         self.assertEqual(before, self.file.read_bytes())
         second = Path(self.write_config("other.yaml"))
-        self.visit(words="role scrum master --ends 2099-01-15")
+        self.visit("y", words="role scrum master --ends 2099-01-15")
         with patch.dict(os.environ, PM_CONFIG=str(second)):
             self.assertNotIn("Acting as", self.visit("", words=""))
         def competing(*_):
@@ -224,7 +225,7 @@ class Roles(Journey):
             competing()
             return original_guard(path)
         with patch("core.resources.guard", side_effect=change_before_lock), self.assertRaises(SystemExit):
-            self.visit(words="role back")
+            self.visit("y", words="role back")
         self.assertTrue(self.file.read_bytes().endswith(b"# concurrent\n"))
 
 

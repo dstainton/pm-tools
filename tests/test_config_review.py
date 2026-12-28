@@ -235,6 +235,8 @@ def _review(path, answers, every=False, secrets=()):
     prompts = []
 
     def ask(prompt):
+        if prompt.startswith("Save the proposed settings?"):
+            return "y"
         prompts.append(prompt)
         if not replies:
             raise AssertionError(f"unexpected prompt: {prompt}")

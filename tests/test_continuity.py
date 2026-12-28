@@ -10,11 +10,11 @@ class Journeys(CliTestCase):
         self.run_pm("report", "--facts", "--audience", "leadership", "--json")
         self.run_pm("brief", "--facts", "--for", "Board")
         self.assertFalse([c for c in self.jira.calls[start:] if "chat/completions" in c[1]])
-        for pattern in ("weekly_report.*md", "brief_.*md"):
+        for pattern in ("update_.*md", "brief_.*md"):
             text = self.read_output(pattern)
             self.assertIn("Factual view", text)
             self.assertNotIn("Generated narrative for review", text)
-        self.assertIn("Current delivery", self.read_output("weekly_report.*json"))
+        self.assertIn("Current delivery", self.read_output("update_.*json"))
 
     def test_endpoint_unavailable(self):
         config = Path(self.dir, "config.yaml")
@@ -23,13 +23,13 @@ class Journeys(CliTestCase):
         start = len(self.jira.calls)
         self.run_pm("report", "--audience", "leadership")
         self.assertEqual(len([c for c in self.jira.calls[start:] if "missing-model" in c[1]]), 1)
-        text = self.read_output("weekly_report.*md")
+        text = self.read_output("update_.*md")
         self.assertIn("Factual fallback", text)
         self.assertIn("Current delivery", text)
         self.assertNotIn("missing-model", text)
 
     def test_reopen_private_meeting(self):
-        self.run_pm("note", "Private supplier reminder", "--follow-up")
+        self.run_pm("note", "Private supplier reminder", "--follow-up", "-w", "SDX")
         self.run_pm("brief", "--for", "Board", "--facts", "--note", "1", "--save-private", "board")
         self.assertNotIn("Private supplier", self.read_output("brief_.*md"))
         path = Path(self.dir, "private", "saved-board.json")

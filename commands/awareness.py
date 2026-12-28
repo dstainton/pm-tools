@@ -26,7 +26,11 @@ def scoped_registers(cfg, window, previous, *, current_only=False, reserved=None
 def notes(cfg, args, *, include_global=False):
     """An untagged note belongs to the whole inbox, never to an inferred product."""
     active = [n for n in inbox._load(cfg)["notes"] if not n.get("dropped")]
-    if not (getattr(args, "product", None) or getattr(args, "workstream", None)):
+    period = getattr(args, "activity_window", None)
+    if period:
+        from core.window import contains
+        active = [n for n in active if any(contains(period, n.get(field)) for field in ("at", "due"))]
+    if not (getattr(args, "product", None) or getattr(args, "workstream", None)) and not period:
         return active
     groups = products.group_workstreams(cfg, cfg["_workstreams"])
 
@@ -82,6 +86,11 @@ def snapshot(cfg, args):
                            for v in (getattr(args, "product", None) or "").split(",") if v.strip()]
             streams = [knowledge_cli._scope(cfg["workstreams"], v.strip())
                        for v in (getattr(args, "workstream", None) or "").split(",") if v.strip()]
+            period = getattr(args, "activity_window", None)
+            if period and not products_in and not streams:
+                streams = [w["abbrev"] for w in cfg["_workstreams"]]
+                if not streams:
+                    raise ValueError
             scopes = [dict(product=p) for p in products_in] or [{}]
             if streams:
                 scopes = [dict(workstream=w["abbrev"], product=w.get("product") if products_in else None)
@@ -90,7 +99,7 @@ def snapshot(cfg, args):
             if not scopes:
                 raise ValueError
             results = [answers.ask(db, cfg, topic, retrieval=getattr(args, "retrieval", None) or "auto",
-                                   note=progress.note, **scope) for scope in scopes]
+                                   note=progress.note, activity_window=period, **scope) for scope in scopes]
             return results[0] if len(results) == 1 else results
     except ValueError:
         return "Knowledge unavailable. Check the topic, check the selected scopes and check source freshness in this profile."
@@ -170,12 +179,12 @@ def daily(cfg, args, bundle, actions, knowledge_status):
     full = getattr(args, "all", False)
     lines = ["CURRENT MATTERS (read only)"]
 
-    def show(rows, count=2):
+    def show(rows, count=2, target=lines):
         for row in rows if full else rows[:count]:
-            lines.append("  " + knowledge_cli._safe(row))
+            target.append("  " + knowledge_cli._safe(row))
         if not full and len(rows) > count:
             bundle["more_matters"] = True
-            lines.append(f"  {len(rows) - count} more.")
+            target.append(f"  {len(rows) - count} more.")
 
     records = scoped_registers(cfg, {}, {}, current_only=True)
     if not cfg.get("registers"):
@@ -200,9 +209,10 @@ def daily(cfg, args, bundle, actions, knowledge_status):
                     continue
                 label = "Outstanding" if state == "outstanding" else "Verify"
                 title = row.get("title") or "Untitled"
-                ref = f"page {row['page_id']}"
+                from core import locations
+                ref = locations.link(f"page {row['page_id']}", row.get("url"), plain=True)
                 if full:
-                    ref += f" v{row.get('version') or '?'} {row.get('url') or ''}"
+                    ref += f" v{row.get('version') or '?'}"
                 from core import report_render
                 requested = report_render._marked_for(row, "leadership")
                 if requested:
@@ -213,11 +223,12 @@ def daily(cfg, args, bundle, actions, knowledge_status):
         show([line for _, _, line in sorted(current)])
     dates, links, warnings = delivery(cfg, bundle["open_items"], {a["key"] for a in actions},
                                       detail=full)
-    show(dates)
-    show(links)
-    show(warnings)
+    from core import locations
+    linked = locations.issue_references(cfg, bundle["open_items"])
+    for group in (dates, links, warnings):
+        show([linked(line) for line in group])
     try:
-        active = notes(cfg, args, include_global=True)
+        active = notes(cfg, args)
         follow = [n for n in active if n.get("follow_up")]
         lines.append(f"  Private inbox | {len(active)} active, {len(follow)} follow-ups.")
         groups = {"Global reminders": [], "Scoped reminders": []}
@@ -231,10 +242,11 @@ def daily(cfg, args, bundle, actions, knowledge_status):
             group = "Scoped reminders" if scope else "Global reminders"
             label = " | ".join(filter(None, (why, scope, f"Follow-up #{n['n']}", text)))
             groups[group].append((rank, day, n["n"], label))
+        reminders = bundle.get("priorities", lines)
         for title, rows in groups.items():
             if rows:
-                lines.append("  " + title)
-                show([row[-1] for row in sorted(rows)])
+                reminders.append("  " + title)
+                show([row[-1] for row in sorted(rows)], target=reminders)
     except SystemExit:
         lines.append("  Inbox unavailable. Check this profile’s inbox for recovery instructions.")
     lines.extend(["  " + freshness(cfg), "  " + knowledge_status])

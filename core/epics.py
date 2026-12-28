@@ -168,6 +168,9 @@ def child_counts(cfg, epic_keys, blocked_cfg):
             row = _child_row(raw)
             if audience.excluded(row, jira.get("_report_opts") or {}):
                 continue
+            if "_partner_stream" in cfg and not audience.partner_visible_epic(
+                    row, cfg["_partner_stream"], audience.settings(cfg)["partner"]):
+                continue
             if str(row["issuetype"]).lower() == "sub-task":
                 continue
             parent = row["parent"]
@@ -218,12 +221,7 @@ def signal(epic, counts, window_start, today, at_risk_due_days, updated_in_windo
 
 
 def _parse_day(value):
-    if not value:
-        return None
-    try:
-        return dt.date.fromisoformat(str(value)[:10])
-    except ValueError:
-        return None
+    return periods.parse_date(value)
 
 
 def build(cfg, ws, items, window, prev_changes):
@@ -247,7 +245,7 @@ def build(cfg, ws, items, window, prev_changes):
         base = workstreams.membership_jql(cfg, ws, "epics")
         if base:
             jql = queries.render(cfg, "epics.resolved", base=base, since=window_start.isoformat())
-            if explicit:
+            if periods.bounded(window):
                 jql = f'({jql}) AND resolved < "{periods.after_end(window)}"'
             jira = cfg.get("jira") or cfg
             fields = ["summary", "status", "issuetype", "duedate", "updated"]
@@ -270,7 +268,8 @@ def build(cfg, ws, items, window, prev_changes):
                         "updated": f.get("updated") or "",
                     }
 
-    counts = child_counts(cfg, sorted(k for k in keys if k), cfg)
+    count_cfg = dict(cfg, _partner_stream=ws) if cfg.get("_draft_audience") == "partner" else cfg
+    counts = child_counts(count_cfg, sorted(k for k in keys if k), cfg)
     today = dt.date.today()
     days = ((cfg.get("audiences") or {}).get("leadership") or {}).get("at_risk_due_days", 14)
     changed_keys = {it.get("key") for it, _old in (prev_changes or ([], []))[1]} if False else set()
@@ -286,7 +285,7 @@ def build(cfg, ws, items, window, prev_changes):
         own = next((it for it in jira_items if it.get("key") == key), {})
         updates = [facts.get("updated")] + [item.get("updated") for item in jira_items if item.get("epic") == key]
         observed = any(day and window_start and day >= window_start
-                       and (not explicit or day <= window["end"]) for day in map(_parse_day, updates))
+                       and (not periods.bounded(window) or day <= window["end"]) for day in map(_parse_day, updates))
         bucket = counts.get(key) or {"total": 0, "done": 0, "in_progress": 0, "blocked": 0}
         epic = {
             "key": key,

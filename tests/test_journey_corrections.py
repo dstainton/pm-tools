@@ -29,10 +29,10 @@ class DailyActions(Journey):
         self.addCleanup(writer.stop)
 
     def test_direct_guided_and_alias_share_one_attempt(self):
-        self.assertIn("Cancelled", self.visit("1", "n", words="task action"))
+        self.assertIn("Cancelled", self.visit("1", "1", "n", words="task action"))
         self.assertIn("Would PUT", self.visit(words="today --do 1 --dry-run"))
         self.send.assert_not_called()
-        self.visit("1", "yes", words="task action")
+        self.visit("1", "1", "yes", words="task action")
         self.send.assert_called_once()
         action = self.send.call_args.args[1]
         self.assertEqual((action["method"], action["path"]), ("PUT", "/rest/api/3/issue/APS-30"))
@@ -78,7 +78,7 @@ class DailyActions(Journey):
         with patch.dict(self.issue, duedate="2030-05-04", updated="2026-12-19T12:00:00Z"):
             for _ in range(2):
                 with self.assertRaisesRegex(SystemExit, "changed"):
-                    self.visit("1", "yes", words="task action")
+                    self.visit("1", "1", "yes", words="task action")
         gather = today.gather
         for mutation in ("missing", "limited", "ambiguous", "fields"):
             def changed(cfg):
@@ -191,7 +191,7 @@ class ProfessionalWork(Journey):
             self.assertNotIn("Every in-scope item meets", result)
 
     def test_role_changes_keep_edits_and_recheck_material_settings(self):
-        self.visit("2", "", "", words="role analyst")
+        self.visit("2", "", "", "y", words="role analyst")
         self.visit(words="task refinement -w SDX")
         self.visit(words="triage -w SDX")
         path = next(Path().glob("refine_SDX*.md"))
@@ -201,9 +201,9 @@ class ProfessionalWork(Journey):
         with patch("core.writes.execute") as writer:
             for change in (None, "back", "usual", "expired"):
                 if change == "back":
-                    self.visit(words="role back")
+                    self.visit("y", words="role back")
                 if change == "usual":
-                    self.visit("3", words="role developer")
+                    self.visit("3", "y", words="role developer")
                 if change == "expired":
                     self.settings(acting_role="analyst 2020-01-01 2020-01-02")
                 text = self.visit("1", "yes", "n", words="task drafts")
@@ -234,7 +234,7 @@ class Periods(Journey):
     def test_overdue_sprint_choice_cancel_return_and_reopen(self):
         self.assertIn("past its planned end", self.visible(words="task scrum -w SDX"))
         self.assertIn("past its planned end", self.visible("2", "q", words=self.report))
-        self.assertFalse(list(Path().glob("weekly*")))
+        self.assertFalse(list(Path().glob("update_*")))
         self.assertIn("Explicit window", self.visit("2", "", "date", "2026-09-01", words=self.report))
         self.assertFalse(Path("report_state.json").exists())
         result = self.visible("2", "1", words=self.meeting + " --save board")
@@ -261,7 +261,7 @@ class Periods(Journey):
         row = dict(id=11, name="Review", state="active", start=str(now), end=str(now))
         self.assertIn("Current", window.currency(row))
         with patch("core.sources.fetch_sprints", return_value=[row]):
-            self.assertIn("Current by Jira", self.visible("2", words=self.report))
+            self.assertIn("Current by Jira", self.visible("2", "1", words=self.report))
         with patch("core.sources.fetch_sprints", return_value=[row, dict(row, id=12)]):
             self.assertIn("Which Jira Sprint", self.visit("2", "q", words=self.report))
             with self.assertRaisesRegex(SystemExit, "ambiguous"):
@@ -301,7 +301,7 @@ class LocalDrafts(Journey):
         self.visit(words=self.meeting)
         cfg = config.load_config(self.file)
         checkpoint = Path(brief._state_path(cfg, "Board"))
-        paths = [Path("report_state.json"), checkpoint, *Path().glob("weekly*"), *Path().glob("brief_*")]
+        paths = [Path("report_state.json"), checkpoint, *Path().glob("update_*"), *Path().glob("brief_*")]
         original = {p: p.read_bytes() for p in paths}
         save = state.save_state
         def failed(path, *args, **kwargs):
@@ -317,7 +317,7 @@ class LocalDrafts(Journey):
         for task in (self.report, self.meeting):
             self.visit(words=task)
         for ext in ("json", "md"):
-            self.assertEqual(len(list(Path().glob("weekly*." + ext))), 3)
+            self.assertEqual(len(list(Path().glob("update_*." + ext))), 3)
         self.assertEqual(len(artifacts.catalogue(cfg, {"report", "brief"})), 4)
 
     def test_interrupted_json_never_registers_a_pair(self):
@@ -336,8 +336,8 @@ class LocalDrafts(Journey):
         self.assertEqual(Path("report_state.json").read_bytes(), prior)
         self.assertEqual(len(artifacts.catalogue(config.load_config(self.file), {"report"})), 1)
         self.visit(words=self.report)
-        self.assertEqual(len(list(Path().glob("weekly*.json"))), 2)
-        self.assertEqual(len(list(Path().glob("weekly*.md"))), 3)
+        self.assertEqual(len(list(Path().glob("update_*.json"))), 2)
+        self.assertEqual(len(list(Path().glob("update_*.md"))), 3)
 
     def test_interrupt_and_comparison_conflict(self):
         path = Path("report_state.json")

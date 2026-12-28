@@ -15,7 +15,7 @@ import sys
 
 import requests
 
-from core import writes
+from core import artifacts, resources, state, writes
 
 
 def settings(cfg):
@@ -350,6 +350,41 @@ def teams_action(opts, title, markdown):
     }
 
 
+def _check_destinations(cfg, text):
+    # A missing link cannot be repaired by guessing an issue's site or a page ID.
+    from core import citations, knowledge_sources
+    if re.search(r"(?i)file://|\]\((?!https?://)[^)]*\)|(?:^|\s)(?:[A-Za-z]:\\|/(?:Users|home|tmp)/)", text):
+        sys.exit("Remove private paths or repair incomplete links before sharing. Nothing sent.")
+    for match in _LINK.finditer(text):
+        url = match[2]
+        try:
+            site = urlsplit(url)
+            valid = (site.scheme in ("http", "https") and site.hostname and site.username is None
+                     and not any(c.isspace() or not c.isprintable() for c in url))
+        except ValueError:
+            valid = False
+        if not valid:
+            sys.exit("A link is incomplete or unsafe. Check the original destination. Nothing sent.")
+    projects = set(knowledge_sources.projects(cfg))
+    remaining = citations._MD_LINK.sub("", text)
+    if any(key.split("-")[0] in projects for key in citations._BARE_KEY.findall(remaining)):
+        sys.exit("A Jira reference has no verified link. Review the issue and prepare a fresh draft. Nothing sent.")
+
+
+def _delivery(cfg, path, text, action, result=None):
+    """Reserve the exact file and destination before a request, including uncertain sends."""
+    key = artifacts.digest([resources.canonical(path), text, action["kind"], action["destination"]])
+    index = artifacts.folder(cfg) / "distribution.json"
+    index.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with resources.guard(index, "distribution"):
+        data = state.load_checkpoint(index)
+        if result is None and data.get(key) not in (None, "failure"):
+            sys.exit(f"{action['destination']} already attempted ({data[key]}). "
+                     "Check the destination and audit log. Complete only missing steps there.")
+        data[key] = result or "uncertain"
+        state.save_state(index, data)
+
+
 def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     if not path or not os.path.exists(path):
         sys.exit(f"No file at {path!r} to publish.")
@@ -357,6 +392,7 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
         markdown = fh.read()
     if prepared is not None and prepared != markdown:
         sys.exit("Report changed before publishing. Review the saved file first.")
+    _check_destinations(cfg, markdown)
     title = title or os.path.basename(path)
     # First heading wins as the page title when the caller did not set one.
     if title == os.path.basename(path):
@@ -388,7 +424,8 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     if not actions:
         sys.exit("Nothing to publish. Enable publish.confluence and/or "
                  "publish.teams in config.")
-    print(f"Publishing {path} ({len(actions)} destination(s))\n")
+    from core import locations
+    print(f"Publishing {locations.file(path)} ({len(actions)} destination(s))\n")
     operations = []
     destinations = []
     for action in actions:
@@ -411,7 +448,6 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
     if not writes.should_write(args, prompt=prompt):
         return []
     if cfg.get("_config_path") and cfg.get("_revision"):
-        from core import resources
         resources.check(cfg["_config_path"], cfg["_revision"])
     with open(path, encoding="utf-8") as fh:
         if fh.read() != markdown:
@@ -424,6 +460,8 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
         kind = action["kind"]
         error = None
         result = None
+        if prepared is not None:
+            _delivery(cfg, path, markdown, action)
         try:
             outcome, result = _confirmation(action, writes.send_action(cfg, action))
             if outcome != "success":
@@ -439,6 +477,8 @@ def publish_file(cfg, args, path, title=None, labels=None, *, prepared=None):
                        else "uncertain")
         try:
             writes.log_write(cfg, action, result=result, error=error, outcome=outcome)
+            if prepared is not None:
+                _delivery(cfg, path, markdown, action, outcome)
         except (OSError, ValueError, SystemExit):
             sys.exit(f"{kind}: {outcome}. Could not save the audit entry. {recovery}")
         if error is not None:
@@ -453,4 +493,24 @@ def run(cfg, args):
     path = getattr(args, "file", None)
     if not path:
         sys.exit("Which file? e.g.  pm publish weekly_report_2026-09-03.md")
+    # A generated copy must retain its original eligibility and audience.
+    if str(path).lower().endswith(".json"):
+        sys.exit("Companion data is for local use only.")
+    # A second spelling or filesystem link must not change the original eligibility.
+    if os.path.islink(path):
+        sys.exit("Review the original file before publishing. Nothing sent.")
+    for pointer in artifacts.folder(cfg).glob("item-*.json"):
+        record = state.load_checkpoint(pointer)
+        for name in ("path", "companion"):
+            original = record.get(name)
+            if not original:
+                continue
+            try:
+                same = os.path.samefile(path, original)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                sys.exit("Cannot verify the saved file. Check local access. Nothing sent.")
+            if same:
+                sys.exit("Use pm saved drafts to review this copy. Only complete audience reports are eligible.")
     publish_file(cfg, args, path)

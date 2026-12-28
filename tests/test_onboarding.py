@@ -350,8 +350,10 @@ class FirstSession(CliTestCase):
         self.assertIn("Story points unavailable", self.output.getvalue())
 
         def delivery_cells():
+            folder = self.path.parent / "out"
+            previous = set(folder.glob("update_*_leadership_*.md"))
             pm._main(["--config", str(self.path), "report", "--facts", "--audience", "leadership"])
-            report = next((self.path.parent / "out").glob("weekly_report_leadership_*.md"))
+            report, = set(folder.glob("update_*_leadership_*.md")) - previous
             table = report.read_text(encoding="utf-8").split("## Delivery")[-1]
             row = next(line for line in table.splitlines() if line.startswith("| RT |"))
             return [cell.strip() for cell in row.split("|")]

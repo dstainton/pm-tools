@@ -42,7 +42,7 @@ def load_checkpoint(path):
     sys.exit(f"Cannot read checkpoint {path}. Check access or restore a valid copy.")
 
 
-def save_state(path, state, *, default=None):
+def save_state(path, state, *, default=None, before_commit=None):
     """Replace the previous snapshot only after closing the complete file."""
     if not path:
         return
@@ -55,6 +55,8 @@ def save_state(path, state, *, default=None):
             json.dump(state, fh, indent=2, default=default)
             fh.flush()
             os.fsync(fh.fileno())
+        if before_commit is not None:
+            before_commit()
         resources.commit_temp(temp, path)
         temp = None
     except (OSError, TypeError, ValueError, RecursionError):

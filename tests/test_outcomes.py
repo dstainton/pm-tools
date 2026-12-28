@@ -137,7 +137,7 @@ class Outcomes(Journey):
             self.visit("routing approval", "", words="task investigate -w SDX --lexical")
             self.assertEqual(ask.call_args.kwargs["retrieval"], "lexical")
         self.assertIn("routing approval", self.visit("saved", "investigations", "1", "1"))
-        self.visit("meeting", "1", "", "pm", "Design", "", "y")
+        self.visit("meeting", "1", "Design", "", "pm", "", "y")
         self.assertIn("Rechecking current sources", self.visit("saved", "investigations", "Design", "1"))
 
     def test_current_paths_without_stale_or_edited_output(self):

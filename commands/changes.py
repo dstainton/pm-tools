@@ -25,7 +25,7 @@ _PAGE_KINDS = ("requirement", "decision", "adr")
 
 
 def _date(value):
-    return metrics._when_date(value)
+    return periods.parse_date(value)
 
 
 def _link(label, url):
@@ -716,15 +716,15 @@ def run(cfg, args):
     out_path = output.place(
         cfg, f"changes_{dt.date.today().isoformat()}.md",
         getattr(args, "out", None))
-    with artifacts.destination(cfg, args, out_path, checkpoint=path) as out_path, \
-            resources.publishing(path, expected, out_path):
+    advance = not resolved.get("explicit") and not payload.get("errors")
+    token = dt.datetime.now(dt.timezone.utc).isoformat()
+    snapshot = dict(_memory(payload, previous), _comparison_id=token) if advance else None
+    with artifacts.draft(cfg, args, out_path, "changes" if advance else None, "", payload.get("label"),
+                         path, expected, snapshot, comparisons={"changes": token}) as out_path:
         with output.required_file(out_path, path) as fh:
             fh.write(text)
         terminal.show(text, args)
         sys.stdout.flush()
-        if not resolved.get("explicit") and not payload.get("errors"):
-            state.save_state(path, _memory(payload, previous))
-            print("Catch-up comparison saved for this scope.")
-        else:
-            print("Previous catch-up comparison unchanged.")
-    print(f"\nDone. Changes written to: {out_path}")
+    print("Catch-up comparison saved for this scope." if advance else "Previous catch-up comparison unchanged.")
+    from core import locations
+    print("\nDone. Changes written to: " + locations.file(out_path, getattr(args, "plain", False)))
