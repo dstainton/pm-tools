@@ -486,10 +486,6 @@ def build_aging(open_items, stale_days, limit):
 #  Rendering
 # ---------------------------------------------------------------------------
 
-_GOAL_ITEM = re.compile(r"^(\d+)\.\s+(.*)$")
-_GOAL_INDENT = "    "
-
-
 def terminal_links(stream=None):
     """True when this terminal can turn an OSC 8 sequence into a click."""
     from core import render
@@ -500,22 +496,6 @@ def terminal_width(stream=None):
     """Column count when stdout is a terminal. None means do not reflow."""
     from core import render
     return render.terminal_width(stream)
-
-
-def _goal_lines(goal, width):
-    """One line per numbered goal, under the sprint name."""
-    lines = []
-    for raw in (goal or "").splitlines():
-        text = raw.strip()
-        if not text:
-            continue
-        match = _GOAL_ITEM.match(text)
-        if match:
-            lines.extend(render.hanging(
-                f"{match.group(1)}. ", match.group(2), _GOAL_INDENT, width))
-        else:
-            lines.extend(render.hanging("", text, _GOAL_INDENT, width))
-    return lines
 
 
 def render_screen(bundle, actions, aging, today=None, cfg=None,
@@ -555,7 +535,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             lines.append("SPRINT RECORD")
         lines.append("  " + (f"{project} / {label}" if project else label))
         if sprint.get("goal"):
-            lines.extend(_goal_lines(sprint["goal"], width))
+            lines.extend(render.goal_lines(sprint["goal"], width))
         if sprint.get("start") and sprint.get("end"):
             lines.append(f"  {sprint['start']} to {sprint['end']}")
         lines.append("  " + window.currency(sprint, today))

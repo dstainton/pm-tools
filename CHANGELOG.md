@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Changes](docs/EVERYDAY.md#read-today-and-changes) shows the comparison period, scope, and limitations before recovery commands. Sprint goals and issue summaries follow the same wrapping conventions as Today.
+
 - [Today](docs/EVERYDAY.md#read-today-and-changes) separates current Jira reads, local verification times, limitations, and recovery options. Review-only lists show one notice above the suggestions. Wrapped titles stay aligned with their issues.
 
 - [Today and Changes](docs/EVERYDAY.md#read-today-and-changes) show coverage first, preserve linked titles, and separate file saves from comparison updates. Today and triage keep self-directed follow-ups as personal reviews. Reassignment stops obsolete requests before sending.

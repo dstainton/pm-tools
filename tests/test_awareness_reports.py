@@ -83,6 +83,38 @@ class Presentation(unittest.TestCase):
             self.assertNotIn(phrase, md)
             self.assertNotIn(phrase, changes.render({"errors": ["Denied"]}))
 
+    def test_catch_up_layout_resizes_without_losing_entries(self):
+        url = "https://example.test/browse/APP-22"
+        issue = dict(key="APP-22", url=url, workstream="API",
+                     summary="Confirm " + "service requirements " * 7 + "before release")
+        goal = "1. " + "Check capacity " * 6 + "\n2. Agree on timing"
+        data = dict(created=[issue], left=[dict(issue, workstream="UI")],
+                    goal_changes=[dict(name="[June](https://example.test/sprint)", goal=goal)],
+                    demand_count=2, demand=[dict(issue, missing_points=True)], no_estimate=1)
+        args = pm.build_parser().parse_args(["changes"])
+        for width in (120, 60, 80, 120):
+            with patch.dict(os.environ, COLUMNS=str(width), TERM="xterm", FORCE_HYPERLINK="1"), \
+                    redirect_stdout(_Tty()) as output:
+                os.environ.pop("NO_COLOR", None)
+                changes._show({}, args, data)
+            text = output.getvalue()
+            self.assertTrue(all(terminal._width(line) <= width for line in text.splitlines()))
+            self.assertEqual(text.count("\033]8;;" + url), 3)
+            self.assertEqual(text.count(render.hyperlink("APP-22", url)), 3)
+            self.assertIn("    2. Agree on timing", text)
+            self.assertIn("\n  CREATED IN THE SPRINT (1)\n    ", text)
+            self.assertIn("UI | Confirm", text)
+            self.assertIn("No estimate", text)
+            rows = text.splitlines()
+            first = next(i for i, line in enumerate(rows) if "API | Confirm" in line)
+            self.assertTrue(rows[first + 1].startswith(" " * 19))
+            self.assertNotIn("RECOVERY OPTIONS", text)
+        with redirect_stdout(io.StringIO()) as output:
+            changes._show({}, args, data)
+        self.assertNotIn("\033", output.getvalue())
+        self.assertEqual(output.getvalue().count(url), 3)
+        self.assertIn("### Created in the sprint (1)", changes.render(data))
+
     def test_partial_and_interrupted_output(self):
         with tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()) as output, \
                 redirect_stderr(io.StringIO()) as err:
@@ -95,6 +127,10 @@ class Presentation(unittest.TestCase):
             text = output.getvalue()
             self.assertIn("Partial report saved", text)
             self.assertIn("pm changes --refresh", text)
+            positions = [text.index(label) for label in ("CATCH-UP STATUS", "  LIMITATIONS",
+                         "    - Denied", "  RECOVERY OPTIONS", "      pm doctor", "      pm changes --refresh",
+                         "DECISIONS AND RISKS", "SAVED REPORT")]
+            self.assertEqual(positions, sorted(positions))
             self.assertLess(text.index("CATCH-UP STATUS"), text.index("DECISIONS AND RISKS"))
             self.assertLess(text.index("DECISIONS AND RISKS"), text.index("SAVED REPORT"))
             md = next(Path(d).glob("*.md")).read_text(encoding="utf8")
@@ -114,6 +150,22 @@ class Presentation(unittest.TestCase):
             self.assertIn("No new report. Comparison date unchanged.", err.getvalue())
             self.assertNotIn("SAVED REPORT", output.getvalue())
             self.assertEqual(path.read_bytes(), b'{"_through":"2026-10-21"}')
+
+
+class CatchUpJourney(Journey):
+    def test_explicit_period_direct_and_guided(self):
+        command = "changes -w APS --since 2026-09-01 --plain"
+        for route in (command, "task " + command):
+            with patch.dict(os.environ, COLUMNS="60"):
+                text = self.visit(words=route)
+            self.assertIn("CATCH-UP STATUS\n  Generated", text)
+            self.assertIn("  Comparison period | 2026-09-01", text)
+            self.assertIn("  Selected work | IP/APS", text)
+            self.assertIn("  LIMITATIONS", text)
+            self.assertIn("SAVED REPORT\n  Report saved |", text)
+            self.assertIn("  Previous catch-up comparison unchanged.", text)
+            self.assertNotIn("\033", text)
+        self.assertFalse(list(Path().glob("changes.json*")))
 
 
 class DailyOrder(Journey):
