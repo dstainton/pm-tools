@@ -53,7 +53,7 @@ If no local AI server answers, start an approved server and choose **[R]** to sc
 
 ## Restore sign-in
 
-In `pm` choose **Manage settings and connections**, then **Manage sign-ins and move passwords out of settings**. The shortcut is `pm signin`. In guided Doctor you can also press [S].
+In `pm` choose **Manage settings and connections**, then **Check, replace, or remove a sign-in**. The shortcut is `pm signin`. In guided Doctor you can also press [S].
 
 For a new secret, select private entry. Check the service, account and address before agreeing to a read. After a successful check approve saving the reference. Windows uses Credential Manager, macOS uses Keychain and Linux needs an unlocked Secret Service. If access fails, unlock the store or ask IT for an approved environment variable.
 
@@ -83,7 +83,7 @@ If an explicit file is missing, restore its path. [Check the settings location](
 
 ## Start each day
 
-Choose **Review today’s priorities and follow-ups** in `pm`. Select scope, read the priorities, and check omissions. Choose **Review a saved daily action** later to inspect an exact change. Matching suggestions keep their numbers. Check the separate Today and triage lists. The direct read is `pm today --plain`.
+Choose **Review today’s priorities and follow-ups** in `pm`. Select scope, check **Status today**, and read due follow-ups. [Recognize review-only suggestions](EVERYDAY.md#personal-review-or-jira-change) before selecting a Jira change. Choose **Review a saved daily action** later to inspect an exact change. Matching suggestions keep their numbers. Check the separate Today and triage lists. The direct read is `pm today --plain`.
 
 ## Remember something
 

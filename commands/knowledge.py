@@ -3,14 +3,10 @@ from core.diagnostics import Fault, InputError
 import json
 import sqlite3
 import sys
-import unicodedata
 from contextlib import redirect_stdout
 
 from core import answers, knowledge, knowledge_sources, private_context, progress
-
-
-def _safe(value):
-    return "".join(" " if unicodedata.category(c) in ("Cc", "Cf") else c for c in str(value))
+from core.terminal import safe_text as _safe
 
 
 def _scope(rows, value):
@@ -330,7 +326,7 @@ def _print_answer(data):
         else:
             print("Local search found no verified source to check.")
     if limited:
-        print("Open Change or update settings to connect a source." if not coverage else
+        print("Open Manage settings and connections to connect a source." if not coverage else
               "Choose Refresh sources to check approved information, or Repair access for help.")
     elif "REFERENCE" in data["next_action"] or "--limit" in data["next_action"]:
         print("Open the cited original and check its wording and date before relying on it.")

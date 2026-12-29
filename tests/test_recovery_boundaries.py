@@ -195,14 +195,14 @@ class PrivateWork(Journey):
             label, name, _ = rows[index-1]
             with patch.object(answers, "ask", wraps=answers.ask) as ask:
                 result = self.visit("saved", "investigations", str(index), "1")
-                self.assertGreaterEqual(result.count(label), 2)
+                self.assertGreaterEqual(" ".join(result.split()).count(" ".join(label.split())), 2)
                 self.assertNotIn(name, result)
                 if kind == "question":
                     self.assertEqual(ask.call_args.kwargs["workstream"], "APS")
                 else:
                     self.assertIn("Rechecking current sources", result)
             result = self.visit("saved", "investigations", str(index), "2", "y")
-            self.assertGreaterEqual(result.count(label), 2)
+            self.assertGreaterEqual(" ".join(result.split()).count(" ".join(label.split())), 2)
             rows.pop(index-1)
             self.assertEqual(private_context.catalogue(cfg), rows)
 

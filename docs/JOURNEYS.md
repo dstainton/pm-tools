@@ -46,9 +46,9 @@ Use current or future dates when trying these examples. Only one assignment is s
 | Check project coverage | Review open issues outside groups and components. Exit 1 flags unclaimed work or incomplete retrieval. | `pm coverage` |
 | Capture a commitment or follow-up | Check storage and type the commitment once. For dates use `pm task commitment --due 2027-01-15`. | `pm task commitment` |
 | Update pm-tools software | Choose release, main or branch. Confirm the commit. For a stakeholder draft choose Prepare an update instead. | `pm update` |
-| Review today’s priorities and follow-ups | Select scope. Due follow-ups come first. Select a visible row to review a suggestion. | `pm today` |
-| Catch up on changes | Select scope and period. Successful default comparisons advance that scope’s history. An explicit date or Sprint leaves it intact. | `pm changes --workstream RT` |
-| Review issues that need attention | Select an issue to open it and review the proposed change. Decline or approve at the preview. Press [P] for personal choices instead. Unchanged proposals retain their triage numbers. | `pm triage --workstream RT` |
+| Review today’s priorities and follow-ups | Select scope. Check status before due follow-ups. Your own blocker needs only a personal review. Select a visible row to review a suggestion. | `pm today` |
+| Catch up on changes | Select scope and period. Check the linked report. Only a complete default save advances that scope’s history. An explicit date or Sprint leaves it intact. | `pm changes --workstream RT` |
+| Review issues that need attention | Select an issue for personal review or to preview an eligible Jira change. Decline or approve at the preview. Press [P] for personal choices instead. Unchanged proposals retain their triage numbers. | `pm triage --workstream RT` |
 | Inspect an issue | Choose scope and **My assignments**, then select the issue. Check its parent, direct component matches, dates, and blocker markers. | `pm task issue --workstream RT` |
 | Review my assignments | Choose open now, a date, or a Sprint. Check limits before assuming all work is visible. | `pm me` |
 | Find outstanding risks | Search eligible indexed evidence, including in project-only use. Verify leads against the register. | `pm task risks` |

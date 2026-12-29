@@ -311,7 +311,7 @@ def render(issue, fields, expand=None):
                        "key": CATEGORY_KEYS.get(issue.get("status_category"),
                                                 "new"),
                        "name": issue.get("status_category", "To Do")}},
-        "assignee": ({"displayName": issue["assignee"]}
+        "assignee": ({"displayName": issue["assignee"], **({"accountId": issue["account_id"]} if "account_id" in issue else {})}
                      if issue.get("assignee") else None),
         "issuetype": {"name": issue.get("issuetype", "Task")},
         "components": [{"name": c} for c in issue.get("components") or []],

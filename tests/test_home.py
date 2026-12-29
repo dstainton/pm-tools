@@ -147,21 +147,26 @@ class Overview(unittest.TestCase):
         cfg = {"_config_path": str(self.path)}
         for name in ("Juniper overview", "unsafe;exit", "$(whoami)", "x\ny"):
             args = parser.parse_args(["today", "--product", name, "--workstream", "RT", "--cached"])
-            out = io.StringIO()
-            with redirect_stdout(out):
-                today._next_actions(cfg, args, {"more_matters": True}, [{"n": 27}])
-            commands = [parser.parse_args(shlex.split(line)[1:]) for line in out.getvalue().splitlines()
-                        if line.startswith("  pm ")]
-            self.assertTrue(all(c.config_global == str(self.path) for c in commands))
-            preview = commands[0]
-            self.assertEqual((preview.command, preview.number, preview.dry_run), ("do", 27, True))
-            if name.startswith("Juniper"):
-                self.assertEqual([c.command for c in commands], ["do", "today", "changes"])
-                for c in commands[1:]:
-                    self.assertEqual((c.product, c.workstream, c.cached), (name, "RT", True))
-            else:
-                self.assertEqual(len(commands), 1)
-                self.assertNotIn(name, out.getvalue())
+            row = dict(n=27, verified=True, preview={"method": "POST"})
+            for cached in (True, False):
+                args.cached = cached
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    today._next_actions(cfg, args, {"more_matters": True}, [row])
+                commands = [parser.parse_args(shlex.split(line)[1:]) for line in out.getvalue().splitlines()
+                            if line.startswith("  pm ")]
+                self.assertTrue(all(c.config_global == str(self.path) for c in commands))
+                if name.startswith("Juniper"):
+                    if not cached:
+                        preview = commands.pop(0)
+                        self.assertEqual((preview.command, preview.number, preview.dry_run), ("do", 27, True))
+                        self.assertEqual((preview.product, preview.workstream), (name, "RT"))
+                    self.assertEqual([c.command for c in commands], ["today", "changes"])
+                    for c in commands:
+                        self.assertEqual((c.product, c.workstream, c.cached), (name, "RT", cached))
+                else:
+                    self.assertEqual(commands, [])
+                    self.assertNotIn(name, out.getvalue())
 
     def test_missing_invalid_and_hostile_profile(self):
         with self.assertRaisesRegex(SystemExit, "No fallback"):

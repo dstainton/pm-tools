@@ -11,6 +11,8 @@ Routing is workstream **RT**, and **APP-17** is an issue. Use your own names and
 
 The overview keeps urgent recovery visible. It can withhold the usual live command while a source is restricted or waiting. Check coverage with `pm knowledge status`. Open `pm help roles` for switching and return commands. Reopen `pm` in the original folder and choose **Return to saved work**.
 
+[Read Today and Changes](../EVERYDAY.md#read-today-and-changes) to distinguish a personal review from a Jira proposal and a saved report from a new comparison date.
+
 ## Product and delivery
 
 - [Product manager](product-manager.md) · Check priorities, dependencies, commitments, and decisions. Prepare an update.

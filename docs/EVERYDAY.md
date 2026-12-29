@@ -31,6 +31,34 @@ After [guided setup](../INSTALL.md#fill-in-the-config), start with `pm today` fo
 
 The [personal summary](#check-assignments-and-blockers) uses the selected sprint as a period. An assignment can be in scope without belonging to that sprint.
 
+## Read Today and Changes
+
+Read **Status today** first. Check the date, products, workstreams, retrieved open issues, and source warnings. A local list can be saved for review even when Jira identity or coverage is uncertain. Check access with Doctor. For example, to retry Routing with fresh operational reads, use
+
+```
+pm today --workstream RT --refresh
+```
+
+Local search has a separate verification date. Check it with `pm knowledge status`. For skipped files, use the folder name from settings, for example `pm knowledge diagnose --folder OneDrive`. Choose `pm doctor --guided` to review recovery options. These checks do not authorize collection.
+
+**My follow-ups** appears when there are reminders to show. Check global reminders in the full view. Then read the sprint goal, current matters, movement, and **Needs you**. **Refinement gaps** counts retrieved items in each workstream. The same issue can belong to two workstreams. Missing evidence can leave readiness uncertain. **Aging** measures days since the last update. A change of status may have happened earlier.
+
+### Personal review or Jira change
+
+Today and triage compare Jira accounts on this site. For your own blocker, review the blocker and expected resolution date. For inactive work, review progress and decide what to do next. These reminders prepare no comment and change no date. An overdue item can still have a separate due date proposal. If the assignment is unclear, check Jira. An empty assignee field confirmed by Jira can still lead to a self-assignment proposal.
+
+For another verified assignee, review the suggested comment before approving it. The assignee is checked again before sending. Reassignment can stop a saved request even after approval. Reopen Today or triage and check the new suggestion. Personal choices remain available from saved work. If the outcome of a send is uncertain, check Jira and the write log before trying again.
+
+### Catch up after time away
+
+Start with **Catch-up status**. Check the selected work and period. Read current decisions and risks across all dates separately from changes in the period. A newly found proposal still needs a decision. Sprint entry counts include repeated issues across movements and workstreams. Under **New work**, the backlog and future sprint list shows exceptions. An issue missing both an Epic and an estimate appears once per matching workstream.
+
+Check **Saved report** for the actual file and comparison result. A partial file can be useful while the previous date stays in place. An explicit start or sprint also leaves that date alone. After an interruption, inspect any retained copy privately, check storage and access, and verify the date. Retry the same selection, for example
+
+```
+pm changes --workstream RT --since 2026-11-01 --refresh
+```
+
 ## Current matters
 
 Start with `pm today`. Use the number shown beside an action. Check the separate current matters before reading recent movement. A Jira target on a numbered action is the recorded date. The proposed change still needs review. A blocking link identifies both tickets even when neither has a Blocked label. An unconfirmed link records the relationship. Check the named tickets in Jira before treating it as an outstanding blocker. Either endpoint can need verification. The view uses the configured workstream queries and accessible links. It cannot establish that every commitment is recorded.

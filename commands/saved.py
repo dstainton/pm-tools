@@ -31,7 +31,7 @@ def sprints(cfg, args):
     if not args.journey:
         from core import locations
         for sprint in rows:
-            print(_safe(f"{locations.sprint(cfg, sprint)} from {sprint['start']} to {sprint['end']} (id:{sprint['id']})"))
+            print(locations.sprint(cfg, sprint), _safe(f"from {sprint['start']} to {sprint['end']} (id:{sprint['id']})"))
     return rows
 
 
@@ -63,11 +63,13 @@ def action_rows(cfg, actor=None, route=None):
 
 def action_label(item):
     verified = "" if item["available"] else " | unverified, writes blocked"
+    if not item.get("preview"):
+        verified = " | Review only. " + item["description"]
     if item.get("earlier") and item["available"]:
         verified = " | earlier membership, check again before acting"
     references = " / ".join(f"{route} #{number}" for route, number in item["numbers"].items())
     return _safe(f"{references} | {item['summary']} | {item['choice']} | "
-                 f"last check {item['checked']}{verified}") + " " + locations.link(item["key"], item.get("url"), plain=True)
+                 f"last check {item['checked']}{verified}") + " " + locations.link(item["key"], item.get("url"))
 
 
 def _belongs(cfg, args, name, kind):

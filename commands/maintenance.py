@@ -44,7 +44,9 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
                 print(headings[value])
             indent = "    " if label.startswith("  ") else "  "
             number = terminal.emphasis(f"{i}.", caps)
-            print(f"{indent}{number} {cli._safe(label.strip())}")
+            from core import locations
+            text = locations.safe_line(label.strip())
+            print(terminal.display(f"{indent}{number} {text}", caps.width, len(indent) + len(str(i)) + 2))
         if sign_in:
             print("  s. Check or restore sign-in")
         more = len(options) > page_size
@@ -318,10 +320,10 @@ def folders(cfg):
         name = root["name"]
         status = states.get("files:" + name, {})
         coverage = root.get("workstream") or root.get("product") or root.get("project") or "All approved work"
-        choices.append((" | ".join([name, locations.file(root["path"], plain=True),
+        choices.append((" | ".join([name,
                                      "Purpose: " + (root.get("purpose") or "unspecified"),
                                      "Coverage: " + coverage, "Status: " + status.get("status", "not collected"),
-                                     str(status.get("indexed", 0)) + " indexed"]), i))
+                                     str(status.get("indexed", 0)) + " indexed", locations.file(root["path"])]), i))
     choices.append(("Add a folder", None))
     while True:
         index = choose("Knowledge folders. Select a folder to change or remove it.", choices)

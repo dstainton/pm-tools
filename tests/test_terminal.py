@@ -48,12 +48,11 @@ class PipeTests(unittest.TestCase):
             self.assertNotIn(mark, self.text)
         self.assertNotIn("\033", self.text)
 
-    def test_headings_are_underlined(self):
+    def test_headings_are_distinct_without_rules(self):
         lines = self.text.splitlines()
-        at = lines.index("Weekly State-of-Product Report")
-        self.assertEqual(lines[at + 1], "=" * len(lines[at]))
-        at = lines.index("Needs attention")
-        self.assertEqual(lines[at + 1], "-" * len("Needs attention"))
+        for heading in ("WEEKLY STATE-OF-PRODUCT REPORT", "NEEDS ATTENTION"):
+            self.assertIn(heading, lines)
+            self.assertNotRegex(lines[lines.index(heading) + 1], r"^[-=]+$")
 
     def test_every_reference_keeps_its_address(self):
         self.assertIn("APS-1 <https://x.test/browse/APS-1> Secure exchange", self.text)
@@ -71,7 +70,7 @@ class PipeTests(unittest.TestCase):
         self.assertTrue(total.endswith("12        1"))
 
     def test_glyphs_go_when_the_console_cannot_draw_them(self):
-        self.assertIn("Not ready", self.text)
+        self.assertIn("NOT READY", self.text)
         self.assertNotIn("🔴", self.text)
 
     def test_bullets_nest(self):
@@ -198,7 +197,7 @@ class DetectionTests(unittest.TestCase):
         with self._env():
             terminal.show("## Done\n\n- [APS-1](https://x.test/browse/APS-1)", stream=out)
         self.assertEqual(out.getvalue(),
-                         "Done\n----\n\n  - APS-1 <https://x.test/browse/APS-1>\n")
+                         "DONE\n\n  - APS-1 <https://x.test/browse/APS-1>\n")
 
 
 if __name__ == "__main__":

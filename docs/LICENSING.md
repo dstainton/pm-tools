@@ -18,7 +18,7 @@ Co-author trailers also include variations of those names. Commit attribution al
 Confirm contributor provenance, employment or assignment obligations, tool terms, and permission for any imported material.
 Review the logo and trademarks separately. Decide explicitly whether and how branding and documentation may be reused.
 
-The package declares Requests, PyYAML, defusedxml, and pypdf as separately resolved dependencies.
+The package declares Requests, PyYAML, defusedxml, pypdf, keyring, and wcwidth as separately resolved dependencies.
 The package includes Python code, a settings template, and a PowerShell helper. The repository also contains
 prompt snapshots, test fixtures, and measurement files. No vendored library tree or model weights were found.
 Check provenance of those materials and review the exact versions, notices, and terms of dependencies, tools,

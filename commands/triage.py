@@ -172,21 +172,27 @@ def preview_for(kind, issue):
 
 
 def gather(cfg):
+    from core import progress
     opts = settings(cfg)
+    progress.start("Checking Jira identity for triage")
     try:
         me = sources.fetch_myself(cfg["jira"])
     except Exception:                              # noqa: BLE001
         me = {}
-    if cfg["jira"].get("_require_complete_keys") and not me.get("accountId"):
+    finally:
+        progress.finish()
+    from core import actions as history
+    if not isinstance(me, dict):
+        me = {}
+    cfg["_actor"] = history.account(me.get("accountId"))
+    if cfg["jira"].get("_require_complete_keys") and not cfg["_actor"]:
         sys.exit("Current Jira identity unavailable. Verify sign-in and list triage again.")
-    cfg["_actor"] = artifacts.digest(me["accountId"]) if me.get("accountId") else None
     cfg["_seen"] = {}
     cfg["_cleared"] = {}
     cfg["_signals"] = {}
     cfg["_memberships"] = {}
-    from core import actions as history
-    from core import progress
     streams = cfg.get("_workstreams") or []
+    observations = []
     items = []
     seen = 0
     for product, group in product_core.group_workstreams(cfg, streams):
@@ -206,6 +212,10 @@ def gather(cfg):
                 if issue["key"] == cfg.get("_verify_key"):
                     original = cfg["_original_stream"]
                     tagged = today_cmd._tag_issue(issue, original, product_core.resolve_product(cfg, original.get("product")))
+                tagged["_actor"] = cfg["_actor"]
+                observations.append(tagged)
+                if issue["key"] == cfg.get("_request_key"):
+                    history.check_request(cfg["_request"], tagged)
                 kind = classify(tagged, opts, me, cfg["jira"], cfg=cfg)
                 if (tagged.get("_daily_fields") and tagged.get("updated") and tagged.get("_record_id")
                         and not tagged.get("restricted")):
@@ -216,6 +226,9 @@ def gather(cfg):
                 cfg["_signals"][issue["key"]] = history.condition(tagged, kind)
                 items.append((KIND_RANK[kind], tagged, kind))
     progress.finish()
+    for key in history.reconcile_assignments(observations):
+        for field in ("_seen", "_signals", "_cleared"):
+            cfg[field].pop(key, None)
     items.sort(key=lambda row: (row[0], row[1].get("key") or ""))
     actions = []
     seen = set()
@@ -227,12 +240,10 @@ def gather(cfg):
         actions.append({
             "n": n,
             "key": issue["key"],
-            # Keep the legacy source fingerprint. The new completeness check is
-            # a separate precondition, not a Jira field.
-            "source": artifacts.digest([{k: v for k, v in issue.items() if k != "_daily_fields"},
-                                        me.get("accountId")]),
+            "source": history.source(issue, kind, triage=True, triage_account=me.get("accountId")),
             "revision": artifacts.digest([issue.get("_record_id"), issue.get("updated")]),
             "verified": bool(issue.get("_record_id") and issue.get("updated") and me.get("accountId")
+                             and (kind not in history.FOLLOW_UPS or issue.get("_assignment"))
                              and issue.get("_daily_fields") and not issue.get("restricted")),
             "summary": issue.get("summary") or "",
             "kind": kind,
@@ -240,7 +251,7 @@ def gather(cfg):
             "workstream": issue.get("workstream"),
             "url": issue.get("url"),
             "tags": today_cmd.need_tags(
-                issue, kind if kind in today_cmd.KIND_RANK else "unassigned",
+                issue, kind,
                 cfg=cfg),
             "description": describe(kind, issue),
             "preview": preview_for(kind, issue),
@@ -266,22 +277,28 @@ def render(actions, links=False, cfg=None, args=None):
         lines.append(
             f"  {action['n']:<2} "
             f"{render_core.issue_cell(action['key'], action.get('url'), 8, links)} "
-            f"{sources.short(action['summary'], 52)}")
+            f"{action['summary']}")
         if action.get("url") and not links:
             lines.append("     " + action["url"])
         lines.append(f"     {action['tags']}")
         lines.append(f"     {action['description']}")
         op = next_steps.scoped(args, f"triage --apply {action['n']}")
         command = next_steps.command(cfg or {}, op)
-        if not action.get("verified", True):
+        if not action.get("preview"):
+            lines.append("     Review only. No Jira change.")
+        elif not action.get("verified", True) or (cfg or {}).get("_review_only"):
             lines.append("     Unverified target. Check access before acting.")
         elif (not (cfg or {}).get("_journey") and (cfg or {}).get("learn_commands", True)
               and command and os.path.isabs(settings(cfg or {})["state_file"])):
-            lines.append(f"     {command}")
-    if (cfg and not cfg.get("_journey") and cfg.get("learn_commands", True)
+            from core import terminal
+            lines.extend(["     Review this change before sending", "       " +
+                          terminal.emphasis(command, terminal.capabilities(args), command=True)])
+    if (cfg and not cfg.get("_journey") and not cfg.get("_review_only") and cfg.get("learn_commands", True)
+            and any(a.get("verified") and a.get("preview") for a in actions)
             and (not os.path.isabs(settings(cfg)["state_file"]) or not next_steps.command(cfg, "triage"))):
-        lines.append("Return to this folder, profile, and scope. For help with pm triage --apply, use pm help triage.")
-    return "\n".join(lines)
+        lines.append("Return to this folder, profile, and scope. Help with triage changes\n  pm help triage")
+    from core import terminal
+    return "\n".join(terminal.display(line, render_core.terminal_width()) for line in lines)
 
 
 def _verified(cfg, saved, n):
@@ -297,6 +314,7 @@ def _verified(cfg, saved, n):
     if not citations.is_issue_key(expected["key"]):
         sys.exit("Cannot verify this Jira key.")
     live = proposals.fresh(cfg)
+    live.update(_request_key=expected["key"], _request=expected)
     actions, _ = gather(live)
     proposals.check(live)
     if live.get("_verify_key") and set(live["_memberships"].get(expected["key"], [])) != live["_action_members"]:
@@ -304,6 +322,8 @@ def _verified(cfg, saved, n):
     if saved.get("actor") and live.get("_actor") != saved["actor"]:
         sys.exit("Jira account changed. Review triage again.")
     rows = [row for row in actions if row["key"] == expected["key"]]
+    if not expected.get("preview"):
+        sys.exit("Review only. No Jira change prepared.")
     if "owner" not in saved and len(rows) == 1:
         # A pre-continuity proposal had no separate revision or field marker.
         legacy = dict(rows[0], n=n)
@@ -357,14 +377,15 @@ def run(cfg, args):
                 from core import locations
                 print(locations.link(key, render_core.browse_url(cfg, key), getattr(args, 'plain', False)), change)
         actions = [a for a in actions if history.disposition(cfg, record["actor"], a, record["signals"].get(a["key"])) == "outstanding"]
-        if not getattr(args, "journey", False) or not actions:
+        cfg["_review_only"] = not record["complete"]
+        if not getattr(args, "journey", False) or not actions or not cfg["_actor"]:
             print(render(actions, links=render_core.terminal_links()
                          and not render_core.plain_requested(args), cfg=cfg, args=args), flush=True)
         today_cmd.save_actions(path, record, expected=previous)
         history.settle(cfg, record, cfg["_seen"], today_cmd.settings(cfg)["state_file"])
         from core import locations
         print("\nActions saved to " + locations.file(path, getattr(args, "plain", False)))
-        return [dict(a, route="triage", choice="outstanding") for a in actions]
+        return [dict(a, route="triage", choice="outstanding") for a in actions] if cfg["_actor"] else []
     revision = resources.revision(path)
     if getattr(args, "selection", None):
         resources.check(path, args.selection)
@@ -378,7 +399,8 @@ def run(cfg, args):
     item = _verified(cfg, saved, n)
     actor = saved.get("actor") or today_cmd.daily_actor(cfg)
     history.reserve(cfg, actor, item)
-    print("Jira account", cfg["jira"].get("email"), "|", item.get("url"))
+    from core import locations
+    print("Jira account", cfg["jira"].get("email"), "|", locations.link(item["key"], item.get("url")))
     if item["kind"] in ("unassigned", "new-bug", "overdue"):
         print("Current values | " + item["tags"])
     preview = dict(item["preview"])

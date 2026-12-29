@@ -312,7 +312,7 @@ def build_parser():
                          help="Show all current findings, private follow-up text, "
                               "mentions and new bugs")
     p_today.add_argument("--json", action="store_true",
-                         help="Print the numbered actions as JSON")
+                         help="Print numbered actions as JSON. Review-only suggestions have a null preview")
     p_today.add_argument("--do", dest="number", type=int, help="Recheck and preview a saved daily action")
     p_today.set_defaults(func=today.run, needs_config=True)
 
@@ -484,7 +484,7 @@ def build_parser():
     p_triage = sub.add_parser("triage", parents=[help_opts, common, write_opts],
                               help="Queue of things waiting on a decision from you")
     p_triage.add_argument("--apply", type=int, metavar="N",
-                          help="Do the numbered triage action")
+                          help="Recheck a numbered proposal. Personal reviews have no Jira change")
     p_triage.set_defaults(func=triage.run, needs_config=True)
 
     p_refine = sub.add_parser("refine", parents=[help_opts, common, write_opts],
@@ -674,7 +674,7 @@ def build_parser():
         description="What changed since you last ran this: open decisions, "
                     "sprint membership, new backlog work, and decision, "
                     "risk, and ADR pages. Facts only, no model summary. "
-                    "The first run uses comments.report_days. "
+                    "The first run uses comments.report_days. Only a complete default save advances the comparison date. "
                     "--since and --sprint do not move that memory.")
     p_changes.add_argument("--since", metavar="YYYY-MM-DD",
                            help="Start of the window. Does not move the memory.")
@@ -946,6 +946,17 @@ def main():
 
 
 def _main(argv=None, *, journey=False, expected=None, selection=None):
+    from core import render
+    words = list(sys.argv[1:] if argv is None else argv)
+    options = words[:words.index("--")] if "--" in words else words
+    token = render.plain_mode.set(render.plain_mode.get() or "--plain" in options)
+    try:
+        return _dispatch(words, journey=journey, expected=expected, selection=selection)
+    finally:
+        render.plain_mode.reset(token)
+
+
+def _dispatch(argv, *, journey, expected, selection):
     configure_stdio()
     parser = build_parser()
     words = list(sys.argv[1:] if argv is None else argv)
@@ -1211,7 +1222,8 @@ def _configured(args, chosen, journey, expected):
         scope_bits.append("product " + ", ".join(names))
     if getattr(args, "workstream", None):
         scope_bits.append(", ".join(w["abbrev"] for w in selected))
-    if scope_bits and not result_json:
+    reports_scope = command in ("today", "changes") and not getattr(args, "number", None)
+    if scope_bits and not result_json and (not reports_scope or getattr(args, "json", False)):
         # Keep stdout to the JSON alone when a command prints JSON.
         print(f"(scope: {' / '.join(scope_bits)})\n",
               file=sys.stderr if getattr(args, "json", False) else sys.stdout)

@@ -322,7 +322,7 @@ class ReportingWindow(unittest.TestCase):
                 self.assertIn('resolved >= "2026-11-30"', query)
                 self.assertIn('resolved < "2026-12-16"', query)
             for text in (saved, shown.getvalue()):
-                updates = text.split("Updated and still open")[1].split("Still open")[0]
+                updates = text.upper().split("UPDATED AND STILL OPEN")[1].split("STILL OPEN")[0]
                 with self.subTest(activity=updates):
                     self.assertNotIn("ALT-5", updates)
                     self.assertIn("ALT-5", text)

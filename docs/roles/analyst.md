@@ -2,6 +2,8 @@
 
 To find gaps before the team estimates work, type `pm` and choose **Prepare for refinement**, then Routing. Use **Find another task** if needed.
 
+Check **Refinement gaps** in Today against the number retrieved per workstream. In Changes, an issue missing both an estimate and an Epic counts in both groups. Check decision status before treating a proposal as approved.
+
 ## Prepare for refinement
 
 Read the failed agreement beside each issue. For example, a two-point APP-17 exceeds a configured one-point maximum even if lint found nothing. An unreadable field needs verification. A suppressed lint recommendation can still leave a blocking criterion unmet. Check dependencies and estimates with the team.

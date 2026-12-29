@@ -32,7 +32,7 @@ def adf_doc(text):
 
 
 def preview(action):
-    """Print exactly what would be sent."""
+    """Keep authenticated account identifiers private in assignment previews."""
     method = action.get("method") or "PUT"
     path = action.get("path") or ""
     print(f"Would {method} {path}")
@@ -42,7 +42,12 @@ def preview(action):
     if action.get("description"):
         print(f"  {action['description']}")
     if action.get("body") is not None:
-        print("  " + json.dumps(action["body"], indent=2).replace("\n", "\n  "))
+        body = action["body"]
+        if action.get("kind") in ("unassigned", "new-bug") and isinstance(body, dict):
+            fields = body.get("fields") or {}
+            if "assignee" in fields:
+                body = dict(body, fields=dict(fields, assignee="Signed-in Jira account"))
+        print("  " + json.dumps(body, indent=2).replace("\n", "\n  "))
 
 
 def should_write(args, *, prompt="Send this to Jira? [Y] approves. [Enter] declines.\n"):

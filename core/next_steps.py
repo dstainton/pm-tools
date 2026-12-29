@@ -39,7 +39,8 @@ def suggest(cfg, purpose, operation):
     if example:
         if cfg.get("_journey"):
             purpose = "Optional next step. " + purpose
-        print(f"{purpose}\n  {example}")
+        from core import terminal
+        print(purpose + "\n  " + terminal.emphasis(example, terminal.capabilities(), command=True))
     elif paths.depends_on_folder(cfg):
         print(f"{purpose}. Return to the original folder with this profile. "
               "Storage is relative. Check the saved item there before acting.")
@@ -47,15 +48,32 @@ def suggest(cfg, purpose, operation):
         print(f"{purpose} with the same profile and scope. Use pm help for syntax.")
 
 
-def scoped(args, operation):
+def scoped(args, operation, *, retry=False, period=False, policy=True):
     """Carry the selected daily scope and read policy into a related read."""
-    for key in ("product", "workstream"):
+    if retry:
+        operation += " --refresh"
+    keys = ("product", "workstream") + (("since", "sprint") if period else ())
+    for key in keys:
         value = getattr(args, key, None)
         if value is not None:
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.,/-]*", value):
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _:.,/-]*", value):
                 return None
             operation += f" --{key} '{value}'"
+    if retry or not policy:
+        return operation
     for key in ("cached", "refresh"):
         if getattr(args, key, False):
             operation += " --" + key
     return operation
+
+
+def recovery(cfg, purpose, operation):
+    """Keep the recovery instruction when teaching is off or replay is unsafe."""
+    from core import terminal
+    lines = [purpose]
+    example = command(cfg, operation, portable=True)
+    if example and cfg.get("learn_commands", True) and not cfg.get("_scheduled"):
+        lines.append("  " + terminal.emphasis(example, terminal.capabilities(), command=True))
+    elif not example:
+        lines.append("Use the original folder, profile, and selection.")
+    return lines

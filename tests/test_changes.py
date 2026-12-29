@@ -138,7 +138,7 @@ class RecordTests(unittest.TestCase):
                  "status": "Proposed"}
         self.assertEqual(changes.classify_record(entry), "record")
 
-    def test_quiet_morning_is_one_line(self):
+    def test_quiet_morning_has_status_and_no_empty_groups(self):
         text = changes.render({
             "label": "since 2026-11-20",
             "generated": "2026-12-01",
@@ -147,8 +147,9 @@ class RecordTests(unittest.TestCase):
             "epics": [], "demand": [], "demand_count": 0,
             "no_epic": 0, "no_estimate": 0, "unclaimed": 0,
         })
-        self.assertIn("Nothing changed. 0 waiting, 0 sprint, 0 new demand, 0 records, 0 pages.", text)
-        self.assertNotIn("## ", text)
+        self.assertIn("Nothing changed in the checked period.", text)
+        self.assertEqual([line for line in text.splitlines() if line.startswith("## ")], ["## Catch-up status"])
+        self.assertNotIn("0 pages", text)
 
 
 def _cfg(folder):
@@ -232,7 +233,8 @@ class GatherTests(unittest.TestCase):
         self.assertIn("No Epic", text)
         self.assertIn("No estimate", text)
         self.assertIn("Future sprint", text)
-        self.assertIn("match no workstream", text)
+        self.assertIn("Without a matching workstream", text)
+        self.assertIn(f"{payload['unclaimed']} new issues match no workstream.", text)
         self.assertEqual(text.count("Audit export"), 2)
 
     def test_another_workstream_is_not_called_unclaimed(self):

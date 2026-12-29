@@ -8,7 +8,7 @@ The first run uses `comments.report_days` and does not treat the open
 sprint, or the whole backlog, as new.
 """
 
-from core import artifacts
+from core import artifacts, locations, next_steps
 from core import resources
 from core.diagnostics import explain
 import datetime as dt
@@ -44,8 +44,8 @@ def _issue_line(issue):
     return shown or key
 
 
-def _prefix(item, several):
-    if several and item.get("workstream"):
+def _prefix(item):
+    if item.get("workstream"):
         return f"{item['workstream']}: "
     return ""
 
@@ -139,12 +139,13 @@ def record_sentence(entry, bucket):
     was = (entry.get("status_was") or "").strip()
     if bucket == "waiting" and kind == "risk":
         if entry.get("was_high") is False and not (entry.get("change") == "new" or entry.get("is_new")):
-            return f"{title}. High. Was not high.{summary}"
-        return f"{title}. High.{summary}"
+            return f"Risk: {title}. {status}. High. Was not high.{summary}"
+        return f"Risk: {title}. {status}. High.{summary}"
     if bucket == "waiting":
         state = status or "Open"
-        return f"{title}. {state}.{summary}"
+        return f"Decision: {title}. {state}.{summary}"
     new = entry.get("change") == "new" or bool(entry.get("is_new"))
+    kind = "architecture decision" if kind == "adr" else kind
     name = f"New {kind}" if new else kind.capitalize()
     if not status:
         state = "Status not recorded"
@@ -319,7 +320,7 @@ def gather(cfg, window, previous):
             if sid and sid in prev_goals and (prev_goals.get(sid) or "") != goal:
                 goal_changes.append({
                     "workstream": ws.get("abbrev") or "",
-                    "name": sprint.get("name") or "Sprint",
+                    "name": locations.sprint(cfg, sprint, markdown=True),
                     "goal": goal,
                 })
             if sid:
@@ -443,6 +444,9 @@ def gather(cfg, window, previous):
         "explicit": explicit,
         "label": label,
         "generated": dt.date.today().isoformat(),
+        "period": f"{start} to {end}",
+        "scope": ", ".join("/".join(filter(None, (ws.get("product"), ws.get("abbrev")))) for ws in streams),
+        "coverage": f"{len(streams)} workstreams, {len(found)} register sections",
         "created": created,
         "pulled": pulled,
         "left": left,
@@ -453,7 +457,7 @@ def gather(cfg, window, previous):
         "no_epic": no_epic,
         "no_estimate": no_estimate,
         "unclaimed": unclaimed,
-        "current_registers": [line for record in found
+        "current_registers": [_current_line(record, line) for record in found
                               for line in report_render.current_register_lines(record, "pm")],
         "waiting": waiting,
         "records": records,
@@ -464,7 +468,7 @@ def gather(cfg, window, previous):
         "high": high_out,
         "page_status": status_out,
         "registers": registers.saved_memory(cfg, found),
-        "errors": errors + (["Incomplete Jira or Confluence results. Check access and limits, then retry with --refresh."]
+        "errors": errors + (["Incomplete Jira or Confluence results. Some results may be missing."]
                             if limits or cfg.get("_dropped_content_types") else []),
     }
 
@@ -497,14 +501,10 @@ def _unclaimed(cfg, projects, start, claimed, through=None):
     return count
 
 
-def _many(payload):
-    names = set()
-    for key in ("created", "pulled", "left", "epics", "demand",
-                "waiting", "records", "pages", "goal_changes"):
-        for item in payload.get(key) or []:
-            if item.get("workstream"):
-                names.add(item["workstream"])
-    return len(names) > 1
+def _current_line(record, line):
+    scope = record.get("scope") or {}
+    where = scope.get("workstream") or scope.get("product") or "Team"
+    return "- " + where + " | " + line[2:]
 
 
 def _sorted_issues(items):
@@ -515,24 +515,18 @@ def _sorted_issues(items):
 def counts(payload):
     sprint_n = (len(payload.get("created") or [])
                 + len(payload.get("pulled") or [])
-                + len(payload.get("left") or [])
-                + len(payload.get("goal_changes") or []))
+                + len(payload.get("left") or []))
     demand_n = (len(payload.get("epics") or [])
                 + int(payload.get("demand_count") or 0)
                 + int(payload.get("unclaimed") or 0))
     return {
         "waiting": len(payload.get("waiting") or []),
         "sprint": sprint_n,
+        "goals": len(payload.get("goal_changes") or []),
         "demand": demand_n,
         "records": len(payload.get("records") or []),
         "pages": len(payload.get("pages") or []),
     }
-
-
-def _count_line(nums):
-    return (f"{nums['waiting']} waiting, {nums['sprint']} sprint, "
-            f"{nums['demand']} new demand, {nums['records']} records, "
-            f"{nums['pages']} pages.")
 
 
 def _demand_line(issue):
@@ -550,60 +544,71 @@ def _demand_line(issue):
 
 
 def render(payload):
-    """Markdown. Empty sections are left out. The counts line is always last."""
-    label = payload.get("label") or "since the last run"
-    if label[:1].islower():
-        label = label[:1].upper() + label[1:]
-    lines = [
-        "# Changes",
-        f"_{label} · Generated {payload.get('generated') or dt.date.today().isoformat()}_",
-        "",
-    ]
-    if payload.get("explicit"):
-        lines.extend(["Activity uses dated Sprint changes, issue creation and latest document edits. "
-                      "Backlog placement, estimates and outstanding matters reflect current records. "
-                      "Earlier revisions and historical status are unverified.", ""])
-    for error in payload.get("errors") or []:
-        lines.append(f"Not saved. {error}")
-        lines.append("")
-    if payload.get("current_registers"):
-        lines.extend(["## Current register status across all dates", "",
-                      *payload["current_registers"], "", "## Changes in this period", ""])
+    """Recipient Markdown. Confirm local persistence separately, after commit."""
     nums = counts(payload)
-    closing = _count_line(nums)
+    errors = list(dict.fromkeys(payload.get("errors") or []))
+    label = payload.get("label") or "Since the last run"
+    lines = ["# Changes", "", "## Catch-up status", "",
+             f"{label} | Generated {payload.get('generated') or dt.date.today().isoformat()}"]
+    if payload.get("period"):
+        lines.append("Comparison period | " + payload["period"])
+    if payload.get("scope"):
+        lines.append("Selected work | " + payload["scope"])
+    if payload.get("coverage"):
+        lines.append("Checked | " + payload["coverage"])
+    if payload.get("cache"):
+        lines.append(payload["cache"])
+    if payload.get("explicit"):
+        lines.append("Activity uses dated sprint changes, issue creation, and latest document edits. "
+                     "Backlog placement, estimates, and outstanding matters reflect current records. "
+                     "Earlier revisions and historical status are unverified.")
+    if errors:
+        lines.extend(["", "Partial results. Other matters may still need attention.", *errors])
+    if errors or payload.get("explicit"):
+        lines.append("The comparison date stays unchanged.")
+    else:
+        lines.append("The comparison date advances only after a successful save.")
+    lines.append("")
+    if payload.get("current_registers") or nums["waiting"] or nums["records"] or nums["pages"]:
+        lines.extend(["## Decisions and risks", ""])
+    if payload.get("current_registers"):
+        lines.extend(["### Current register status across all dates", "",
+                      *payload["current_registers"], ""])
     if not any(nums.values()):
-        if payload.get("explicit"):
-            lines.append("No matching activity observed. " + closing)
-        elif not payload.get("errors"):
-            lines.append(f"Nothing changed. {closing}")
+        if errors:
+            lines.append("No period entries retrieved. Coverage incomplete.")
+        elif payload.get("explicit"):
+            lines.append("No matching activity observed.")
         else:
-            lines.append(closing)
-        lines.append("")
-        return "\n".join(lines)
-
-    several = _many(payload)
+            lines.append("Nothing changed in the checked period.")
+        return "\n".join(lines) + "\n"
 
     def block(title, rows, text_of):
         if not rows:
             return
-        lines.append(f"## {title}")
+        lines.append(f"### {title} ({len(rows)})")
         lines.append("")
         for item in _sorted_issues(rows):
-            lines.append(f"- {_prefix(item, several)}{text_of(item)}")
+            lines.append(f"- {_prefix(item)}{text_of(item)}")
         lines.append("")
 
     if payload.get("waiting"):
-        block("Waiting on you", payload["waiting"], lambda item: item.get("text") or "")
+        block("Waiting on you in this period", payload["waiting"], lambda item: item.get("text") or "")
+
+    block("Decisions and risks in this period", payload.get("records") or [], lambda item: item["text"])
+    block("Additional document changes", payload.get("pages") or [], lambda item: item["text"])
 
     commitment = (payload.get("goal_changes") or payload.get("created")
                   or payload.get("pulled") or payload.get("left"))
     if commitment:
-        lines.append("## The commitment")
+        lines.append("## Sprint changes")
+        if nums["sprint"]:
+            lines.extend(["", f"{nums['sprint']} sprint entries. An issue can appear in several groups or workstreams."])
         lines.append("")
         for change in payload.get("goal_changes") or []:
             goal = change.get("goal") or "(empty)"
             lines.append(
-                f"- {_prefix(change, several)}Sprint Goal changed for "
+                f"- {_prefix(change)}Sprint Goal changed for "
                 f"{change.get('name') or 'the sprint'}: \"{goal}\"."
             )
         if payload.get("goal_changes"):
@@ -611,23 +616,23 @@ def render(payload):
         def group(title, rows):
             if not rows:
                 return
-            lines.append(f"{title}:")
+            lines.append(f"### {title} ({len(rows)})")
             lines.append("")
             for item in _sorted_issues(rows):
-                lines.append(f"- {_prefix(item, several)}{_issue_line(item)}")
+                lines.append(f"- {_prefix(item)}{_issue_line(item)}")
             lines.append("")
         group("Created in the sprint", payload.get("created") or [])
-        group("Pulled into the sprint", payload.get("pulled") or [])
-        group("Left the sprint", payload.get("left") or [])
+        group("Added from existing work", payload.get("pulled") or [])
+        group("Removed from the sprint", payload.get("left") or [])
 
     if payload.get("epics") or payload.get("demand_count") or payload.get("unclaimed"):
-        lines.append("## New demand")
+        lines.append("## New work")
         lines.append("")
         if payload.get("epics"):
-            lines.append("New Epics:")
+            lines.append(f"### New Epics ({len(payload['epics'])})")
             lines.append("")
             for item in _sorted_issues(payload["epics"]):
-                lines.append(f"- {_prefix(item, several)}{_issue_line(item)}")
+                lines.append(f"- {_prefix(item)}{_issue_line(item)}")
             lines.append("")
         count = int(payload.get("demand_count") or 0)
         if count:
@@ -639,21 +644,19 @@ def render(payload):
             if payload.get("no_estimate"):
                 n = payload["no_estimate"]
                 sentence += f" {n} {'has' if n == 1 else 'have'} no estimate."
-            lines.append(sentence)
+            lines.extend(["### Backlog or future sprint", "", sentence])
+            lines.append("Only issues missing an estimate or Epic are listed below. An issue can lack both.")
             lines.append("")
             for item in _sorted_issues(payload.get("demand") or []):
-                lines.append(f"- {_prefix(item, several)}{_demand_line(item)}")
+                lines.append(f"- {_prefix(item)}{_demand_line(item)}")
             lines.append("")
         if payload.get("unclaimed"):
             n = payload["unclaimed"]
             noun = "issue" if n == 1 else "issues"
-            lines.append(f"{n} new {noun} match no workstream.")
+            lines.extend(["### Without a matching workstream", "",
+                          f"{n} new {noun} match no workstream." if n != 1 else "One new issue has no matching workstream."])
             lines.append("")
 
-    block("The record", payload.get("records") or [], lambda item: item.get("text") or "")
-    block("Pages that matter", payload.get("pages") or [], lambda item: item.get("text") or "")
-    lines.append(closing)
-    lines.append("")
     return "\n".join(lines)
 
 
@@ -700,22 +703,53 @@ def run(cfg, args):
         if project and project not in projects:
             projects.append(project)
     try:
+        progress.start("Checking the comparison period", hold=True)
         resolved = periods.resolve(
             cfg, args, default_start=last, default_days=days, projects=projects)
     except periods.WindowError as exc:
+        progress.finish()
         sys.exit(str(exc))
     try:
         if resolved.get("sprint_id"):
-            resolved["label"] = periods.describe(resolved)
+            sprint = dict(id=resolved["sprint_id"], name=resolved["label"])
+            resolved["label"] = periods.describe(dict(resolved, label=locations.sprint(cfg, sprint, markdown=True)))
         payload = gather(cfg, resolved, previous)
+        cache = cfg.get("_fetch_cache")
+        if cache and cache.mode == "cached":
+            payload["cache"] = "Cached operational results may be stale."
+        elif cache and cache.mode == "default":
+            payload["cache"] = f"Operational results may be up to {cache.ttl_seconds} seconds old."
     except Exception as exc:
         progress.finish()
-        sys.exit(f"pm changes failed while reading: {explain(exc)}")
-    progress.finish()
+        print("Read failed. Previous comparison unchanged.", explain(exc), file=sys.stderr)
+        retry = next_steps.scoped(args, "changes", retry=True, period=True)
+        for purpose, op in (("Check access and limits.", "doctor"), ("Retry this comparison.", retry)):
+            print(*next_steps.recovery(cfg, purpose, op), sep="\n", file=sys.stderr)
+        sys.exit("No new catch-up report.")
+    finally:
+        progress.finish()
     text = render(payload)
-    out_path = output.place(
-        cfg, f"changes_{dt.date.today().isoformat()}.md",
-        getattr(args, "out", None))
+    try:
+        return _save(cfg, args, payload, resolved, previous, path, expected, text)
+    except (KeyboardInterrupt, SystemExit, OSError):
+        progress.finish()
+        print("Check the report folder and comparison date before retrying this selection.", file=sys.stderr)
+        retry = next_steps.scoped(args, "changes", retry=True, period=True)
+        print(*next_steps.recovery(cfg, "After checking for a retained copy, retry if needed.", retry),
+              sep="\n", file=sys.stderr)
+        raise
+
+
+def _save(cfg, args, payload, resolved, previous, path, expected, text):
+    progress.start("Preparing the catch-up file", hold=True)
+    try:
+        out_path = output.place(
+            cfg, f"changes_{dt.date.today().isoformat()}.md",
+            getattr(args, "out", None))
+    except (OSError, KeyboardInterrupt, SystemExit):
+        progress.finish()
+        print("Could not prepare the folder. No new report. Comparison date unchanged.", file=sys.stderr)
+        raise
     advance = not resolved.get("explicit") and not payload.get("errors")
     token = dt.datetime.now(dt.timezone.utc).isoformat()
     snapshot = dict(_memory(payload, previous), _comparison_id=token) if advance else None
@@ -723,8 +757,25 @@ def run(cfg, args):
                          path, expected, snapshot, comparisons={"changes": token}) as out_path:
         with output.required_file(out_path, path) as fh:
             fh.write(text)
-        terminal.show(text, args)
+        progress.finish()
+        screen = text.partition("\n")[2]
+        if payload.get("errors"):
+            retry = next_steps.scoped(args, "changes", retry=True, period=True)
+            steps = next_steps.recovery(cfg, "Check access and source limits.", "doctor")
+            steps += next_steps.recovery(cfg, "Refresh this comparison after checking access.", retry)
+            status, boundary, body = screen.partition("\n## ")
+            terminal.show(status, args)
+            print(*steps, sep="\n")
+            if boundary:
+                terminal.show(boundary + body, args)
+        else:
+            terminal.show(screen, args)
         sys.stdout.flush()
-    print("Catch-up comparison saved for this scope." if advance else "Previous catch-up comparison unchanged.")
-    from core import locations
-    print("\nDone. Changes written to: " + locations.file(out_path, getattr(args, "plain", False)))
+    print("\nSAVED REPORT")
+    label = "Partial report" if payload.get("errors") else "Report"
+    print(label + " saved | " + locations.file(out_path, getattr(args, "plain", False)))
+    if advance:
+        print("Catch-up comparison saved for this scope. Comparison date " + snapshot["_through"] + ".")
+    else:
+        reason = "Partial coverage." if payload.get("errors") else "You selected an explicit period."
+        print("Previous catch-up comparison unchanged. " + reason)

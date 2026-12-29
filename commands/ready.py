@@ -223,7 +223,7 @@ def build_markdown(cfg, results, deep, reminders=None, gaps=None):
             lines.append("| Issue | Type | Blocking gaps | Link |")
             lines.append("|-------|------|---------------|------|")
             for v in not_ready:
-                title = sources.short(v["title"], 55).replace("|", "\\|")
+                title = (v["title"] or "").replace("|", "\\|")
                 gap_text = "; ".join(f"{f['criterion']}: {f['reason']}"
                                      for f in v["failed"]).replace("|", "\\|")
                 lines.append(f"| {v['key']}: {title} | {v['type']} | "
@@ -234,7 +234,7 @@ def build_markdown(cfg, results, deep, reminders=None, gaps=None):
             lines.append("### 🟢 Ready")
             lines.append("")
             for v in ready:
-                title = sources.short(v["title"], 70)
+                title = v["title"] or ""
                 note = ""
                 if v["advisory"]:
                     note = (f" _(advisory: "
