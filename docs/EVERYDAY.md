@@ -53,7 +53,11 @@ For another verified assignee, review the suggested comment before approving it.
 
 ### Catch up after time away
 
-Start with **Catch-up status**. Check the selected work and period. Read current decisions and risks across all dates separately from changes in the period. A newly found proposal still needs a decision. Sprint entry counts include repeated issues across movements and workstreams. Under **New work**, the backlog and future sprint list shows exceptions. An issue missing both an Epic and an estimate appears once per matching workstream.
+Start with **Catch-up status**. Check the comparison period, selected work, and coverage. Read **Limitations** before interpreting the results. For partial results, **Recovery options** offers checks and a retry for the same selection. These commands appear only in the terminal.
+
+Under **Decisions and risks**, read current register entries across all dates separately from changes in the period. A newly found proposal still needs a decision.
+
+Under **Sprint changes**, each issue key appears beside its workstream and summary. Wrapped lines continue under the summary. Counts include repeated issues across movements and workstreams. Under **New work**, the backlog and future sprint list shows exceptions. An issue missing both an Epic and an estimate appears once per matching workstream.
 
 Check **Saved report** for the actual file and comparison result. A partial file can be useful while the previous date stays in place. An explicit start or sprint also leaves that date alone. After an interruption, inspect any retained copy privately, check storage and access, and verify the date. Retry the same selection, for example
 

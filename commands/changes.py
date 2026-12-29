@@ -446,7 +446,8 @@ def gather(cfg, window, previous):
         "generated": dt.date.today().isoformat(),
         "period": f"{start} to {end}",
         "scope": ", ".join("/".join(filter(None, (ws.get("product"), ws.get("abbrev")))) for ws in streams),
-        "coverage": f"{len(streams)} workstreams, {len(found)} register sections",
+        "coverage": ", ".join((markdown.count_phrase(len(streams), "workstream"),
+                               markdown.count_phrase(len(found), "register section"))),
         "created": created,
         "pulled": pulled,
         "left": left,
@@ -529,7 +530,7 @@ def counts(payload):
     }
 
 
-def _demand_line(issue):
+def _notes(issue):
     notes = []
     if issue.get("future"):
         notes.append("Future sprint")
@@ -537,105 +538,158 @@ def _demand_line(issue):
         notes.append("No Epic")
     if issue.get("missing_points"):
         notes.append("No estimate")
-    line = _issue_line(issue)
-    if notes:
-        line += ". " + ". ".join(notes)
-    return line
+    return notes
+
+
+def _status(payload):
+    label = payload.get("label") or "Since the last run"
+    lines = [f"Generated {payload.get('generated') or dt.date.today().isoformat()} | {label}"]
+    for key, title in (("period", "Comparison period"), ("scope", "Selected work"), ("coverage", "Checked")):
+        if payload.get(key):
+            lines.append(f"{title} | {payload[key]}")
+    if payload.get("cache"):
+        lines.append(payload["cache"])
+    return lines
+
+
+def _limitations(payload):
+    lines = []
+    if payload.get("explicit"):
+        lines.extend(["Activity uses dated sprint changes, issue creation, and latest document edits.",
+                      "Backlog placement, estimates, and outstanding matters reflect current records.",
+                      "Earlier revisions and historical status are unverified."])
+    if payload.get("errors"):
+        lines.append("Partial results. Other matters may still need attention.")
+        lines.extend(dict.fromkeys(payload["errors"]))
+    return lines
+
+
+def _comparison(payload):
+    if payload.get("errors") or payload.get("explicit"):
+        return "The comparison date stays unchanged."
+    return "The comparison date advances only after a successful save."
 
 
 def render(payload):
     """Recipient Markdown. Confirm local persistence separately, after commit."""
-    nums = counts(payload)
-    errors = list(dict.fromkeys(payload.get("errors") or []))
-    label = payload.get("label") or "Since the last run"
-    lines = ["# Changes", "", "## Catch-up status", "",
-             f"{label} | Generated {payload.get('generated') or dt.date.today().isoformat()}"]
-    if payload.get("period"):
-        lines.append("Comparison period | " + payload["period"])
-    if payload.get("scope"):
-        lines.append("Selected work | " + payload["scope"])
-    if payload.get("coverage"):
-        lines.append("Checked | " + payload["coverage"])
-    if payload.get("cache"):
-        lines.append(payload["cache"])
-    if payload.get("explicit"):
-        lines.append("Activity uses dated sprint changes, issue creation, and latest document edits. "
-                     "Backlog placement, estimates, and outstanding matters reflect current records. "
-                     "Earlier revisions and historical status are unverified.")
-    if errors:
-        lines.extend(["", "Partial results. Other matters may still need attention.", *errors])
-    if errors or payload.get("explicit"):
-        lines.append("The comparison date stays unchanged.")
-    else:
-        lines.append("The comparison date advances only after a successful save.")
-    lines.append("")
-    if payload.get("current_registers") or nums["waiting"] or nums["records"] or nums["pages"]:
-        lines.extend(["## Decisions and risks", ""])
-    if payload.get("current_registers"):
-        lines.extend(["### Current register status across all dates", "",
-                      *payload["current_registers"], ""])
-    if not any(nums.values()):
-        if errors:
-            lines.append("No period entries retrieved. Coverage incomplete.")
-        elif payload.get("explicit"):
-            lines.append("No matching activity observed.")
-        else:
-            lines.append("Nothing changed in the checked period.")
-        return "\n".join(lines) + "\n"
+    lines = ["# Changes", "", "## Catch-up status", "", *_status(payload)]
+    limits = _limitations(payload)
+    if limits:
+        lines.extend(["", *("- " + line for line in limits), ""])
+    lines.extend([_comparison(payload), "", *_body(payload)])
+    return "\n".join(lines)
 
-    def block(title, rows, text_of):
+
+def _issue_rows(rows, caps, exceptions=False):
+    """Keep the key with its summary. Put plain addresses below it, as in Today."""
+    rows = _sorted_issues(rows)
+    if caps is None:
+        for item in rows:
+            notes = _notes(item) if exceptions else []
+            yield "- " + _prefix(item) + ". ".join([_issue_line(item), *notes])
+        return
+
+    scopes = [terminal.safe_text(item.get("workstream") or "") for item in rows]
+    scope_width = max(map(terminal._width, scopes), default=0)
+    key_width = max([8] + [len(item.get("key") or "") for item in rows])
+    for item, scope in zip(rows, scopes):
+        key = terminal.safe_text(item.get("key") or "")
+        url = terminal.safe_text(item.get("url") or "")
+        prefix = "    " + markdown.issue_cell(key, url, key_width, caps.links) + " "
+        if scope_width and (not caps.width or key_width + scope_width + 20 <= caps.width):
+            prefix += scope + " " * (scope_width - terminal._width(scope)) + " | "
+            scope = ""
+        indent = " " * terminal._width(prefix)
+        summary = terminal.safe_text(item.get("summary") or "")
+        yield terminal.display(prefix + summary, caps.width, len(indent)).rstrip()
+        details = ([scope] if scope else []) + (_notes(item) if exceptions else [])
+        if details:
+            yield terminal.display(indent + " | ".join(details), caps.width)
+        if url and not caps.links:
+            yield indent + url
+
+
+def _body(payload, caps=None):
+    """Keep the same sections, counts, and entries on screen and in Markdown."""
+    nums = counts(payload)
+    lines = []
+
+    def heading(title, level=2):
+        if lines and lines[-1] and (caps is None or level == 2):
+            lines.append("")
+        if caps is None:
+            lines.extend(["#" * level + " " + title, ""])
+        else:
+            lines.append(terminal.display("  " * (level - 2) + title.upper(), caps.width))
+
+    def paragraph(text, indent="  "):
+        lines.append(text if caps is None else terminal.wrap_line(terminal.safe_text(text), caps, indent))
+
+    def bullet(text):
+        if caps is None:
+            lines.append("- " + text)
+        else:
+            shown = terminal.render_line(terminal.safe_text(text), caps)
+            lines.extend(markdown.hanging("- ", shown, "    ", caps.width))
+
+    def group(title, rows, issues=False):
         if not rows:
             return
-        lines.append(f"### {title} ({len(rows)})")
+        heading(f"{title} ({len(rows)})", 3)
+        if issues:
+            lines.extend(_issue_rows(rows, caps))
+        else:
+            for item in _sorted_issues(rows):
+                bullet(_prefix(item) + (item.get("text") or ""))
         lines.append("")
-        for item in _sorted_issues(rows):
-            lines.append(f"- {_prefix(item)}{text_of(item)}")
+
+    if payload.get("current_registers") or nums["waiting"] or nums["records"] or nums["pages"]:
+        heading("Decisions and risks")
+    if payload.get("current_registers"):
+        heading("Current register status across all dates", 3)
+        for row in payload["current_registers"]:
+            bullet(row.removeprefix("- "))
         lines.append("")
+    if not any(nums.values()):
+        if payload.get("errors"):
+            paragraph("No period entries retrieved. Coverage incomplete.")
+        elif payload.get("explicit"):
+            paragraph("No matching activity observed.")
+        else:
+            paragraph("Nothing changed in the checked period.")
+        return lines + [""]
 
-    if payload.get("waiting"):
-        block("Waiting on you in this period", payload["waiting"], lambda item: item.get("text") or "")
+    group("Waiting on you in this period", payload.get("waiting"))
+    group("Decisions and risks in this period", payload.get("records"))
+    group("Additional document changes", payload.get("pages"))
 
-    block("Decisions and risks in this period", payload.get("records") or [], lambda item: item["text"])
-    block("Additional document changes", payload.get("pages") or [], lambda item: item["text"])
-
-    commitment = (payload.get("goal_changes") or payload.get("created")
-                  or payload.get("pulled") or payload.get("left"))
-    if commitment:
-        lines.append("## Sprint changes")
+    if nums["goals"] or nums["sprint"]:
+        heading("Sprint changes")
         if nums["sprint"]:
-            lines.extend(["", f"{nums['sprint']} sprint entries. An issue can appear in several groups or workstreams."])
-        lines.append("")
+            entries = markdown.count_phrase(nums["sprint"], "sprint entry", "sprint entries")
+            paragraph(f"{entries}. An issue can appear in several groups or workstreams.")
+            lines.append("")
         for change in payload.get("goal_changes") or []:
             goal = change.get("goal") or "(empty)"
-            lines.append(
-                f"- {_prefix(change)}Sprint Goal changed for "
-                f"{change.get('name') or 'the sprint'}: \"{goal}\"."
-            )
-        if payload.get("goal_changes"):
+            name = change.get("name") or "the sprint"
+            if caps is None:
+                bullet(f'{_prefix(change)}Sprint Goal changed for {name}: "{goal}".')
+            else:
+                paragraph(f"{_prefix(change)}Sprint goal changed for {name}")
+                clean = "\n".join(terminal.safe_text(line) for line in goal.splitlines())
+                lines.extend(markdown.goal_lines(clean, caps.width))
+        if nums["goals"]:
             lines.append("")
-        def group(title, rows):
-            if not rows:
-                return
-            lines.append(f"### {title} ({len(rows)})")
-            lines.append("")
-            for item in _sorted_issues(rows):
-                lines.append(f"- {_prefix(item)}{_issue_line(item)}")
-            lines.append("")
-        group("Created in the sprint", payload.get("created") or [])
-        group("Added from existing work", payload.get("pulled") or [])
-        group("Removed from the sprint", payload.get("left") or [])
+        group("Created in the sprint", payload.get("created"), issues=True)
+        group("Added from existing work", payload.get("pulled"), issues=True)
+        group("Removed from the sprint", payload.get("left"), issues=True)
 
-    if payload.get("epics") or payload.get("demand_count") or payload.get("unclaimed"):
-        lines.append("## New work")
-        lines.append("")
-        if payload.get("epics"):
-            lines.append(f"### New Epics ({len(payload['epics'])})")
-            lines.append("")
-            for item in _sorted_issues(payload["epics"]):
-                lines.append(f"- {_prefix(item)}{_issue_line(item)}")
-            lines.append("")
+    if nums["demand"]:
+        heading("New work")
+        group("New Epics", payload.get("epics"), issues=True)
         count = int(payload.get("demand_count") or 0)
         if count:
+            heading("Backlog or future sprint", 3)
             noun = "issue" if count == 1 else "issues"
             sentence = f"{count} new {noun} in the backlog or a future sprint."
             if payload.get("no_epic"):
@@ -644,20 +698,41 @@ def render(payload):
             if payload.get("no_estimate"):
                 n = payload["no_estimate"]
                 sentence += f" {n} {'has' if n == 1 else 'have'} no estimate."
-            lines.extend(["### Backlog or future sprint", "", sentence])
-            lines.append("Only issues missing an estimate or Epic are listed below. An issue can lack both.")
+            paragraph(sentence, "    ")
+            paragraph("Only issues missing an estimate or Epic are listed below. An issue can lack both.", "    ")
             lines.append("")
-            for item in _sorted_issues(payload.get("demand") or []):
-                lines.append(f"- {_prefix(item)}{_demand_line(item)}")
-            lines.append("")
+            lines.extend(_issue_rows(payload.get("demand") or [], caps, exceptions=True))
+            if lines[-1]:
+                lines.append("")
         if payload.get("unclaimed"):
             n = payload["unclaimed"]
-            noun = "issue" if n == 1 else "issues"
-            lines.extend(["### Without a matching workstream", "",
-                          f"{n} new {noun} match no workstream." if n != 1 else "One new issue has no matching workstream."])
-            lines.append("")
+            heading("Without a matching workstream", 3)
+            paragraph(f"{n} new issues match no workstream." if n != 1 else
+                      "One new issue has no matching workstream.", "    ")
+    if lines and lines[-1]:
+        lines.append("")
+    return lines
 
-    return "\n".join(lines)
+
+def _show(cfg, args, payload):
+    """Keep local recovery inside the status section, before any findings."""
+    status = ["## Catch-up status", *("  " + terminal.safe_text(line) for line in _status(payload)),
+              "  " + _comparison(payload)]
+    terminal.show("\n".join(status), args)
+    caps = terminal.capabilities(args)
+    limits = _limitations(payload)
+    if limits:
+        print("\n  LIMITATIONS")
+        for line in limits:
+            print(*markdown.hanging("- ", terminal.safe_text(line), "    ", caps.width), sep="\n")
+    if payload.get("errors"):
+        print("\n  RECOVERY OPTIONS")
+        retry = next_steps.scoped(args, "changes", retry=True, period=True)
+        steps = next_steps.recovery(cfg, "Check access and source limits.", "doctor")
+        steps += next_steps.recovery(cfg, "Refresh this comparison after checking access.", retry)
+        for line in dict.fromkeys(steps):
+            print(terminal.display("    " + line, caps.width))
+    print("\n" + "\n".join(_body(payload, caps)).rstrip(), flush=True)
 
 
 def _memory(payload, previous):
@@ -758,24 +833,15 @@ def _save(cfg, args, payload, resolved, previous, path, expected, text):
         with output.required_file(out_path, path) as fh:
             fh.write(text)
         progress.finish()
-        screen = text.partition("\n")[2]
-        if payload.get("errors"):
-            retry = next_steps.scoped(args, "changes", retry=True, period=True)
-            steps = next_steps.recovery(cfg, "Check access and source limits.", "doctor")
-            steps += next_steps.recovery(cfg, "Refresh this comparison after checking access.", retry)
-            status, boundary, body = screen.partition("\n## ")
-            terminal.show(status, args)
-            print(*steps, sep="\n")
-            if boundary:
-                terminal.show(boundary + body, args)
-        else:
-            terminal.show(screen, args)
-        sys.stdout.flush()
+        _show(cfg, args, payload)
     print("\nSAVED REPORT")
     label = "Partial report" if payload.get("errors") else "Report"
-    print(label + " saved | " + locations.file(out_path, getattr(args, "plain", False)))
+    width = terminal.capabilities(args).width
+    saved = label + " saved | " + locations.file(out_path, getattr(args, "plain", False))
+    print(terminal.display("  " + saved, width))
     if advance:
-        print("Catch-up comparison saved for this scope. Comparison date " + snapshot["_through"] + ".")
+        result = "Catch-up comparison saved for this scope. Comparison date " + snapshot["_through"] + "."
     else:
         reason = "Partial coverage." if payload.get("errors") else "You selected an explicit period."
-        print("Previous catch-up comparison unchanged. " + reason)
+        result = "Previous catch-up comparison unchanged. " + reason
+    print(terminal.display("  " + result, width))

@@ -7,6 +7,7 @@ word. `--plain` and `NO_COLOR` drop glyphs and OSC 8 sequences.
 """
 
 import os
+import re
 import shutil
 import sys
 from contextvars import ContextVar
@@ -172,6 +173,26 @@ def hanging(marker, body, indent, width):
     from core import terminal
     prefix = indent + marker
     return terminal.display(prefix + (body or "").strip(), width, terminal._width(prefix)).splitlines()
+
+
+_GOAL_ITEM = re.compile(r"^(\d+)\.\s+(.*)$")
+_GOAL_INDENT = "    "
+
+
+def goal_lines(goal, width):
+    """One line per numbered goal, under the sprint name."""
+    lines = []
+    for raw in (goal or "").splitlines():
+        text = raw.strip()
+        if not text:
+            continue
+        match = _GOAL_ITEM.match(text)
+        if match:
+            lines.extend(hanging(
+                f"{match.group(1)}. ", match.group(2), _GOAL_INDENT, width))
+        else:
+            lines.extend(hanging("", text, _GOAL_INDENT, width))
+    return lines
 
 
 def run_prefix():
