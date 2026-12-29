@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import pm
-from commands import changes
+from commands import changes, maintenance
 from core import locations, next_steps, render, terminal
 from tests.test_changes import _cfg
 from tests.test_journeys import Journey
@@ -39,6 +39,18 @@ class Presentation(unittest.TestCase):
                 self.assertNotIn("\033", ref(line))
                 self.assertEqual(ref(line).count("<https:"), 2)
         self.assertEqual(ref(line).count("<https:"), 2)
+
+    def test_long_folder_address_keeps_the_purpose_together(self):
+        address = "file:///C:/Users/RUNNER~1/AppData/Local/Temp/tmp12345678/plans"
+        cfg = {"file_roots": [{"name": "Plans", "path": "plans"}]}
+        with patch.dict(os.environ, COLUMNS="80", NO_COLOR="1"), redirect_stdout(_Tty()) as out, \
+                patch.object(maintenance.health, "inspect", return_value={}), \
+                patch.object(locations, "file", return_value=locations.link("plans", address, plain=True)), \
+                patch.object(maintenance.setup, "_ask", return_value=""):
+            with self.assertRaises(maintenance.Back):
+                maintenance.folders(cfg)
+        self.assertIn("Purpose: unspecified", out.getvalue())
+        self.assertIn(address, out.getvalue())
 
     def test_retry_preserves_selection_and_learning_preference(self):
         parser = pm.build_parser()

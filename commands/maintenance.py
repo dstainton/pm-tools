@@ -320,10 +320,10 @@ def folders(cfg):
         name = root["name"]
         status = states.get("files:" + name, {})
         coverage = root.get("workstream") or root.get("product") or root.get("project") or "All approved work"
-        choices.append((" | ".join([name, locations.file(root["path"]),
+        choices.append((" | ".join([name,
                                      "Purpose: " + (root.get("purpose") or "unspecified"),
                                      "Coverage: " + coverage, "Status: " + status.get("status", "not collected"),
-                                     str(status.get("indexed", 0)) + " indexed"]), i))
+                                     str(status.get("indexed", 0)) + " indexed", locations.file(root["path"])]), i))
     choices.append(("Add a folder", None))
     while True:
         index = choose("Knowledge folders. Select a folder to change or remove it.", choices)
