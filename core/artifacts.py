@@ -268,6 +268,15 @@ def draft(cfg, args, path, kind, audience, period, checkpoint, expected, compari
                 state.save_state(checkpoint, comparison)
     except (OSError, SystemExit, KeyboardInterrupt) as error:
         # An interrupt after the atomic rename must not advise a second save.
+        if kind == "changes" and target and not rendering:
+            try:
+                committed = state.load_checkpoint(checkpoint).get("_comparison_id") == comparison["_comparison_id"]
+            except (SystemExit, OSError, AttributeError):
+                committed = None
+            if committed is not False:
+                print("Comparison saved before interruption." if committed else "Comparison could not be verified.",
+                      "Check the report and comparison date before retrying.", file=sys.stderr)
+                raise
         if kind == "report" and target and not rendering:
             pointer = folder(cfg) / ("item-" + digest(os.path.abspath(target)) + ".json")
             try:

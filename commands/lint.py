@@ -250,7 +250,7 @@ def build_markdown(cfg, results):
         lines.append("|-------|------|-------|---------|------|")
         for f in findings:
             msg = f["message"].replace("|", "\\|")
-            title = sources.short(f["title"], 60).replace("|", "\\|")
+            title = (f["title"] or "").replace("|", "\\|")
             lines.append(
                 f"| {f['key']}: {title} | {f['type']} | "
                 f"{render_core.severity_mark(f['severity'])} {f['rule']} | {msg} | "

@@ -11,6 +11,47 @@ def identity(cfg, actor, row):
                              row["key"], row["kind"]])
 
 
+FOLLOW_UPS = ("blocked", "untouched")
+
+
+def account(value):
+    """Match only opaque Jira account IDs in this profile's authenticated reads."""
+    return artifacts.digest(value) if isinstance(value, str) and value.strip() else None
+
+
+def source(issue, kind, *, triage_account=None, triage=False):
+    """Preserve the original fingerprint for proposals unrelated to follow-ups."""
+    evidence = dict(issue)
+    evidence.pop("_actor", None)
+    if kind not in FOLLOW_UPS:
+        evidence.pop("_assignment", None)
+    if triage:
+        evidence.pop("_daily_fields", None)
+        return artifacts.digest([evidence, triage_account])
+    return artifacts.digest(evidence)
+
+
+def follow_up(kind, issue):
+    if kind not in FOLLOW_UPS:
+        return None
+    assigned = issue.get("_assignment")
+    if assigned == "unassigned":
+        return None
+    if not assigned or not issue.get("_actor"):
+        return "Check the assignment and review the blocker." if kind == "blocked" else (
+            "Check the assignment and review progress.")
+    if assigned == issue["_actor"]:
+        return ("Review the blocker and the expected resolution date." if kind == "blocked"
+                else "Review progress and decide what to do next.")
+    return None
+
+
+def check_request(expected, issue):
+    advice = follow_up(expected["kind"], issue)
+    if advice:
+        sys.exit(advice + " No Jira change prepared.")
+
+
 def condition(issue, kind):
     """The reason for the suggestion, independent of title, fetch scope and write revision."""
     facts = [issue.get("_record_id"), kind, issue.get("due_date")]
@@ -20,7 +61,9 @@ def condition(issue, kind):
                              for link in issue.get("links") or [])])
     if kind == "mention":
         facts.append(issue.get("mention_comment"))
-    if kind in ("untouched", "new-bug"):
+    if kind in FOLLOW_UPS:
+        facts.append(issue.get("_assignment"))
+    elif kind == "new-bug":
         facts.append(issue.get("assignee"))
     return artifacts.digest(facts)
 
@@ -97,7 +140,8 @@ def generation(record):
 def entries(record):
     if record.get("generation") and record["generation"] != generation(record):
         sys.exit("Saved actions changed. Check the original profile and restore a verified copy.")
-    result = dict(record.get("retained", {}))
+    # Reconciliation changes status on these entries. Preserve the comparison snapshot.
+    result = {n: dict(item) for n, item in record.get("retained", {}).items()}
     context = {k: v for k, v in record.items() if k not in ("actions", "retained", "generation", "earlier")}
     for row in record.get("actions", []):
         key = str(row["n"])
@@ -216,7 +260,7 @@ def reconcile(previous, record, observations, allocate):
             changes[key] = "Rechecked"
         else:
             old["status"] = "replaced"
-            changes[key] = f"Replaces #{number}. {row['description']} → {new['description']} (issue facts changed)"
+            changes[key] = f"Replaces #{number}. {row['kind']} → {new['description']} (issue facts changed)"
     allocate([row for row in current.values() if row["n"] is None])
     record["retained"] = prior
     record["generation"] = generation(record)
@@ -299,7 +343,10 @@ def visible(cfg, record, actor):
         if (context.get("owner") != artifacts.profile(cfg) or context.get("actor") != actor
                 or not selected.intersection(streams(context, row)) or item["status"] in ("closed", "replaced")):
             continue
-        yield dict(row, checked=row.get("last_verified") or context["date"], available=bool(_usable(item, proof)),
+        if row["kind"] in FOLLOW_UPS and row.get("preview"):
+            # A saved request is historical. Do not repeat its target before live verification.
+            row = dict(row, description="Check the current assignment before requesting an update.")
+        yield dict(row, checked=row.get("last_verified") or context["date"], available=bool(row.get("preview") and _usable(item, proof)),
                    earlier=proof is not item,
                    review_scope=context["scope"], members=[w for w in streams(context, row) if w in selected],
                    observed=context.get("generated_at", ""), signal=context.get("signals", {}).get(row["key"]),

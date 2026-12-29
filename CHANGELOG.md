@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Today and Changes](docs/EVERYDAY.md#read-today-and-changes) show coverage first, preserve linked titles, and separate file saves from comparison updates. Today and triage keep self-directed follow-ups as personal reviews. Reassignment stops obsolete requests before sending.
+
 - Under review, [guided tasks](docs/JOURNEYS.md) group work by purpose, retain action numbers across reviews and reopen dated plans, briefs and update pairs. Separate settings control command display, working role and update audience.
 
 - A [workstream update](docs/JOURNEYS.md#prepare-an-update) excludes unrelated and unassigned product documents. Select the whole product to include general material. Prepare a fresh copy if an earlier draft’s workstream scope cannot be verified.

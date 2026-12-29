@@ -2,6 +2,8 @@
 
 To decide what needs attention before planning, type `pm` and choose **Review today’s priorities and follow-ups** or **Prepare for Sprint Planning**. Use **Find another task** for anything outside the first list. Each result returns you to the shell.
 
+Check **Status today** before acting. For your own blocked work, review the expected resolution date privately. In Changes, check current risks before the sprint entries. A partial file leaves the comparison date intact.
+
 ## Prepare for Sprint Planning
 
 Choose **Prepare for Sprint Planning**, then **Routing**. Read the candidates by Epic. A subtask can have a Story as its immediate parent. Review any unverified ancestry before relying on the grouping. A shared story counts once across the selection. An item can meet the team’s rules and still have an unresolved dependency. For example, APP-17 lacks an estimate and waits on an interface decision. Discuss that decision before making a commitment.

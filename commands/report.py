@@ -1074,6 +1074,7 @@ def run(cfg, args):
         sys.exit(str(exc))
 
     if window.get("sprint_id"):
+        sprint_name = window["label"]
         if privacy == "partner":
             cfg["_partner_private"] = {window["label"]}
             window["label"] = f"Activity from {window['start']} to {window['end']}"
@@ -1259,7 +1260,7 @@ def run(cfg, args):
         scope = ", ".join(starts or comparisons)
         report = report.replace("\n", f"\n\nWorkstreams | {scope}\n", 1)
         if window["sprint_id"]:
-            sprint = locations.sprint(cfg, {"id": window["sprint_id"], "name": "Sprint issues"}, markdown=True)
+            sprint = locations.sprint(cfg, {"id": window["sprint_id"], "name": sprint_name}, markdown=True)
             report = report.replace("\n", "\n" + sprint + "\n", 1)
     naming = dict(cfg)
     if getattr(args, "product", None) and not getattr(args, "workstream", None):

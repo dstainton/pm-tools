@@ -1047,6 +1047,13 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             out[-1]["_original_description"] = f.get("description")
             out[-1]["_record_id"] = iss.get("id")
             if cfg.get("_readiness"):
+                from core import actions
+                person = f.get("assignee")
+                out[-1]["_assignment"] = (
+                    "unassigned" if "assignee" in f and person is None
+                    else actions.account(person.get("accountId")) if isinstance(person, dict) else None)
+                if not out[-1]["_assignment"]:
+                    out[-1]["assignee"] = (person or {}).get("displayName") or "Assignment unknown"
                 out[-1]["_daily_fields"] = bool(
                     all(k in f for k in ("summary", "updated", "status", "assignee", "issuetype",
                                          "duedate", "labels", "components"))

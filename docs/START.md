@@ -83,7 +83,7 @@ If an explicit file is missing, restore its path. [Check the settings location](
 
 ## Start each day
 
-Choose **Review today’s priorities and follow-ups** in `pm`. Select scope, read the priorities, and check omissions. Choose **Review a saved daily action** later to inspect an exact change. Matching suggestions keep their numbers. Check the separate Today and triage lists. The direct read is `pm today --plain`.
+Choose **Review today’s priorities and follow-ups** in `pm`. Select scope, check **Status today**, and read due follow-ups. [Recognize review-only suggestions](EVERYDAY.md#personal-review-or-jira-change) before selecting a Jira change. Choose **Review a saved daily action** later to inspect an exact change. Matching suggestions keep their numbers. Check the separate Today and triage lists. The direct read is `pm today --plain`.
 
 ## Remember something
 

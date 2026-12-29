@@ -9,12 +9,15 @@ word. `--plain` and `NO_COLOR` drop glyphs and OSC 8 sequences.
 import os
 import shutil
 import sys
-import textwrap
+from contextvars import ContextVar
+
+
+plain_mode = ContextVar("plain_mode", default=False)
 
 
 def plain_requested(args=None):
     """True when the user asked for the labelled, glyph-free path."""
-    if os.environ.get("NO_COLOR"):
+    if os.environ.get("NO_COLOR") or plain_mode.get():
         return True
     return bool(getattr(args, "plain", False)) if args is not None else False
 
@@ -80,6 +83,8 @@ def terminal_links(stream=None):
     then print the address after the name.
     """
     stream = stream if stream is not None else sys.stdout
+    if plain_requested():
+        return False
     forced = os.environ.get("FORCE_HYPERLINK")
     if forced is not None and forced.strip() != "":
         return forced.strip() not in ("0", "false", "no")
@@ -164,18 +169,9 @@ def count_phrase(n, singular, plural=None):
 
 def hanging(marker, body, indent, width):
     """Wrap so the next line starts under the first word of the body."""
+    from core import terminal
     prefix = indent + marker
-    text = (body or "").strip()
-    full = prefix + text
-    room = (width - len(prefix)) if width else 0
-    if not text or not width or room < 8 or len(full) <= width:
-        return [full]
-    parts = textwrap.wrap(
-        text, width=room, break_long_words=False, break_on_hyphens=False)
-    if not parts:
-        return [full]
-    hang = " " * len(prefix)
-    return [prefix + parts[0]] + [hang + part for part in parts[1:]]
+    return terminal.display(prefix + (body or "").strip(), width, terminal._width(prefix)).splitlines()
 
 
 def run_prefix():

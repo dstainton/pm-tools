@@ -330,7 +330,7 @@ def _print_answer(data):
         else:
             print("Local search found no verified source to check.")
     if limited:
-        print("Open Change or update settings to connect a source." if not coverage else
+        print("Open Manage settings and connections to connect a source." if not coverage else
               "Choose Refresh sources to check approved information, or Repair access for help.")
     elif "REFERENCE" in data["next_action"] or "--limit" in data["next_action"]:
         print("Open the cited original and check its wording and date before relying on it.")

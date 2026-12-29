@@ -68,9 +68,9 @@ class Intentions(Journey):
         self.assertIn("Actions saved", self.visit("day", "1", ""))
         self.assertIn("Observed changes", self.visit("more", "changes", "1", ""))
         self.assertIn("Drafts in", self.visit("more", "refinement", "SDX"))
-        self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
+        self.assertIn("DISCUSS WITH THE TEAM", self.visible("more", "scrum", "1"))
         with patch.dict(os.environ, COLUMNS="60", NO_COLOR="1"):
-            self.assertIn("Discuss with the team", self.visible("more", "scrum", "1"))
+            self.assertIn("DISCUSS WITH THE TEAM", self.visible("more", "scrum", "1"))
         self.assertIn("Nothing was sent", self.visit("triage", "APS", "1", "n"))
         self.assertIn("Local AI draft", self.visit("overview", "1", ""))
         self.assertIn("Indexed leads", self.visit("more", "risks", "1"))

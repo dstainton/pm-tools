@@ -54,7 +54,7 @@ def notes(cfg, args, *, include_global=False):
     return [n for n in active if visible(n)]
 
 
-def snapshot(cfg, args):
+def snapshot(cfg, args, *, daily_coverage=None):
     """Use the original authorized settings, without operational membership caches."""
     topic = getattr(args, "topic", None)
     progress.start("Checking local topic evidence" if topic else "Checking knowledge freshness")
@@ -65,6 +65,16 @@ def snapshot(cfg, args):
             if not topic:
                 coverage = knowledge.status(db, cfg, knowledge_sources.configured(cfg))
                 refresh = knowledge.last_refresh(db)
+                if daily_coverage is not None:
+                    daily_coverage.update(coverage)
+                    dates = [f"{s} {str(v.get('last_complete') or v.get('started'))[:16]}"
+                             for s, v in coverage.items()
+                             if v.get("last_complete") or v["status"] == "complete" and v.get("started")]
+                    result = "Local knowledge | " + ("last verified UTC " + ", ".join(dates)
+                                                   if dates else "No verified scan date.")
+                    if refresh and refresh["result"] != "complete":
+                        result += " Last refresh " + refresh["result"] + "."
+                    return result
                 issues = [f"{s} {v['status']}" for s, v in coverage.items() if v["status"] != "complete"]
                 if refresh and refresh["result"] != "complete" and issues:
                     issues.append("last refresh " + refresh["result"])
@@ -138,7 +148,7 @@ def delivery(cfg, issues, already_shown=(), *, detail=False, link_label=None):
         if due and key not in already_shown:
             status = issue.get("status") or "status unknown"
             summary = issue.get("summary") or ""
-            dates.append(f"Due {due} | {key} ({status}) {summary[:70]}")
+            dates.append(f"Due {due} | {key} ({status}) {summary}")
         if "links" not in issue:
             gaps.append(key)
         for link in issue.get("links", []):
@@ -177,11 +187,13 @@ def delivery(cfg, issues, already_shown=(), *, detail=False, link_label=None):
 
 def daily(cfg, args, bundle, actions, knowledge_status):
     full = getattr(args, "all", False)
+    from core import locations
     lines = ["CURRENT MATTERS (read only)"]
+    limits = bundle.get("limitations", lines)
 
     def show(rows, count=2, target=lines):
         for row in rows if full else rows[:count]:
-            target.append("  " + knowledge_cli._safe(row))
+            target.append("  " + locations.safe_line(row))
         if not full and len(rows) > count:
             bundle["more_matters"] = True
             target.append(f"  {len(rows) - count} more.")
@@ -190,7 +202,7 @@ def daily(cfg, args, bundle, actions, knowledge_status):
     if not cfg.get("registers"):
         lines.append("  No registers configured.")
     elif cfg.get("_register_incomplete"):
-        lines.append("  Register coverage incomplete. Check missing or capped registers in Confluence.")
+        limits.append("  Register coverage incomplete. Check missing or capped registers in Confluence.")
     elif records:
         lines.append(f"  Checked {len(records)} register sections across all dates.")
     else:
@@ -209,24 +221,23 @@ def daily(cfg, args, bundle, actions, knowledge_status):
                     continue
                 label = "Outstanding" if state == "outstanding" else "Verify"
                 title = row.get("title") or "Untitled"
-                from core import locations
-                ref = locations.link(f"page {row['page_id']}", row.get("url"), plain=True)
+                ref = locations.link(title, row.get("url"))
                 if full:
-                    ref += f" v{row.get('version') or '?'}"
+                    ref += f" | page {row['page_id']} v{row.get('version') or '?'}"
                 from core import report_render
                 requested = report_render._marked_for(row, "leadership")
                 if requested:
                     label = "Leadership requested | " + label
                 current.append(((not requested, state == "unknown"), not row.get("high"),
                                 f"{label} {kind} ({status or 'status missing'}) | {where} | "
-                                f"{title if full else title[:65]} | {ref}"))
+                                f"{ref}"))
         show([line for _, _, line in sorted(current)])
     dates, links, warnings = delivery(cfg, bundle["open_items"], {a["key"] for a in actions},
                                       detail=full)
-    from core import locations
     linked = locations.issue_references(cfg, bundle["open_items"])
-    for group in (dates, links, warnings):
-        show([linked(line) for line in group])
+    limits.extend(warnings)
+    for group in (dates, links):
+        show([linked(knowledge_cli._safe(line)) for line in group])
     try:
         active = notes(cfg, args)
         follow = [n for n in active if n.get("follow_up")]
@@ -237,7 +248,7 @@ def daily(cfg, args, bundle, actions, knowledge_status):
             if not timing and not full:
                 continue
             rank, day, why = timing or (6, dt.date.max, f"Deferred to {n['review']}")
-            text = n["text"] if full else n["text"][:70] if sys.stdout.isatty() else "(text hidden in redirected output)"
+            text = knowledge_cli._safe(n["text"]) if full or sys.stdout.isatty() else "(text hidden in redirected output)"
             scope = n.get("workstream") or n.get("product")
             group = "Scoped reminders" if scope else "Global reminders"
             label = " | ".join(filter(None, (why, scope, f"Follow-up #{n['n']}", text)))
@@ -248,6 +259,7 @@ def daily(cfg, args, bundle, actions, knowledge_status):
                 reminders.append("  " + title)
                 show([row[-1] for row in sorted(rows)], target=reminders)
     except SystemExit:
-        lines.append("  Inbox unavailable. Check this profile’s inbox for recovery instructions.")
-    lines.extend(["  " + freshness(cfg), "  " + knowledge_status])
+        limits.append("  Inbox unavailable. Check this profile’s inbox for recovery instructions.")
+    if "limitations" not in bundle:
+        lines.extend(["  " + freshness(cfg), "  " + knowledge_status])
     return lines

@@ -538,7 +538,7 @@ class DailyTests(CliTestCase):
     def test_label_only_blocker_reaches_screen_and_file(self):
         shown = self.run_pm("daily", "-w", "SDX", "--plain", "--print")
         for text in (shown, self.read_output(r"daily_.*\.md")):
-            section = text.split("Confirmed blocker markers")[1].split("In progress now")[0]
+            section = text.upper().split("CONFIRMED BLOCKER MARKERS")[1].split("IN PROGRESS NOW")[0]
             self.assertIn("APS-11", section)
 
     def test_movement_and_work_in_progress(self):
@@ -915,7 +915,9 @@ class TriageTests(CliTestCase):
         out = self.run_pm("triage")
         self.assertIn("TRIAGE", out)
         self.assertIn("APS-30", out)
-        self.assertIn("pm triage --apply", out)
+        self.assertIn("pm help triage", out)
+        self.assertIn("Return to this folder, profile, and scope", out)
+        self.assertNotIn("pm triage --apply 1", out)
         self.assertTrue(os.path.exists(os.path.join(self.dir, "triage.json")))
         before = len([c for c in self.jira.calls if c[0] == "PUT"])
         preview = self.run_pm("triage", "--apply", "1", "--dry-run")
@@ -1035,7 +1037,7 @@ class ProductCheckTests(CliTestCase):
 class MetricsTests(CliTestCase):
     def test_metrics_counts_done_work_and_writes_json(self):
         out = self.run_pm("metrics", "--weeks", "8", "-w", "SDX")
-        self.assertIn("Delivery metrics", out)
+        self.assertIn("DELIVERY METRICS", out)
         self.assertIn("SDX", out)
         self.assertIn("Throughput by week", out)
         text = self.read_output(r"metrics_.*\.md")
@@ -1055,7 +1057,7 @@ class MetricsTests(CliTestCase):
 class BriefTests(CliTestCase):
     def test_brief_is_per_audience(self):
         out = self.run_pm("brief", "--for", "standup", "--product", "IP", "-w", "SDX")
-        self.assertIn("Brief — standup", out)
+        self.assertIn("BRIEF \u2014 STANDUP", out)
         self.assertIn("first time with this audience", out)
         # A pipe is not a terminal: the key is followed by its address.
         self.assertIn(f"APS-10 <{self.jira.url}/browse/APS-10> — ", out)
@@ -1262,7 +1264,9 @@ class McpServerTests(CliTestCase):
 class ChangesCommandTests(CliTestCase):
     def test_changes_writes_a_file(self):
         out = self.run_pm("changes", "-w", "SDX")
-        self.assertIn("Done. Changes written to:", out)
+        self.assertIn("SAVED REPORT", out)
+        self.assertIn("Report saved | changes_", out)
+        self.assertIn("Catch-up comparison saved for this scope", out)
         text = self.read_output(r"changes_.*\.md")
         self.assertIn("# Changes", text)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "changes.json")))

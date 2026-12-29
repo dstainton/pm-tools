@@ -14,6 +14,15 @@ def link(label, url, plain=False):
     return f"{label} <{url}>"
 
 
+def safe_line(line):
+    """Sanitize menu text while preserving validated, labelled links."""
+    from commands.knowledge import _safe
+    parts = re.split(r"\x1b\]8;;((?:https?://|file:)[^\s\x00-\x1f\x7f-\x9f]+)\x1b\\"
+                     r"([^\x1b]+)\x1b\]8;;\x1b\\", line)
+    return _safe(parts[0]) + "".join(link(_safe(parts[i+1]), parts[i]) + _safe(parts[i+2])
+                                    for i in range(1, len(parts), 3))
+
+
 def issue_references(cfg, issues):
     """Resolve repeated plain references only against this read's issues and linked endpoints."""
     from core import citations
@@ -25,7 +34,7 @@ def issue_references(cfg, issues):
                 targets[key] = item.get("url") or render.browse_url(cfg, key)
 
     def linked(line):
-        return citations._BARE_KEY.sub(lambda m: link(m[1], targets.get(m[1]), plain=True), line)
+        return citations._BARE_KEY.sub(lambda m: link(m[1], targets.get(m[1]), plain=False), line)
 
     return linked
 
@@ -38,8 +47,9 @@ def sprint(cfg, row, *, markdown=False):
     label = row.get("name") or "Sprint"
     if markdown and url:
         return render.markdown_link(re.sub(r"[\x00-\x1f\[\]]", " ", label), url)
-    return link(label, url, plain=True)
+    return link(label, url, plain=False)
 
 
 def file(path, plain=False):
-    return link(path, Path(path).expanduser().absolute().as_uri(), plain)
+    target = Path(path).expanduser().absolute()
+    return link(target.name or str(target), target.as_uri(), plain)

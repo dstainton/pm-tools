@@ -23,7 +23,7 @@ is `daily.lookback_days` (default 1); --days overrides it for one run.
 
 import datetime as dt
 
-from core import artifacts
+from core import artifacts, render
 from core import comments, output, sources, terminal, workstreams
 
 
@@ -99,7 +99,7 @@ def build_markdown(cfg, results, days, group_by):
                 who = f" by {last['who']}" if last["who"] else ""
                 when = _fmt_when(last["when"])
                 lines.append(
-                    f"- **[{m['key']}]({m['url']})** {sources.short(m['summary'], 80)} "
+                    f"- **[{m['key']}]({m['url']})** {m['summary']} "
                     f"— {arrow}{who} ({when})")
                 for line in m.get("comments") or []:
                     lines.append(f"  - {line}")
@@ -110,7 +110,7 @@ def build_markdown(cfg, results, days, group_by):
         lines.append("### Confirmed blocker markers in retrieved work in progress")
         missing = sum(blocked.unavailable(c, cfg) for c in wip)
         if impediments:
-            lines.append(", ".join(c["key"] for c in impediments))
+            lines.append(", ".join(render.markdown_link(c["key"], c.get("url")) for c in impediments))
         elif not any(blocked.names(cfg)):
             lines.append("Blocker markers disabled.")
         elif not missing:
@@ -129,7 +129,7 @@ def build_markdown(cfg, results, days, group_by):
             for c in wip:
                 lines.append(
                     f"- **[{c['key']}]({c['url']})** "
-                    f"{sources.short(c['summary'], 80)} — {c['assignee']}")
+                    f"{c['summary']} | {c['assignee']}")
         else:  # group by assignee (default)
             by_person = {}
             for c in wip:
@@ -139,7 +139,7 @@ def build_markdown(cfg, results, days, group_by):
                 for c in by_person[person]:
                     lines.append(
                         f"- [{c['key']}]({c['url']}) "
-                        f"{sources.short(c['summary'], 80)}")
+                        f"{c['summary']}")
                 lines.append("")
         lines.append("")
 

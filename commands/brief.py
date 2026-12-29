@@ -611,7 +611,7 @@ def _private_prep(cfg, args, sections, privacy, evidence):
                 for doc in section.get("documents", []):
                     title = knowledge_cli._safe(f"{doc.get('title')} | page {doc.get('page_id')} "
                                                 f"revision {doc.get('version') or 'unknown'}")
-                    print(locations.link(linked(title), doc.get("url"), plain=True))
+                    print(locations.link(title, doc.get("url")))
                     for line in (doc.get("body_text") or doc.get("detail") or "No readable text.").splitlines():
                         print(linked(knowledge_cli._safe(line)))
             if cfg.get("_brief_incomplete") or cfg.get("_register_incomplete"):

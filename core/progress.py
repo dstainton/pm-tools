@@ -129,7 +129,8 @@ def _use_terminal():
         _state["raw"] = None
         _state["wrapper"] = None
         _state["live"] = False
-    if ("NO_COLOR" in os.environ or os.environ.get("TERM") == "dumb"
+    from core import render
+    if ("NO_COLOR" in os.environ or render.plain_requested() or os.environ.get("TERM") == "dumb"
             or any(flag in sys.argv for flag in ("--plain", "--json")) or not _isatty(sys.stdout)):
         return False
     raw = sys.stdout
@@ -190,9 +191,7 @@ def _end_locked():
         _state["held"] = False
         return
     if _state["live"]:
-        elapsed = time.monotonic() - _state["t0"]
-        suffix = f"  ({int(elapsed)}s)" if elapsed >= 1 else ""
-        _write_locked(_line(_state["label"], suffix) + "\n")
+        _write_locked(_line("", "") + "\r")
     _state["label"] = ""
     _state["base"] = ""
     _state["live"] = False
@@ -256,18 +255,9 @@ class _Stream:
     def write(self, text):
         with _lock:
             if _state["live"] and text and not str(text).startswith("\r"):
-                try:
-                    self._raw.write("\n")
-                except Exception:  # noqa: BLE001
-                    pass
-                _state["live"] = False
-                _state["label"] = ""
-                _state["base"] = ""
-                _state["width"] = 0
-            try:
-                return self._raw.write(text)
-            except Exception:  # noqa: BLE001
-                return 0
+                _end_locked()
+            # Final output is required for checkpoint advancement. Propagate failures.
+            return self._raw.write(text)
 
     def flush(self):
         return self._raw.flush()

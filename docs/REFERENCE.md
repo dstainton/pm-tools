@@ -35,6 +35,8 @@ Use `pm task find` to browse by purpose and `pm task help` for offline help. `pm
 
 ## Review proposals safely
 
+[Personal reviews](EVERYDAY.md#personal-review-or-jira-change) have no Jira operation. In `pm today --json`, a null `preview` means there is no executable proposal. A number identifies a suggestion and grants no permission. Refresh older lists if assignment evidence is missing.
+
 `pm triage --workstream RT` retains numbers for matching proposals. Use the same profile, folder, and scope to apply one. For example, if the displayed number is 7, `pm triage --workstream RT --apply 7 --dry-run` previews it. A stale, replaced, ambiguous, or attempted selection requires a new review. A queue and a daily list have separate counters.
 
 `pm task action -w RT` opens saved suggestions. For example, if Today shows 18, `pm saved actions 18 -w RT --from-list today --decision later --until 2027-01-15` saves a reminder. Choose a future date. Other choices are `handled`, `dismiss` and `outstanding` without a date. These commands affect personal review only. For a Jira proposal, use the original list and number. A live check precedes the preview and another follows approval.
@@ -333,12 +335,12 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm maintenance status` | List pending checks. Use `pm maintenance settings` to inspect settings and `pm maintenance -h --advanced` for individual operations. |
 | `pm role` | Try a working role, set a default, cover a colleague, or return early. |
 | `pm today` | Your morning screen. [Current matters](EVERYDAY.md#current-matters) are read only. `--all` includes private follow-up text, details, mentions and new bugs. |
-| `pm changes` | Compare the current selection with its own last catch-up. `--since` and `--sprint` do not move that memory. |
+| `pm changes` | Compare the current selection with its own last catch-up. A partial report leaves the comparison unchanged. `--since` and `--sprint` do not move that memory. |
 | `pm do 17` or `pm today --do 17` | Recheck a number from Today in this profile after a successful check. Add `--dry-run` for preview only. A changed proposal gets a fresh number. Gaps are normal. |
 | `pm show KEY` | One ticket on screen. |
 | `pm note "..."` | Saves a quick note for later. |
 | `pm inbox` | Lists active notes without inference. Use `pm inbox --suggest` for model drafts. `edit`, `create`, and `drop` tidy them, turn them into Jira tickets, or throw them away. |
-| `pm triage` | Everything waiting on a decision from you, with the action that clears each one. |
+| `pm triage` | Review retrieved issues, personal suggestions, and proposed changes. |
 | `pm daily` | What moved since yesterday, and work in progress. |
 | `pm me` | Your open tickets. [Sprint summaries](EVERYDAY.md#check-assignments-and-blockers) use the selected projects and inclusive UTC dates. Choose `--sprint 138`, `--sprint "ALT Sprint 138"` or `--sprint id:905`. The terminal and file flag incomplete open and completed searches separately. Each search respects `jira.max_results` before local date filtering. If all required searches fail without usable findings, the command exits with a nonzero status and leaves the report untouched. |
 

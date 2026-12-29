@@ -28,13 +28,13 @@ CATALOGUE = {
         "related": ("task", "setup"),
     },
     "today": {
-        "summary": "Review follow-ups, retained actions and Sprint goals.",
+        "summary": "Check scope and freshness, follow-ups, sprint goals, and numbered work.",
         "examples": ("pm today", "pm today --guided", "pm today --all"),
         "related": ("do", "me", "daily"),
         "common": ("product", "workstream", "all"),
     },
     "do": {
-        "summary": "Recheck a saved Today number and review the proposed change.",
+        "summary": "Recheck a saved Today number. Personal reviews cannot send Jira comments.",
         "examples": ("pm do 2",),
         "related": ("today",),
         "common": ("yes", "dry_run"),
@@ -409,7 +409,7 @@ def all_page(subs):
         if summary:
             lines.append(f"      {summary}")
         lines.append("")
-    lines.append("Run: pm <command> -h")
+    lines.extend(["Help for one command", "  pm <command> -h"])
     lines.append("Run: pm help roles")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -436,7 +436,7 @@ def roles_page(prefix="pm"):
         lines.append("")
     lines.append(f"Role guides: {_ROLE_DOCS}")
     lines.append("Run: pm help all")
-    lines.append("Run: pm <command> -h")
+    lines.extend(["Help for one command", "  pm <command> -h"])
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -458,7 +458,7 @@ def command_page(parser, name, advanced=False, prefix="pm"):
         common = [_option_label(a) for a in actions if _matches(a, set(entry["common"]))]
         if common:
             lines.extend(["Options"] + ["  " + flag for flag in common])
-        lines.append("Example  " + example_for_profile(entry["examples"][0]))
+        lines.extend(["Example", "  " + example_for_profile(entry["examples"][0])])
         effects = {
             "signin": "Check the service, account and destination before approving a change.",
             "maintenance": "Start with status. Check the current source before changing any local copies.",
@@ -472,7 +472,7 @@ def command_page(parser, name, advanced=False, prefix="pm"):
             "me": "Reads Jira and saves your work locally. Use --who only with permission.",
             "show": "Reads the issue. Use --refresh to bypass operational caches.",
             "doctor": "Can contact configured services. Use --guided for one repair.",
-            "triage": "Review before --apply. A confirmed action can change Jira.",
+            "triage": "Personal reviews have no Jira change. Review eligible changes before --apply.",
             "workstreams": "Check membership before using a saved group.",
             "products": "Add and remove change settings. Review the selected file first.",
             "metrics": "Reads Jira and saves metrics locally.",
@@ -480,8 +480,8 @@ def command_page(parser, name, advanced=False, prefix="pm"):
             "warm": "Runs local model jobs and stores results in the cache.",
             "report": "Saves a draft and can advance audience history. Review before publishing.",
             "brief": "Private preparation. Can advance meeting history.",
-            "changes": "Saves comparison history unless you specify a window.",
-            "today": "Replaces numbered actions. Use an abbreviation or full name for scope.",
+            "changes": "Only a complete default save advances the comparison. Partial reports and explicit periods keep the previous date.",
+            "today": "Use an abbreviation or full name for scope. Matching suggestions keep their numbers. Review your own blockers personally. Only verified proposals can change Jira.",
             "setup": "Review settings before saving. Use --section model for local AI.",
             "knowledge": "Sync stores evidence locally. Search reads the index. Use status for gaps.",
             "note": "Omit text to keep it out of shell history. Only use approved storage.",
@@ -493,7 +493,7 @@ def command_page(parser, name, advanced=False, prefix="pm"):
         }
         if name in effects:
             lines.append(effects[name])
-        lines.append(f"Complete syntax  pm {name} -h --advanced")
+        lines.extend(["Complete syntax", "  " + example_for_profile(f"pm {name} -h --advanced")])
         return "\n".join(lines) + "\n"
     lines = [_blurb(parser, name), ""]
     usage = parser.format_usage().strip()

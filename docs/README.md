@@ -4,7 +4,7 @@
 
 [New to pm-tools? Install and connect Jira](../README.md#install) · [Already installed? Update safely](../INSTALL.md#update-an-existing-installation)
 
-Choose **Change or update settings** to manage roles, [sign-ins](START.md#restore-sign-in) or command learning. Use `pm overview` for saved information. Use `pm help` for offline orientation or [find a former shortcut](LEVEL2.md#command-inventory).
+Choose **Manage settings and connections** to manage roles, [sign-ins](START.md#restore-sign-in) or command learning. Use `pm overview` for saved information. Use `pm help` for offline orientation or [find a former shortcut](LEVEL2.md#command-inventory).
 
 ## Everyday work
 

@@ -476,7 +476,7 @@ def drafts(cfg, scope=()):
     def label(row):
         return " | ".join(filter(None, [row.get("private"), row.get("unavailable"), row["saved"][:19], row["kind"],
                                          row.get("meeting"), row["audience"], ", ".join(row["scope"]),
-                                         row["period"], locations.file(row["path"], plain=True)]))
+                                         row["period"], locations.file(row["path"])]))
 
     filters = [list(scope)]
     while True:
@@ -585,6 +585,8 @@ def _respond(cfg, scope, item, pins, direct):
         resources.check(saved.action_paths(cfg)[name], pin)
     number, route = str(item["n"]), item["route"]
     print(_safe(item["description"]))
+    if direct and not item.get("preview"):
+        return
     options = [("Remind me later", "later"), ("Mark handled", "handled"),
                ("Dismiss until facts change", "dismiss"), ("Leave outstanding", "outstanding"),
                ("Create a linked commitment", "commitment")]

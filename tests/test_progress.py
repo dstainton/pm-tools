@@ -65,7 +65,7 @@ class ProgressTests(unittest.TestCase):
         self.assertIn("Reading Jira\n", buf.getvalue())
         self.assertIn("... still Reading Jira (20s)", buf.getvalue())
 
-    def test_a_terminal_rewrites_one_line_and_then_keeps_it(self):
+    def test_a_terminal_rewrites_one_line_and_then_clears_it(self):
         # This case exercises a live terminal even when CI itself requests plain output.
         import os
         buf = Tty()
@@ -79,8 +79,9 @@ class ProgressTests(unittest.TestCase):
             shown = buf.getvalue()
         self.assertIn("\r", shown)
         self.assertIn("Reading Jira — 200 issues", shown)
-        self.assertIn("(5s)", shown)
-        self.assertTrue(shown.endswith("\n"))
+        self.assertIn("5s", shown)
+        self.assertRegex(shown, r"\r +\r$")
+        self.assertNotIn("\n", shown)
 
     def test_one_step_has_no_counter(self):
         self.assertEqual(progress.numbered(1, 1, "Reading Jira"), "Reading Jira")

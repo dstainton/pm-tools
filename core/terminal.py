@@ -14,7 +14,7 @@ does every table under `--plain` or `NO_COLOR`.
 
 import re
 import sys
-import unicodedata
+import wcwidth
 from dataclasses import dataclass
 from typing import Optional
 
@@ -36,7 +36,7 @@ def capabilities(args=None, stream=None):
     plain = render.plain_requested(args)
     return Caps(
         styles=render.virtual_terminal(stream) and not plain,
-        links=render.terminal_links(stream) and not plain,
+        links=render._isatty(stream) and render.terminal_links(stream) and not plain,
         emoji=render.terminal_emoji(stream) and not plain,
         width=render.terminal_width(stream),
         records=plain,
@@ -75,12 +75,18 @@ def controls(text):
 
 
 def _width(text):
-    total = 0
-    for ch in text:
-        if unicodedata.combining(ch) or ch in "\u200d\ufe0f":
-            continue
-        total += 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
-    return total
+    return wcwidth.width(text)
+
+
+def display(line, width, hang=None):
+    """Wrap already rendered text without interpreting source text as Markdown."""
+    if not width or _width(line) <= width or line.lstrip().startswith(("pm ", "\033[1;36mpm ")):
+        return line
+    if hang is None:
+        hang = _width(re.match(r"^ *(?:[0-9]+[.)]? +)?", line)[0])
+    return "\n".join(wcwidth.wrap(line, width, subsequent_indent=" " * hang,
+                                  break_long_words=False, break_on_hyphens=False,
+                                  line_break="ascii"))
 
 
 def _runs(text, styles=frozenset(), url=None):
@@ -206,7 +212,7 @@ def _wrap(tokens, first, rest, width):
         used += need
         empty = False
     lines.append(line)
-    return lines
+    return [display(line, width, _width(rest)) for line in lines]
 
 
 def _split_row(line):
@@ -318,14 +324,12 @@ def to_terminal(markdown, caps=None):
             continue
         heading = _HEADING.match(line)
         if heading:
-            level = len(heading.group(1))
             blank()
-            size, shown = _inline(heading.group(2), caps, {"bold"})
-            out.append(shown)
-            if level == 1:
-                out.append(("═" if caps.styles else "=") * size)
-            elif level == 2:
-                out.append(("─" if caps.styles else "-") * size)
+            # Keep source labels, URLs, and case-sensitive references intact.
+            title = heading.group(2)
+            if not _INLINE.search(title):
+                title = title.upper()
+            out.extend(_wrap(_tokens(title, caps, {"bold"}), "", "", caps.width))
             continue
         if _RULE.match(line):
             out.append(("─" if caps.styles else "-") * min(caps.width or 40, 40))

@@ -25,7 +25,9 @@ class Operations(unittest.TestCase):
         bundle = dict(products=1, open_items=[], moved=[], sprints=[], ready_gaps=[],
                       jira_limited=True, scope="APP", opts=dict(max_moved=2))
         screen = today.render_screen(bundle, [], ([], 0), width=42)
-        self.assertTrue(screen.startswith("Jira incomplete"))
+        self.assertTrue(screen.startswith("STATUS TODAY"))
+        self.assertLess(screen.index("Scope | APP"), screen.index("Jira incomplete"))
+        self.assertLess(screen.index("Jira incomplete"), screen.index("SPRINT GOAL"))
         self.assertIn("Scope | APP", screen)
         self.assertNotIn("Every in-scope", screen)
         self.assertNotIn("No status changes", screen)

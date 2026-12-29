@@ -11,16 +11,15 @@ writes to Jira, and appends a line to the write log.
 
 import requests
 
-from core import artifacts, citations, progress, proposals, resources, window
+from core import actions as history, artifacts, citations, progress, proposals, resources, window
 import contextlib
 import datetime as dt
 import json
 import os
 import re
-import shutil
 import sqlite3
 import sys
-import textwrap
+from core import terminal, render, locations, next_steps
 
 from commands import lint, ready
 from core.paths import HOME
@@ -110,6 +109,8 @@ def _is_in_progress(issue):
 
 
 def _is_unassigned(issue):
+    if "_assignment" in issue:
+        return issue["_assignment"] == "unassigned"
     name = (issue.get("assignee") or "").strip()
     return (not name) or name.lower() == "unassigned"
 
@@ -206,7 +207,9 @@ def suggested_due(today=None, sprint_end=None):
 
 
 def describe_action(kind, issue, today=None, sprint_end=None):
-    """Human-facing `pm do N` line for one need kind."""
+    advice = history.follow_up(kind, issue)
+    if advice:
+        return advice
     if kind == "overdue":
         when = suggested_due(today, sprint_end=sprint_end)
         return f"set a realistic due date (suggests {when.day} {when.strftime('%b')})"
@@ -226,7 +229,8 @@ def describe_action(kind, issue, today=None, sprint_end=None):
 
 
 def preview_payload(kind, issue, today=None, sprint_end=None):
-    """The Jira write `pm do` will send after one confirmation."""
+    if history.follow_up(kind, issue):
+        return None
     key = issue["key"]
     path = f"/rest/api/3/issue/{key}"
     if kind == "overdue":
@@ -270,7 +274,7 @@ def need_tags(issue, kind, cfg=None):
     if kind == "untouched":
         age = _age_days(issue)
         if age is not None:
-            bits.append(f"untouched {age} days")
+            bits.append(f"last updated {age} days ago")
     return ", ".join(bits)
 
 
@@ -366,7 +370,6 @@ def gather(cfg):
         sprint_items[project] = [i for i in sources.fetch_jira_detailed(cfg["jira"], jql)
                                  if i["key"] in allowed]
 
-    from core import actions as history
     def distinct(rows):
         return list({i["key"]: i for i in reversed(rows)}.values())[::-1]
     gathered = {
@@ -446,9 +449,10 @@ def build_needs(open_items, opts, today=None, cfg=None, sprint_end=None,
                 kind, issue, today=today, sprint_end=sprint_end)
         actions.append({
             "n": n,
-            "source": artifacts.digest(issue),
+            "source": history.source(issue, kind),
             "revision": artifacts.digest([issue.get("_record_id"), issue.get("updated")]),
             "verified": bool(issue.get("_record_id") and _parse_datetime(issue.get("updated"))
+                             and (kind not in history.FOLLOW_UPS or issue.get("_assignment"))
                              and issue.get("_daily_fields") and issue.get("status_category") in ("new", "indeterminate")
                              and issue.get("issuetype") and not issue.get("restricted")),
             "key": issue["key"],
@@ -457,7 +461,7 @@ def build_needs(open_items, opts, today=None, cfg=None, sprint_end=None,
             "product": issue.get("product"),
             "workstream": issue.get("workstream"),
             "url": issue.get("url"),
-            "tags": need_tags(issue, kind if kind in KIND_RANK else "unassigned", cfg=cfg),
+            "tags": need_tags(issue, kind, cfg=cfg),
             "description": description,
             "preview": preview,
         })
@@ -486,10 +490,6 @@ def _heading_date(today=None):
     return today.strftime(f"%A {today.day} %B")
 
 
-def _short(text, limit=52):
-    return sources.short(text or "", limit)
-
-
 _GOAL_ITEM = re.compile(r"^(\d+)\.\s+(.*)$")
 _GOAL_INDENT = "    "
 
@@ -506,38 +506,6 @@ def terminal_width(stream=None):
     return render.terminal_width(stream)
 
 
-def _hyperlink(label, url):
-    # OSC 8. The terminator is ST (ESC \). Windows Terminal opens this.
-    return f"\033]8;;{url}\033\\{label}\033]8;;\033\\"
-
-
-def _issue_cell(key, url, width, links):
-    """Pad on the visible key. The link sequence has no width of its own."""
-    key = "" if key is None else str(key)
-    shown = _hyperlink(key, url) if links and url and key else key
-    return shown + (" " * max(0, width - len(key)))
-
-
-def _hanging(marker, body, indent, width):
-    """Wrap one goal so the next line starts under the first word.
-
-    ``marker`` is ``1. `` including the space after the dot. Leaving that
-    space out puts the continuation one column short of the text.
-    """
-    prefix = indent + marker
-    text = (body or "").strip()
-    full = prefix + text
-    room = (width - len(prefix)) if width else 0
-    if not text or not width or room < 8 or len(full) <= width:
-        return [full]
-    parts = textwrap.wrap(
-        text, width=room, break_long_words=False, break_on_hyphens=False)
-    if not parts:
-        return [full]
-    hang = " " * len(prefix)
-    return [prefix + parts[0]] + [hang + part for part in parts[1:]]
-
-
 def _goal_lines(goal, width):
     """One line per numbered goal, under the sprint name."""
     lines = []
@@ -547,10 +515,10 @@ def _goal_lines(goal, width):
             continue
         match = _GOAL_ITEM.match(text)
         if match:
-            lines.extend(_hanging(
+            lines.extend(render.hanging(
                 f"{match.group(1)}. ", match.group(2), _GOAL_INDENT, width))
         else:
-            lines.extend(_hanging("", text, _GOAL_INDENT, width))
+            lines.extend(render.hanging("", text, _GOAL_INDENT, width))
     return lines
 
 
@@ -559,23 +527,22 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     today = today or dt.date.today()
     open_n = len(bundle["open_items"])
     lines = [
-        f"{_heading_date(today)} · {bundle['products']} product"
+        "STATUS TODAY",
+        f"{today} | {_heading_date(today)} · {bundle['products']} product"
         f"{'' if bundle['products'] == 1 else 's'} · {open_n} open item"
         f"{'' if open_n == 1 else 's'}",
-        "",
     ]
-
-    if bundle.get("scope"):
-        lines.insert(1, "Scope | " + bundle["scope"])
-    if bundle.get("guide"):
-        lines.insert(2, bundle["guide"])
     limited = bundle.get("jira_limited")
-    if limited:
-        lines.insert(0, "Jira incomplete. Check access and limits, then retry with --refresh.")
-
-    from core import window, locations
-    sprint_start = len(lines)
+    if bundle.get("scope"):
+        lines.append("Scope | " + bundle["scope"])
+    lines.extend(bundle.get("status", ["Jira incomplete. Check access and limits."] if limited else []))
+    lines.append("")
+    if bundle.get("priorities"):
+        lines.extend(["MY FOLLOW-UPS", *bundle["priorities"], ""])
     visible = bundle["sprints"]
+    if not visible or any(window.calendar_state(s, today) == "current" and
+                          sum(other.get("project") == s.get("project") for other in visible) == 1 for s in visible):
+        lines.append("SPRINT GOAL")
     if not visible:
         lines.append("No active Sprint verified.")
     elif len(visible) > 1:
@@ -588,56 +555,41 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         state = window.calendar_state(sprint, today)
         unique = sum((s.get("project") or "") == project for s in visible) == 1
         current = unique and state == "current"
-        lines.append("SPRINT GOAL" if current else "SPRINT RECORD")
+        if not current:
+            lines.append("SPRINT RECORD")
         lines.append("  " + (f"{project} / {label}" if project else label))
         if sprint.get("goal"):
             lines.extend(_goal_lines(sprint["goal"], width))
+        if sprint.get("start") and sprint.get("end"):
+            lines.append(f"  {sprint['start']} to {sprint['end']}")
         lines.append("  " + window.currency(sprint, today))
         if not current:
             lines.append("  Confirm the current goal with the team.")
         if unique and state in ("current", "overdue"):
             items = (bundle.get("sprint_items") or {}).get(project) or []
-            lines.append("  " + sprint_risk_sentence(sprint, items, today=today, cfg=cfg))
+            lines.append("  Retrieved open sprint work. " + sprint_risk_sentence(sprint, items, today=today, cfg=cfg))
         elif sprint.get("end"):
             lines.append(f"  Planned end: {sprint['end']}")
         lines.append("")
 
-    sprint_lines = lines[sprint_start:]
-    del lines[sprint_start:]
-    shown, total = len(actions), bundle.get("needs_total", len(actions))
-    extra = f" of {total}" if total > shown else ""
-    lines.append(f"NEEDS YOU ({shown}{extra})")
-    if not actions:
-        lines.append("  No numbered actions.")
-    for action in actions:
-        loc = ""
-        if action.get("product") or action.get("workstream"):
-            loc = f"  {action.get('product') or '-'}/{action.get('workstream') or '-'}"
-        key = _issue_cell(action.get("key"), action.get("url"), 8, links)
-        lines.append(
-            f"  {action['n']:<2} {key} {_short(action['summary'])}{loc}")
-        lines.append(f"     {action['tags']}")
-        lines.append(f"     {action['description']}")
-        if action.get("url") and not links:
-            lines.append("     " + action["url"])
-        if bundle.get("changes", {}).get(action["key"]):
-            lines.append("     " + bundle["changes"][action["key"]])
-    for key, change in bundle.get("changes", {}).items():
-        if change.startswith("Closed"):
-            url = next((r.get("url") for r in bundle.get("open_items", []) if r["key"] == key), None)
-            lines.append("  " + locations.link(key, url, plain=not links) + " | " + change)
-    lines.append("")
-
-    if bundle.get("priorities"):
-        lines[2:2] = ["MY FOLLOW-UPS", *bundle["priorities"], ""]
-    if bundle.get("current"):
-        lines.extend(bundle["current"])
+    if lines[-1]:
         lines.append("")
-
-    lines.extend(sprint_lines)
+    lines.extend(bundle.get("current") or ["CURRENT MATTERS", "  No current checks available."])
+    lines.append("")
+    if dependencies is not None:
+        lines.append("")
+        lines.append("DEPENDENCIES")
+        if not dependencies:
+            lines.append("  No blocker links on the blocked items in this list.")
+        caps = terminal.Caps(links=links)
+        for line in dependencies:
+            lines.append(f"  {terminal.render_line(line, caps)}")
+        lines.append("")
     moved = bundle["moved"][: bundle["opts"]["max_moved"]]
     lines.append(f"MOVED SINCE YESTERDAY ({len(moved)}"
                  f"{'' if len(bundle['moved']) <= len(moved) else ' of ' + str(len(bundle['moved']))})")
+    if bundle.get("days", 1) != 1:
+        lines.append(f"  Configured lookback | {bundle['days']} days.")
     if not moved:
         lines.append("  Status changes unconfirmed." if limited else "  No status changes.")
     for card in moved:
@@ -649,34 +601,48 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         if when:
             local = when.astimezone() if getattr(when, "tzinfo", None) else when
             try:
-                stamp = f" ({local:%H:%M})"
+                stamp = f" ({local:%Y-%m-%d %H:%M})"
             except (TypeError, ValueError):
                 stamp = ""
-        key = _issue_cell(card.get("key"), card.get("url"), 8, links)
-        lines.append(
-            f"  {key} {arrow}{who}{stamp}  {_short(card.get('summary'), 40)}")
+        key = render.issue_cell(card.get("key"), card.get("url"), 8, links)
+        lines.extend(terminal.display(f"  {key} {arrow}{who}{stamp}  {card.get('summary') or ''}",
+                                      width, terminal._width(key) + 3).splitlines())
         if card.get("url") and not links:
             lines.append("  " + card["url"])
     lines.append("")
 
-    aging_rows, aging_total = aging
-    extra = f" of {aging_total}" if aging_total > len(aging_rows) else ""
-    lines.append(f"AGING ({len(aging_rows)}{extra})")
-    if not aging_rows:
-        lines.append("  Aging unconfirmed." if limited else "  Nothing in progress past the stale threshold.")
-    for row in aging_rows:
-        issue = row["issue"]
-        loc = issue.get("product_name") or issue.get("workstream") or ""
-        key = _issue_cell(issue.get("key"), issue.get("url"), 8, links)
-        lines.append(
-            f"  {key} {issue.get('status')} {row['age']} days, "
-            f"untouched {row['age']} — {_short(issue.get('summary'), 36)}"
-            f"{('  (' + loc + ')') if loc else ''}")
-        if issue.get("url") and not links:
-            lines.append("  " + issue["url"])
+    shown, total = len(actions), bundle.get("needs_total", len(actions))
+    extra = f" of {total}" if total > shown else ""
+    lines.append(f"NEEDS YOU ({shown}{extra})")
+    if not actions:
+        lines.append("  No numbered actions in the retrieved work.")
+    for action in actions:
+        loc = ""
+        if action.get("product") or action.get("workstream"):
+            loc = f"  {action.get('product') or '-'}/{action.get('workstream') or '-'}"
+        key = render.issue_cell(action.get("key"), action.get("url"), 8, links)
+        prefix = f"  {action['n']:<2} {key} "
+        lines.extend(terminal.display(prefix + action["summary"] + loc, width, terminal._width(prefix)).splitlines())
+        lines.append(f"     {action['tags']}")
+        lines.append(f"     {action['description']}")
+        choice = bundle.get("choices", {}).get(action["key"])
+        if choice and choice != "outstanding":
+            lines.append("     Personal choice | " + choice)
+        if not action.get("preview"):
+            lines.append("     Review only. No Jira change.")
+        elif not action.get("verified"):
+            lines.append("     Evidence incomplete. Review only.")
+        if action.get("url") and not links:
+            lines.append("     " + action["url"])
+        if bundle.get("changes", {}).get(action["key"]):
+            lines.append("     " + bundle["changes"][action["key"]])
+    for key, change in bundle.get("changes", {}).items():
+        if change.startswith("Closed"):
+            url = next((r.get("url") for r in bundle.get("open_items", []) if r["key"] == key), None)
+            lines.append("  " + locations.link(key, url, plain=not links) + " | " + change)
     lines.append("")
 
-    lines.append("REFINEMENT GAPS | Retrieved lint scope. Planning checks ready scope.")
+    lines.extend(["REFINEMENT GAPS", "  Based on issues retrieved per workstream. Planning may check a different selection."])
     any_gaps = False
     for product, stats in bundle["ready_gaps"]:
         if not stats["total"]:
@@ -694,27 +660,30 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
                 f"  {stream['abbrev']:<6} {stream['not_ready']} of "
                 f"{stream['total']} items still fail the team's ready "
                 "agreement.")
-    if not any_gaps:
+    if not any(stats["total"] for _, stats in bundle["ready_gaps"]):
+        lines.append("  No retrieved issues to assess. Readiness unconfirmed.")
+    elif not any_gaps:
         lines.append("  Readiness unconfirmed." if limited else
-                     "  Every in-scope item meets the team's ready agreement.")
+                     "  Every retrieved item meets the team's ready agreement.")
     lines.append("")
-    lines.append("Choose Review a saved daily action to preview a change before approving it.")
-    if dependencies is not None:
-        lines.append("")
-        lines.append("DEPENDENCIES")
-        if not dependencies:
-            lines.append("  No blocker links on the blocked items in this list.")
-        from core import terminal
-        caps = terminal.Caps(links=links)
-        for line in dependencies:
-            lines.append(f"  {terminal.render_line(line, caps)}")
-        lines.append("")
-    if width and width < 90:
-        # Preserve existing goal indentation and never split terminal hyperlinks.
-        lines = [textwrap.fill(line, width=width, subsequent_indent="    ",
-                               break_long_words=False, break_on_hyphens=False)
-                 if len(line) > width and "\x1b" not in line else line for line in lines]
-    return "\n".join(lines)
+    aging_rows, aging_total = aging
+    extra = f" of {aging_total}" if aging_total > len(aging_rows) else ""
+    lines.append(f"AGING ({len(aging_rows)}{extra})")
+    if not aging_rows:
+        lines.append("  Aging unconfirmed." if limited else "  Nothing in progress past the stale threshold.")
+    for row in aging_rows:
+        issue = row["issue"]
+        loc = issue.get("product_name") or issue.get("workstream") or ""
+        key = render.issue_cell(issue.get("key"), issue.get("url"), 8, links)
+        lines.append(
+            f"  {key} {issue.get('status')} | Last updated {row['age']} days ago. "
+            f"{issue.get('summary') or ''}"
+            f"{('  (' + loc + ')') if loc else ''}")
+        if issue.get("url") and not links:
+            lines.append("  " + issue["url"])
+    lines.append("")
+
+    return "\n".join(terminal.display(line, width) for line in lines)
 
 
 def _reserve_numbers(path, actions):
@@ -739,7 +708,6 @@ def _reserve_numbers(path, actions):
 
 
 def _retain(cfg, args, bundle, actions, started):
-    from core import actions as history
     path = bundle["opts"]["state_file"]
     record = {
         "scope": [w["abbrev"] for w in cfg["_workstreams"]],
@@ -778,6 +746,49 @@ def _retain(cfg, args, bundle, actions, started):
     return record
 
 
+def _status(cfg, args, bundle, status):
+    from commands import knowledge
+    from core import health, file_sources
+    streams = cfg["_workstreams"]
+    products = [p.get("abbrev") or p["name"] for p, _ in product_core.group_workstreams(cfg, streams)]
+    lines = ["Products | " + (", ".join(products) or "None"),
+             "Workstreams | " + (", ".join(w["abbrev"] for w in streams) or "None"),
+             ("Cached operational reads may be stale." if getattr(args, "cached", False)
+              else "Jira issues read directly this run."), status]
+    operational = bundle["jira_limited"] or cfg.get("_register_incomplete") or bundle["review_only"]
+    if bundle["jira_limited"]:
+        lines.append("Jira incomplete. Missing results may hide actions and movement.")
+    lines.extend(bundle["limitations"])
+    if bundle["review_only"]:
+        lines.append("Review only. The local list cannot authorize previews or Jira changes.")
+        if not bundle["actor"]:
+            lines.append("Could not verify the signed-in Jira account.")
+    try:
+        coverage = bundle["coverage"] or health.inspect(cfg)
+        incidents = health.concerns(cfg, coverage)
+    except (OSError, ValueError, KeyError, TypeError):
+        incidents, coverage = [], {}
+        lines.append("Knowledge health unknown. Check private storage.")
+    for item in incidents:
+        lines.append(item.message + (f" Reminder deferred to {item.until}." if item.until else ""))
+    if operational or bundle["limitations"]:
+        lines.extend(next_steps.recovery(cfg, "Check connections, permissions, and search limits.", "doctor"))
+    if operational or getattr(args, "cached", False):
+        retry = next_steps.scoped(args, "today --all" if getattr(args, "all", False) else "today", retry=True)
+        lines.extend(next_steps.recovery(cfg, "Refresh operational reads. Local knowledge stays unchanged.", retry))
+    if not coverage or any(health.limitation(v) for v in coverage.values()) or incidents:
+        lines.extend(next_steps.recovery(cfg, "Check local knowledge before refreshing it separately.", "knowledge status"))
+    folders = file_sources.roots(cfg)
+    for item in incidents:
+        if item.action == "diagnose" and item.source in folders:
+            name = folders[item.source]["name"]
+            op = f"knowledge diagnose --folder '{name}'" if re.fullmatch(r"[\w .-]+", name) else None
+            lines.extend(next_steps.recovery(cfg, "Check skipped documents in " + name + ".", op))
+    if any(not item.until for item in incidents):
+        lines.extend(next_steps.recovery(cfg, "Review outstanding checks in guided Doctor.", "doctor --guided"))
+    return list(dict.fromkeys(knowledge._safe(line) if not line.startswith("  \033[1;36mpm ") else line for line in lines))
+
+
 def run_today(cfg, args):
     started = dt.datetime.now(dt.timezone.utc).isoformat()
     machine = getattr(args, "json", False)
@@ -788,14 +799,15 @@ def run_today(cfg, args):
             record = _retain(cfg, args, bundle, actions, started)
         if bundle.get("jira_limited"):
             print("Jira incomplete. Check access and limits, then retry with --refresh.", file=sys.stderr)
-        text = json.dumps({"actions": actions}, indent=2, default=str)
+        if bundle["review_only"]:
+            print("List for review only. Check Jira access and refresh Today.", file=sys.stderr)
+        public = [dict(a, preview=None, verified=False) if bundle["review_only"] or not a["verified"] else a
+                  for a in actions]
+        text = json.dumps({"actions": public}, indent=2, default=str)
     else:
         from commands import awareness
-        from core import health
-        warning = health.summary(cfg)
-        if warning:
-            print(warning, file=sys.stderr, flush=True)
-        status = awareness.snapshot(cfg, args)
+        coverage = {}
+        status = awareness.snapshot(cfg, args, daily_coverage=coverage)
         bundle, actions, aging = _prepare_today(cfg, args)
         record = _retain(cfg, args, bundle, actions, started)
         if not getattr(args, "all", False):
@@ -804,35 +816,39 @@ def run_today(cfg, args):
                      and a["kind"] not in ("blocked", "overdue"))
         bundle["scope"] = " | ".join(filter(None, (getattr(args, "product", None),
                                                      getattr(args, "workstream", None)))) or "All configured workstreams"
-        bundle["guide"] = "Ongoing needs. Movement is separate from your catch-up history."
+        bundle["coverage"] = coverage
+        bundle["limitations"] = []
         bundle["priorities"] = []
         bundle["current"] = awareness.daily(cfg, args, bundle, actions, status)
+        bundle["status"] = _status(cfg, args, bundle, status)
         text = render_screen(bundle, actions, aging, cfg=cfg,
-                             links=terminal_links() and not getattr(args, "plain", False),
+                             links=terminal.capabilities(args).links,
                              width=terminal_width())
     print(text, flush=True)
     path = bundle["opts"]["state_file"]
     save_actions(path, record, expected=bundle["previous_actions"])
     from commands import triage
-    from core import actions as history
     history.settle(cfg, record, bundle["observations"], triage.settings(cfg)["state_file"])
     if not machine:
-        from core import locations
         print("\nActions saved to " + locations.file(path, getattr(args, "plain", False)))
         _next_actions(cfg, args, bundle, actions)
-        return [dict(a, route="today", choice=bundle["choices"][a["key"]]) for a in actions]
+        return [dict(a, route="today", choice=bundle["choices"][a["key"]]) for a in actions] if bundle["actor"] else []
 
 
 def _next_actions(cfg, args, bundle, actions):
     from core.next_steps import scoped, suggest
-    if actions and not cfg.get("_journey") and cfg.get("learn_commands", True):
+    eligible = next((a for a in actions if a.get("verified") and a.get("preview")
+                     and bundle.get("choices", {}).get(a.get("key"), "outstanding") == "outstanding"), None)
+    if bundle.get("review_only") or bundle.get("jira_limited") or getattr(args, "cached", False):
+        eligible = None
+    if eligible and not cfg.get("_journey") and cfg.get("learn_commands", True):
         from core import paths
         if paths.depends_on_folder(cfg):
-            print("For help with action previews, use pm do --help.")
-    if actions and actions[0].get("verified", True) and not bundle.get("jira_limited") and bundle.get("actor", True):
-        suggest(cfg, "Preview the first numbered action without sending",
-                f"do {actions[0]['n']} --dry-run")
-    if bundle.get("more_matters"):
+            print("Help with action previews\n  pm do --help")
+    if eligible:
+        suggest(cfg, "Preview the first available change without sending",
+                scoped(args, f"do {eligible['n']} --dry-run", policy=False))
+    if bundle.get("more_matters") or (bundle.get("needs_total", 0) > len(actions) and not getattr(args, "all", False)):
         suggest(cfg, "Show all current matters and recheck actions", scoped(args, "today --all"))
     elif any(s["not_ready"] for _, group in bundle["ready_gaps"] for s in group["streams"]):
         suggest(cfg, "Prepare a factual worksheet", scoped(args, "refine --facts"))
@@ -841,7 +857,7 @@ def _next_actions(cfg, args, bundle, actions):
 
 
 def _prepare_today(cfg, args):
-    print("Gathering today's picture ...")
+    progress.start("Gathering today's picture ...")
     cfg = dict(cfg, jira=dict(cfg["jira"], _proposal_fields=True))
     if not getattr(args, "cached", False):
         cfg["jira"].pop("_fetch_cache", None)
@@ -849,13 +865,15 @@ def _prepare_today(cfg, args):
     sprint_end = _open_sprint_end(bundle["sprints"])
     if getattr(args, "all", False):
         bundle["opts"].update(max_aging=len(bundle["open_items"]), max_moved=len(bundle["moved"]))
+    bundle["actor"] = daily_actor(cfg) if bundle["open_items"] else None
+    for issue in bundle["open_items"]:
+        issue["_actor"] = bundle["actor"]
     actions, needs_total = build_needs(
         bundle["open_items"], bundle["opts"], cfg=cfg,
         sprint_end=sprint_end,
         include_triage=bool(getattr(args, "all", False)))
-    bundle["actor"] = daily_actor(cfg) if bundle["open_items"] else None
-    if actions and (not bundle["actor"] or bundle["jira_limited"]):
-        print("Daily actions unavailable. Check Jira access and refresh Today.", file=sys.stderr)
+    bundle["review_only"] = bool(actions and (not bundle["actor"] or bundle["jira_limited"]
+                                              or getattr(args, "cached", False)))
     bundle["needs_total"] = needs_total
     aging = build_aging(bundle["open_items"], bundle["stale_days"],
                         bundle["opts"]["max_aging"])
@@ -866,7 +884,7 @@ def daily_actor(cfg):
     progress.start("Checking Jira identity for daily actions")
     try:
         account = sources.fetch_myself(cfg["jira"]).get("accountId")
-        return artifacts.digest(account) if account else None
+        return history.account(account)
     except (requests.RequestException, ValueError, AttributeError):
         return None
     finally:
@@ -909,7 +927,6 @@ def daily_scope(cfg, args, saved):
             or saved.get("date") != dt.date.today().isoformat()):
         sys.exit("Stale or incomplete list, different profile or scope. Review a fresh pm today list.")
     if explicit:
-        from core import actions as history
         row = next((r for r in saved["actions"] if r["n"] == args.number), None)
         if row:
             return history.compatible(dict(cfg, jira=scoped["jira"]), saved, row)
@@ -946,10 +963,14 @@ def _verified_daily(cfg, saved, action):
             sys.exit("Issue membership changed. Review the selected scope again.")
         original = live["_original_stream"]
         issues = [_tag_issue(issues[0], original, product_core.resolve_product(live, original.get("product")))]
+    issues[0]["_actor"] = saved["actor"]
+    history.check_request(action, issues[0])
     actions, _ = build_needs(issues, bundle["opts"], cfg=live, sprint_end=_open_sprint_end(bundle["sprints"]),
                              include_triage=saved["expanded"])
     if not actions or dict(actions[0], n=action["n"]) != action:
         sys.exit("Daily action changed or no longer eligible. Review pm today again.")
+    if not action.get("preview"):
+        sys.exit("Review only. No Jira change prepared.")
     preview = dict(action["preview"])
     for key in ("key", "summary", "description", "kind"):
         preview.setdefault(key, action[key])
@@ -969,7 +990,6 @@ def run_do(cfg, args, *, expected=None):
     revision = resources.revision(path)
     if expected:
         resources.check(path, expected)
-    from core import actions as history
     if revision is None:
         sys.exit("No numbered list. Review pm today first.")
     explicit = getattr(args, "workstream", None) or getattr(args, "product", None)
@@ -981,7 +1001,7 @@ def run_do(cfg, args, *, expected=None):
     history.reserve(cfg, saved["actor"], action)
     preview = _verified_daily(scoped, saved, action)
     resources.check(path, revision)
-    print("Jira account", cfg["jira"].get("email"), "|", action.get("url"))
+    print("Jira account", cfg["jira"].get("email"), "|", locations.link(action["key"], action.get("url")))
     print("Verified today for " + ", ".join(w["abbrev"] for w in scoped["_workstreams"]))
     if action["kind"] == "overdue":
         print("Current deadline | " + action["tags"])
