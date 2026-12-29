@@ -67,14 +67,8 @@ def snapshot(cfg, args, *, daily_coverage=None):
                 refresh = knowledge.last_refresh(db)
                 if daily_coverage is not None:
                     daily_coverage.update(coverage)
-                    dates = [f"{s} {str(v.get('last_complete') or v.get('started'))[:16]}"
-                             for s, v in coverage.items()
-                             if v.get("last_complete") or v["status"] == "complete" and v.get("started")]
-                    result = "Local knowledge | " + ("last verified UTC " + ", ".join(dates)
-                                                   if dates else "No verified scan date.")
-                    if refresh and refresh["result"] != "complete":
-                        result += " Last refresh " + refresh["result"] + "."
-                    return result
+                    return ("Last refresh " + refresh["result"] + "."
+                            if refresh and refresh["result"] != "complete" else "")
                 issues = [f"{s} {v['status']}" for s, v in coverage.items() if v["status"] != "complete"]
                 if refresh and refresh["result"] != "complete" and issues:
                     issues.append("last refresh " + refresh["result"])

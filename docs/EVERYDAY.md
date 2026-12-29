@@ -33,7 +33,9 @@ The [personal summary](#check-assignments-and-blockers) uses the selected sprint
 
 ## Read Today and Changes
 
-Read **Status today** first. Check the date, products, workstreams, retrieved open issues, and source warnings. A local list can be saved for review even when Jira identity or coverage is uncertain. Check access with Doctor. For example, to retry Routing with fresh operational reads, use
+Read **Status today** first. Check the date, products, workstreams, retrieved open issues, and source warnings. **Local knowledge** shows the last verification time for each source. Jira can return current issues even when its local index is stale. Read **Limitations** before interpreting the results, then use **Recovery options** if needed.
+
+A **Review only** notice above the **Needs you** list applies to every suggestion. A notice beside a single issue applies only to that item. You can still read the saved suggestions. If status changes are unconfirmed, some moves may be missing. Check access with Doctor. For example, to retry Routing with fresh operational reads, use
 
 ```
 pm today --workstream RT --refresh

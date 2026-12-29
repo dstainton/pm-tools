@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import pm
-from commands import changes, maintenance
+from commands import changes, maintenance, today
 from core import locations, next_steps, render, terminal
 from tests.test_changes import _cfg
 from tests.test_journeys import Journey
@@ -117,6 +117,52 @@ class Presentation(unittest.TestCase):
 
 
 class DailyOrder(Journey):
+    def test_partial_status_separates_live_reads_from_local_checks(self):
+        cfg = dict(_workstreams=[dict(abbrev="AB", product="IP")], products=[dict(abbrev="IP", name="Example")],
+                   file_roots=[dict(name="Team Plans")])
+        args = pm.build_parser().parse_args(["today"])
+        coverage = {
+            "jira": dict(status="stale", cause="connection", stage="project", stalls=3,
+                         last_complete="2026-10-12T09:08Z"),
+            "confluence": dict(status="stale", cause="connection", stage="inventory", stalls=3,
+                               last_complete="2026-10-12T09:12Z"),
+            "files:Team Plans": dict(status="stale", cause="denied", stage="inventory"),
+        }
+        bundle = dict(coverage=coverage, review_only=True, jira_limited=True, actor="test",
+                      limitations=["  Register coverage incomplete."] * 2)
+        with patch("core.knowledge.boundary", return_value="sample"), patch("core.health._timer", return_value=None), \
+                patch("core.health.read", return_value={}):
+            for learning in (True, False):
+                cfg["learn_commands"] = learning
+                lines = today._status(cfg, args, bundle, "Last refresh incomplete.")
+                text = "\n".join(lines)
+                order = ["Read directly", "LOCAL KNOWLEDGE", "LIMITATIONS", "RECOVERY OPTIONS"]
+                self.assertEqual([text.index(h) for h in order], sorted(text.index(h) for h in order))
+                self.assertIn("Jira | Last verified 2026-10-12 09:08 UTC", text)
+                self.assertIn("Confluence | Last verified 2026-10-12 09:12 UTC", text)
+                self.assertEqual(text.count("3 attempts without progress"), 2)
+                self.assertEqual(text.count("Register coverage incomplete"), 1)
+                self.assertIn("Access denied during the inventory check", text)
+                self.assertIn("Retry Today without refreshing local knowledge.", text)
+                self.assertEqual("pm knowledge diagnose --folder 'Team Plans'" in text, learning)
+
+    def test_review_list_and_aging_wrap_under_the_summary(self):
+        bundle = dict(open_items=[], moved=[], ready_gaps=[], sprints=[], products=1, opts={"max_moved": 4},
+                      review_only=True, jira_limited=True)
+        action = dict(n=99, key="APP-1245", summary="Verify " + "requirements " * 10 + "today",
+                      product="IP", workstream="AB", tags="Story, blocked", description="Check progress",
+                      preview={"method": "POST"}, status="In Progress")
+        rows = [action, dict(action, n=100, key="APP-22", preview=None)]
+        for width in (60, 80, 120):
+            text = today.render_screen(bundle, rows, ([dict(issue=action, age=122)], 1), width=width)
+            self.assertNotIn("MOVED SINCE YESTERDAY (0)", text)
+            self.assertEqual(text.count("Review only"), 1)
+            self.assertIn("No Jira change", text)
+            for block in text.split(" Verify ")[1:3]:
+                self.assertTrue(block.splitlines()[1].startswith(" " * 15))
+            self.assertIn("Last updated 122 days ago.\n           Verify", text)
+            self.assertTrue(all(terminal._width(line) <= width for line in text.splitlines()))
+
     def test_reminder_order_and_expanded_text(self):
         self.visit(words="note Reminder --follow-up")
         self.issues["APS-30"]["summary"] = "Review " * 15 + "last word"

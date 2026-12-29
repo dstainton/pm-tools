@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Today](docs/EVERYDAY.md#read-today-and-changes) separates current Jira reads, local verification times, limitations, and recovery options. Review-only lists show one notice above the suggestions. Wrapped titles stay aligned with their issues.
+
 - [Today and Changes](docs/EVERYDAY.md#read-today-and-changes) show coverage first, preserve linked titles, and separate file saves from comparison updates. Today and triage keep self-directed follow-ups as personal reviews. Reassignment stops obsolete requests before sending.
 
 - Under review, [guided tasks](docs/JOURNEYS.md) group work by purpose, retain action numbers across reviews and reopen dated plans, briefs and update pairs. Separate settings control command display, working role and update audience.
