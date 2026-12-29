@@ -486,11 +486,6 @@ def build_aging(open_items, stale_days, limit):
 #  Rendering
 # ---------------------------------------------------------------------------
 
-def _heading_date(today=None):
-    today = today or dt.date.today()
-    return today.strftime(f"%A {today.day} %B")
-
-
 _GOAL_ITEM = re.compile(r"^(\d+)\.\s+(.*)$")
 _GOAL_INDENT = "    "
 
@@ -527,16 +522,16 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
                   links=False, width=None, dependencies=None):
     today = today or dt.date.today()
     open_n = len(bundle["open_items"])
-    lines = [
-        "STATUS TODAY",
-        f"{today} | {_heading_date(today)} · {bundle['products']} product"
-        f"{'' if bundle['products'] == 1 else 's'} · {open_n} open item"
-        f"{'' if open_n == 1 else 's'} retrieved",
-    ]
+    counts = (f"{bundle['products']} product{'' if bundle['products'] == 1 else 's'} · "
+              f"{open_n} open item{'' if open_n == 1 else 's'} retrieved")
+    date = f"  {today} ({today:%A})"
+    summary = f"{date} · {counts}"
+    lines = ["STATUS TODAY"]
+    lines.extend([date, "  " + counts] if width and terminal._width(summary) > width else [summary])
     limited = bundle.get("jira_limited")
     if bundle.get("scope"):
-        lines.append("Scope | " + bundle["scope"])
-    lines.extend(bundle.get("status", ["Jira incomplete. Check access and limits."] if limited else []))
+        lines.append("  Scope | " + terminal.safe_text(bundle["scope"]))
+    lines.extend(bundle.get("status", ["  Jira incomplete. Check access and limits."] if limited else []))
     lines.append("")
     if bundle.get("priorities"):
         lines.extend(["MY FOLLOW-UPS", *bundle["priorities"], ""])
@@ -545,9 +540,9 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
                           sum(other.get("project") == s.get("project") for other in visible) == 1 for s in visible):
         lines.append("SPRINT GOAL")
     if not visible:
-        lines.append("No active Sprint verified.")
+        lines.append("  No active Sprint verified.")
     elif len(visible) > 1:
-        lines.append("Multiple Sprint records. Check your team's dates.")
+        lines.append("  Multiple Sprint records. Check your team's dates.")
     for sprint in visible:
         project = sprint.get("project") or ""
         label = sprint.get("name") or "Sprint"
@@ -578,7 +573,6 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     lines.extend(bundle.get("current") or ["CURRENT MATTERS", "  No current checks available."])
     lines.append("")
     if dependencies is not None:
-        lines.append("")
         lines.append("DEPENDENCIES")
         if not dependencies:
             lines.append("  No blocker links on the blocked items in this list.")
@@ -587,8 +581,9 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
             lines.append(f"  {terminal.render_line(line, caps)}")
         lines.append("")
     moved = bundle["moved"][: bundle["opts"]["max_moved"]]
-    lines.append(f"MOVED SINCE YESTERDAY ({len(moved)}"
-                 f"{'' if len(bundle['moved']) <= len(moved) else ' of ' + str(len(bundle['moved']))})")
+    extra = f" of {len(bundle['moved'])}" if len(bundle["moved"]) > len(moved) else ""
+    count = f" ({len(moved)}{extra})"
+    lines.append("MOVED SINCE YESTERDAY" + ("" if limited and not moved else count))
     if bundle.get("days", 1) != 1:
         lines.append(f"  Configured lookback | {bundle['days']} days.")
     if not moved:
@@ -617,26 +612,33 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
     lines.append(f"NEEDS YOU ({shown}{extra})")
     if not actions:
         lines.append("  No numbered actions in the retrieved work.")
-    for action in actions:
-        loc = ""
-        if action.get("product") or action.get("workstream"):
-            loc = f"  {action.get('product') or '-'}/{action.get('workstream') or '-'}"
+    review = bundle.get("review_only")
+    if review and actions:
+        lines.extend(["  Review only. No previews or Jira changes.", ""])
+    digits = max([2] + [len(str(a["n"])) for a in actions])
+    for index, action in enumerate(actions):
+        if index:
+            lines.append("")
         key = render.issue_cell(action.get("key"), action.get("url"), 8, links)
-        prefix = f"  {action['n']:<2} {key} "
-        lines.extend(terminal.display(prefix + action["summary"] + loc, width, terminal._width(prefix)).splitlines())
-        lines.append(f"     {action['tags']}")
-        lines.append(f"     {action['description']}")
+        prefix = f"  {action['n']:<{digits}} {key} "
+        indent = " " * terminal._width(prefix)
+        lines.extend(render.hanging(prefix, action["summary"], "", width))
+        details = [action["tags"]]
+        if action.get("product") or action.get("workstream"):
+            details.append(f"{action.get('product') or '-'}/{action.get('workstream') or '-'}")
+        if not action.get("preview"):
+            details.append("No Jira change" if review else "Review only. No Jira change.")
+        elif not review and not action.get("verified"):
+            details.append("Evidence incomplete. Review only.")
+        lines.append(indent + " | ".join(details))
+        lines.append(indent + action["description"])
         choice = bundle.get("choices", {}).get(action["key"])
         if choice and choice != "outstanding":
-            lines.append("     Personal choice | " + choice)
-        if not action.get("preview"):
-            lines.append("     Review only. No Jira change.")
-        elif not action.get("verified"):
-            lines.append("     Evidence incomplete. Review only.")
+            lines.append(indent + "Personal choice | " + choice)
         if action.get("url") and not links:
-            lines.append("     " + action["url"])
+            lines.append(indent + action["url"])
         if bundle.get("changes", {}).get(action["key"]):
-            lines.append("     " + bundle["changes"][action["key"]])
+            lines.append(indent + bundle["changes"][action["key"]])
     for key, change in bundle.get("changes", {}).items():
         if change.startswith("Closed"):
             url = next((r.get("url") for r in bundle.get("open_items", []) if r["key"] == key), None)
@@ -660,8 +662,8 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
                 continue
             lines.append(
                 f"  {stream['abbrev']:<6} {stream['not_ready']} of "
-                f"{stream['total']} items still fail the team's ready "
-                "agreement.")
+                f"{stream['total']} items do not meet the team's readiness "
+                "criteria.")
     if not any(stats["total"] for _, stats in bundle["ready_gaps"]):
         lines.append("  No retrieved issues to assess. Readiness unconfirmed.")
     elif not any_gaps:
@@ -677,15 +679,17 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         issue = row["issue"]
         loc = issue.get("product_name") or issue.get("workstream") or ""
         key = render.issue_cell(issue.get("key"), issue.get("url"), 8, links)
-        lines.append(
-            f"  {key} {issue.get('status')} | Last updated {row['age']} days ago. "
-            f"{issue.get('summary') or ''}"
-            f"{('  (' + loc + ')') if loc else ''}")
+        prefix = f"  {key} "
+        unit = "day" if row["age"] == 1 else "days"
+        context = f" | {loc}" if loc else ""
+        lines.extend(render.hanging(prefix, f"{issue.get('status')}{context} | Last updated {row['age']} {unit} ago.",
+                                    "", width))
+        if issue.get("summary"):
+            lines.append(" " * terminal._width(prefix) + issue["summary"])
         if issue.get("url") and not links:
             lines.append("  " + issue["url"])
-    lines.append("")
 
-    return "\n".join(terminal.display(line, width) for line in lines)
+    return "\n".join(terminal.display(line, width, 6 if line.startswith("    - ") else None) for line in lines)
 
 
 def _reserve_numbers(path, actions):
@@ -748,47 +752,101 @@ def _retain(cfg, args, bundle, actions, started):
     return record
 
 
+def _source_label(source):
+    if source.startswith("files:"):
+        return "Folder " + source.removeprefix("files:")
+    return {"jira": "Jira", "confluence": "Confluence"}.get(source, source)
+
+
+def _local_status(coverage, incidents, status, warnings):
+    lines = []
+    if status:
+        lines.append("    " + status)
+    stale = {}
+    for item in incidents:
+        scan = coverage.get(item.source, {})
+        reminder = f" Reminder deferred to {item.until}." if item.until else ""
+        if scan.get("status") != "stale" or item.kind not in ("expired", "access", "verification"):
+            warnings.append(item.message + reminder)
+            continue
+        cause = scan.get("cause")
+        problem = {"connection": "Connection failed", "denied": "Access denied"}.get(cause, cause)
+        stage = scan.get("stage")
+        check = {"inventory": "inventory check", "project": "project check"}.get(stage, stage)
+        detail = f" during the {check}" if check else ""
+        stalls = scan.get("stalls", 0)
+        repeat = f" ({stalls} attempts without progress)" if stalls > 1 else ""
+        stale[item.source] = f"{problem or 'Verification failed'}{detail}{repeat}.{reminder}"
+
+    if stale:
+        lines.append("    Stale results excluded from this report.")
+    for source, scan in coverage.items():
+        if scan.get("status") == "not collected" and not scan.get("last_complete"):
+            continue
+        verified = scan.get("last_complete") or (scan.get("status") == "complete" and scan.get("started"))
+        stamp = ("Last verified " + str(verified)[:16].replace("T", " ") + " UTC"
+                 if verified else "No verified scan date")
+        lines.append(f"    {_source_label(source)} | {stamp}")
+        if source in stale:
+            lines.append("      " + stale[source])
+    if not lines:
+        lines.append("    No verified scan date.")
+    return ["", "  LOCAL KNOWLEDGE", *lines]
+
+
 def _status(cfg, args, bundle, status):
-    from commands import knowledge
     from core import health, file_sources
     streams = cfg["_workstreams"]
     products = [p.get("abbrev") or p["name"] for p, _ in product_core.group_workstreams(cfg, streams)]
-    lines = ["Products | " + (", ".join(products) or "None"),
-             "Workstreams | " + (", ".join(w["abbrev"] for w in streams) or "None"),
-             ("Cached operational reads may be stale." if getattr(args, "cached", False)
-              else "Jira issues read directly this run."), status]
-    operational = bundle["jira_limited"] or cfg.get("_register_incomplete") or bundle["review_only"]
+    cached = getattr(args, "cached", False)
+    lines = ["  Products | " + (", ".join(products) or "None"),
+             "  Workstreams | " + (", ".join(w["abbrev"] for w in streams) or "None"),
+             "  Jira | " + ("Cached results may be stale." if cached else "Read directly this run.")]
+    warnings = []
     if bundle["jira_limited"]:
-        lines.append("Jira incomplete. Missing results may hide actions and movement.")
-    lines.extend(bundle["limitations"])
+        warnings.append("Jira incomplete. Actions or moves may be missing.")
+    warnings.extend(line.strip() for line in bundle["limitations"])
     if bundle["review_only"]:
-        lines.append("Review only. The local list cannot authorize previews or Jira changes.")
         if not bundle["actor"]:
-            lines.append("Could not verify the signed-in Jira account.")
+            warnings.append("Could not verify the signed-in Jira account.")
+        warnings.append("Review only. No Jira previews or changes.")
     try:
         coverage = bundle["coverage"] or health.inspect(cfg)
         incidents = health.concerns(cfg, coverage)
     except (OSError, ValueError, KeyError, TypeError):
-        incidents, coverage = [], {}
-        lines.append("Knowledge health unknown. Check private storage.")
-    for item in incidents:
-        lines.append(item.message + (f" Reminder deferred to {item.until}." if item.until else ""))
+        incidents, coverage = [], bundle["coverage"]
+        warnings.append("Knowledge health unknown. Check private storage.")
+
+    lines.extend(_local_status(coverage, incidents, status, warnings))
+    if warnings:
+        lines.extend(["", "  LIMITATIONS"])
+        lines.extend("    - " + warning for warning in dict.fromkeys(warnings))
+    lines = [terminal.safe_text(line) for line in lines]
+
+    steps = []
+    operational = bundle["jira_limited"] or cfg.get("_register_incomplete") or bundle["review_only"]
     if operational or bundle["limitations"]:
-        lines.extend(next_steps.recovery(cfg, "Check connections, permissions, and search limits.", "doctor"))
-    if operational or getattr(args, "cached", False):
+        steps.append(("Check connections, permissions, and search limits.", "doctor"))
+    if operational or cached:
         retry = next_steps.scoped(args, "today --all" if getattr(args, "all", False) else "today", retry=True)
-        lines.extend(next_steps.recovery(cfg, "Refresh operational reads. Local knowledge stays unchanged.", retry))
+        steps.append(("Retry Today without refreshing local knowledge.", retry))
     if not coverage or any(health.limitation(v) for v in coverage.values()) or incidents:
-        lines.extend(next_steps.recovery(cfg, "Check local knowledge before refreshing it separately.", "knowledge status"))
+        steps.append(("Check local knowledge before refreshing it separately.", "knowledge status"))
     folders = file_sources.roots(cfg)
     for item in incidents:
         if item.action == "diagnose" and item.source in folders:
             name = folders[item.source]["name"]
             op = f"knowledge diagnose --folder '{name}'" if re.fullmatch(r"[\w .-]+", name) else None
-            lines.extend(next_steps.recovery(cfg, "Check skipped documents in " + name + ".", op))
+            steps.append(("Check access and skipped documents in " + terminal.safe_text(name) + ".", op))
     if any(not item.until for item in incidents):
-        lines.extend(next_steps.recovery(cfg, "Review outstanding checks in guided Doctor.", "doctor --guided"))
-    return list(dict.fromkeys(knowledge._safe(line) if not line.startswith("  \033[1;36mpm ") else line for line in lines))
+        steps.append(("Review outstanding checks in guided Doctor.", "doctor --guided"))
+    if steps:
+        lines.extend(["", "  RECOVERY OPTIONS"])
+        for purpose, operation in dict.fromkeys(steps):
+            for line in next_steps.recovery(cfg, purpose, operation):
+                if "    " + line not in lines:
+                    lines.append("    " + line)
+    return lines
 
 
 def run_today(cfg, args):
@@ -832,7 +890,8 @@ def run_today(cfg, args):
     from commands import triage
     history.settle(cfg, record, bundle["observations"], triage.settings(cfg)["state_file"])
     if not machine:
-        print("\nActions saved to " + locations.file(path, getattr(args, "plain", False)))
+        label = "List saved for review only" if bundle["review_only"] else "Actions saved"
+        print("\n" + label + " | " + locations.file(path, getattr(args, "plain", False)))
         _next_actions(cfg, args, bundle, actions)
         return [dict(a, route="today", choice=bundle["choices"][a["key"]]) for a in actions] if bundle["actor"] else []
 
