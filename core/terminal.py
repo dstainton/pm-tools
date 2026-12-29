@@ -14,11 +14,16 @@ does every table under `--plain` or `NO_COLOR`.
 
 import re
 import sys
+import unicodedata
 import wcwidth
 from dataclasses import dataclass
 from typing import Optional
 
 from core import render
+
+
+def safe_text(value):
+    return "".join(" " if unicodedata.category(c) in ("Cc", "Cf") else c for c in str(value))
 
 
 @dataclass

@@ -742,9 +742,14 @@ def run(cfg, args):
 
 def _save(cfg, args, payload, resolved, previous, path, expected, text):
     progress.start("Preparing the catch-up file", hold=True)
-    out_path = output.place(
-        cfg, f"changes_{dt.date.today().isoformat()}.md",
-        getattr(args, "out", None))
+    try:
+        out_path = output.place(
+            cfg, f"changes_{dt.date.today().isoformat()}.md",
+            getattr(args, "out", None))
+    except (OSError, KeyboardInterrupt, SystemExit):
+        progress.finish()
+        print("Could not prepare the folder. No new report. Comparison date unchanged.", file=sys.stderr)
+        raise
     advance = not resolved.get("explicit") and not payload.get("errors")
     token = dt.datetime.now(dt.timezone.utc).isoformat()
     snapshot = dict(_memory(payload, previous), _comparison_id=token) if advance else None

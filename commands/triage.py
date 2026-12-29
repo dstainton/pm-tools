@@ -192,6 +192,7 @@ def gather(cfg):
     cfg["_signals"] = {}
     cfg["_memberships"] = {}
     streams = cfg.get("_workstreams") or []
+    observations = []
     items = []
     seen = 0
     for product, group in product_core.group_workstreams(cfg, streams):
@@ -212,6 +213,7 @@ def gather(cfg):
                     original = cfg["_original_stream"]
                     tagged = today_cmd._tag_issue(issue, original, product_core.resolve_product(cfg, original.get("product")))
                 tagged["_actor"] = cfg["_actor"]
+                observations.append(tagged)
                 if issue["key"] == cfg.get("_request_key"):
                     history.check_request(cfg["_request"], tagged)
                 kind = classify(tagged, opts, me, cfg["jira"], cfg=cfg)
@@ -224,6 +226,9 @@ def gather(cfg):
                 cfg["_signals"][issue["key"]] = history.condition(tagged, kind)
                 items.append((KIND_RANK[kind], tagged, kind))
     progress.finish()
+    for key in history.reconcile_assignments(observations):
+        for field in ("_seen", "_signals", "_cleared"):
+            cfg[field].pop(key, None)
     items.sort(key=lambda row: (row[0], row[1].get("key") or ""))
     actions = []
     seen = set()

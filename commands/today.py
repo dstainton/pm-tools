@@ -332,7 +332,7 @@ def gather(cfg):
                 limits.add(ws["abbrev"] + " scope")
             inherited = workstreams.uses_component_scope(cfg, ws)
             not_ready = 0
-            unverified = False
+            unverified = 0
             for issue in issues:
                 tagged = _tag_issue(issue, ws, product)
                 open_items.append(tagged)
@@ -341,7 +341,7 @@ def gather(cfg):
                     not_ready += 1
                     if issue.get("estimate_unverified") and any(
                             f["criterion"] in ("has-estimate", "too-big-for-a-sprint") for f in verdict["failed"]):
-                        unverified = True
+                        unverified += 1
             product_ready["ready"] += len(issues) - not_ready
             product_ready["total"] += len(issues)
             product_ready["streams"].append({
@@ -372,6 +372,7 @@ def gather(cfg):
 
     def distinct(rows):
         return list({i["key"]: i for i in reversed(rows)}.values())[::-1]
+    history.reconcile_assignments(open_items)
     gathered = {
         "jira_limited": bool(limits),
         "open_items": distinct(open_items),
@@ -530,7 +531,7 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
         "STATUS TODAY",
         f"{today} | {_heading_date(today)} · {bundle['products']} product"
         f"{'' if bundle['products'] == 1 else 's'} · {open_n} open item"
-        f"{'' if open_n == 1 else 's'}",
+        f"{'' if open_n == 1 else 's'} retrieved",
     ]
     limited = bundle.get("jira_limited")
     if bundle.get("scope"):
@@ -652,8 +653,9 @@ def render_screen(bundle, actions, aging, today=None, cfg=None,
                 continue
             any_gaps = True
             if stream.get("unverified"):
-                lines.append(f"  {stream['abbrev']} readiness unconfirmed for {stream['not_ready']} of "
-                             f"{stream['total']} items. Some estimates could not be checked. "
+                lines.append(f"  {stream['abbrev']} {stream['not_ready']} of {stream['total']} items "
+                             f"did not pass all checks, including {stream['unverified']} with "
+                             "readiness unconfirmed because estimates could not be checked. "
                              "Check Jira field access or choose More options in this profile’s guided setup.")
                 continue
             lines.append(

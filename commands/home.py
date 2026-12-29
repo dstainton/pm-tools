@@ -262,7 +262,7 @@ def run(explicit, perspective=None, *, journey=False):
             print(role.reminder(local))
         print("Connection saved. A credential is unavailable. No evidence shown.")
         if journey:
-            print("Choose Manage sign-ins under Manage settings and connections.")
+            print("In Manage settings and connections, choose Check, replace, or remove a sign-in.")
         else:
             suggest(profile, "Restore sign-in privately", "doctor --guided")
         return

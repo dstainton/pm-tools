@@ -3,14 +3,10 @@ from core.diagnostics import Fault, InputError
 import json
 import sqlite3
 import sys
-import unicodedata
 from contextlib import redirect_stdout
 
 from core import answers, knowledge, knowledge_sources, private_context, progress
-
-
-def _safe(value):
-    return "".join(" " if unicodedata.category(c) in ("Cc", "Cf") else c for c in str(value))
+from core.terminal import safe_text as _safe
 
 
 def _scope(rows, value):

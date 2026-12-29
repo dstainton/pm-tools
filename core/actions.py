@@ -68,6 +68,20 @@ def condition(issue, kind):
     return artifacts.digest(facts)
 
 
+def reconcile_assignments(issues):
+    """Withhold requests when overlapping reads disagree about the assignee."""
+    first = {}
+    conflicts = set()
+    for issue in issues:
+        key, assigned = issue["key"], issue.get("_assignment")
+        if first.setdefault(key, assigned) != assigned:
+            conflicts.add(key)
+    for issue in issues:
+        if issue["key"] in conflicts:
+            issue.update(_assignment=None, assignee="Assignment unknown", _daily_fields=False)
+    return conflicts
+
+
 def memberships(issues):
     result = {}
     for issue in issues:

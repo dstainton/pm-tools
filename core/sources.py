@@ -997,6 +997,8 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
                                    max_items=max_results)
     for iss in raw_issues:
         f = iss.get("fields", {})
+        person = f.get("assignee")
+        display = person.get("displayName") if isinstance(person, dict) else None
 
         # Epic / parent link — team-managed uses "parent", classic a customfield.
         if epic == "parent":
@@ -1017,8 +1019,7 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
                 "statusCategory") or {}).get("key", ""),
             "issuetype": (f.get("issuetype") or {}).get("name", ""),
             "components": [c.get("name") for c in (f.get("components") or [])],
-            "assignee": (f.get("assignee") or {}).get("displayName",
-                                                      "Unassigned"),
+            "assignee": display or ("Unassigned" if "assignee" in f and person is None else "Assignment unknown"),
             **audience.restriction_flag(iss, f),
             "labels": f.get("labels") or [],
             "_labels_unavailable": not isinstance(f.get("labels"), list),
@@ -1048,17 +1049,14 @@ def fetch_jira_detailed(cfg, jql, max_results=None, raw_issues=None, *, include_
             out[-1]["_record_id"] = iss.get("id")
             if cfg.get("_readiness"):
                 from core import actions
-                person = f.get("assignee")
                 out[-1]["_assignment"] = (
                     "unassigned" if "assignee" in f and person is None
                     else actions.account(person.get("accountId")) if isinstance(person, dict) else None)
-                if not out[-1]["_assignment"]:
-                    out[-1]["assignee"] = (person or {}).get("displayName") or "Assignment unknown"
                 out[-1]["_daily_fields"] = bool(
                     all(k in f for k in ("summary", "updated", "status", "assignee", "issuetype",
                                          "duedate", "labels", "components"))
                     and isinstance(f["labels"], list) and isinstance(f["components"], list)
-                    and (f["assignee"] is None or (f["assignee"] or {}).get("displayName"))
+                    and (person is None or display)
                     and (f["status"] or {}).get("name") and f["summary"])
             out[-1]["_original_criteria"] = f.get(ac) if ac else None
             out[-1]["_missing"] = [k for k in ("description", "summary", "updated", ac, sp)

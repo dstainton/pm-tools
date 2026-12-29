@@ -95,6 +95,11 @@ class Presentation(unittest.TestCase):
                 with self.assertRaises(KeyboardInterrupt):
                     changes.run(cfg, args)
             self.assertIn("Inspect any retained output", err.getvalue())
+            with patch.object(changes, "gather", return_value={}), patch.object(
+                    changes.output, "place", side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    changes.run(cfg, args)
+            self.assertIn("No new report. Comparison date unchanged.", err.getvalue())
             self.assertNotIn("SAVED REPORT", output.getvalue())
             self.assertEqual(path.read_bytes(), b'{"_through":"2026-10-21"}')
 

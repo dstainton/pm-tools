@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pm
-from core import state
+from core import actions, sources, state
 from tests.test_journeys import Journey
 
 
@@ -114,6 +114,21 @@ class AssigneeReviews(Journey):
         self.visit(words="today -w APS")
         self.assertNotEqual(self.row("today")["n"], n)
         self.send.assert_not_called()
+
+    def test_missing_malformed_and_conflicting_assignment(self):
+        cfg = dict(base_url="https://example.test", _proposal_fields=True, _readiness=True)
+        rows = sources.fetch_jira_detailed(cfg, "", raw_issues=[
+            dict(key="APS-20", fields=f) for f in ({}, {"assignee": "unexpected"},
+                                                  {"assignee": {"accountId": "other"}},
+                                                  {"assignee": {"accountId": "test-pm"}})])
+        for row in rows:
+            row["_actor"] = actions.account("test-pm")
+        for row in rows[:2]:
+            self.assertEqual(row["assignee"], "Assignment unknown")
+            self.assertIsNone(row["_assignment"])
+        actions.reconcile_assignments(rows[2:])
+        for row in rows:
+            self.assertIn("Check the assignment", actions.follow_up("blocked", row))
 
     def test_guided_and_cached_review(self):
         for words, answers in (("today --guided", ("day", "APS", "")), ("task triage -w APS", ("1",))):

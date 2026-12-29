@@ -16,7 +16,7 @@ def link(label, url, plain=False):
 
 def safe_line(line):
     """Sanitize menu text while preserving validated, labelled links."""
-    from commands.knowledge import _safe
+    from core.terminal import safe_text as _safe
     parts = re.split(r"\x1b\]8;;((?:https?://|file:)[^\s\x00-\x1f\x7f-\x9f]+)\x1b\\"
                      r"([^\x1b]+)\x1b\]8;;\x1b\\", line)
     return _safe(parts[0]) + "".join(link(_safe(parts[i+1]), parts[i]) + _safe(parts[i+2])
