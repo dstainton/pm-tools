@@ -48,6 +48,21 @@ class RenderingTests(unittest.TestCase):
         self.count_patch.start()
         self.addCleanup(self.count_patch.stop)
 
+    def test_guided_review_separates_issue_counts_from_overlapping_flags(self):
+        inv, facts = sample("partial")
+        facts["finding_counts"]["missing-labels"] = 1
+        report = assess.summary([(inv, facts)], guided=True)
+        self.assertIn("2 open issues", report)
+        self.assertIn("paging interrupted", report)
+        self.assertIn("No workstreams set up", report)
+        self.assertIn("Optional fields not checked: acceptance criteria", report)
+        self.assertIn("Each issue appears once", report)
+        self.assertIn("One issue can have several flags", report)
+        self.assertIn("2  No Jira component", report)
+        self.assertIn("1  No labels", report)
+        self.assertNotIn("missing-component", report)
+        self.assertIn("missing-component: 2", assess.summary([(inv, facts)]))
+
     def test_human_readable_scope_and_technical_queries_separated(self):
         inv, facts = sample()
         inv["jql"] = 'project = "APS" AND status IN (3, 10024)'

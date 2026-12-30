@@ -44,6 +44,68 @@ class FirstSession(CliTestCase):
         self.assertNotIn("private-fixture", self.output.getvalue())
         self.assertEqual(ask.call_count, len(answers))
 
+    def test_first_time_prompts_and_return_after_stopping_at_workstream_name(self):
+        self.path.parent.mkdir()
+        inbox = self.path.with_name("inbox.json")
+        inbox.write_bytes(b'{"notes": []}')
+        for width in (60, 80):
+            with self.subTest(columns=width), patch.dict(os.environ, COLUMNS=str(width), NO_COLOR="1"), \
+                    patch("core.sources.fetch_myself", return_value={"accountId": "u"}) as login, \
+                    patch("core.sources.fetch_project", return_value={"key": "APS"}), \
+                    patch("core.sources.fetch_project_components", return_value=["Refunds"]) as components, \
+                    patch("core.sources.fetch_jira_keys", return_value=["APS-5"]), \
+                    patch("commands.assess.run") as assess:
+                self.path.write_bytes(Path(migrations.bundled_template_path()).read_bytes())
+                self.output.seek(0)
+                self.output.truncate()
+                answers = ["https://example.atlassian.net/wiki/spaces/DOC/pages/123/PrivateTitle",
+                           "https://example.atlassian.net/wiki/x/PrivateShare",
+                           *self.login, "", "1", "Billing", "bill", "y", "2", ""]
+                with patch("builtins.input", side_effect=answers) as ask:
+                    pm._main(["setup", "--guided"])
+                self.assertEqual(ask.call_count, len(answers))
+                assess.assert_not_called()
+                components.assert_not_called()
+                login.assert_called_once()
+                saved = config.load_config(self.path)
+                self.assertEqual(saved["products"][0]["abbrev"], "BILL")
+                self.assertFalse(saved["workstreams"])
+                output = " ".join(self.output.getvalue().split())
+                self.assertEqual(output.count("That is a Confluence link"), 2)
+                for secret in ("PrivateTitle", "PrivateShare", "pm@example.com", "private-fixture"):
+                    self.assertNotIn(secret, output)
+                self.assertIn("Never paste a token at this visible prompt", output)
+                self.assertIn("You do not need to type them", output)
+                self.assertLess(output.index("Sign-in worked"), output.index("Save this Jira connection"))
+                self.assertLess(output.index("Project saved"), output.index("Optional backlog assessment"))
+                self.assertNotIn("Recheck or stop", output)
+                self.assertNotIn("Local search", output.split("Project saved")[0])
+                self.assertIn("Added product Billing (BILL)", output)
+                self.assertIn("Earlier saves", output)
+                self.assertIn("Choose Add a workstream when you return", output)
+                self.assertFalse(self.path.with_name("today.json").exists())
+
+                self.output.seek(0)
+                self.output.truncate()
+                with patch("builtins.input", side_effect=["2", "Refunds", "ref", "Billing", "1", "y", ""]):
+                    pm._main(["setup", "--guided"])
+                login.assert_called_once()
+                components.assert_called_once()
+                output = " ".join(self.output.getvalue().split())
+                self.assertIn("1 product and 0 workstreams", output)
+                self.assertIn("Find Components", output)
+                self.assertIn("Include in reports for Billing (BILL)", output)
+                self.assertIn("If you already use local search", output)
+                self.assertIn("Saving does not start a scan", output)
+                self.assertLess(output.index("Matching open issues: 1"), output.index("Save this rule"))
+                self.assertIn("Added workstream Refunds (REF)", output)
+                self.assertIn("Today was skipped", output)
+                stream, = config.load_config(self.path)["workstreams"]
+                self.assertEqual(stream["product"], "BILL")
+                self.assertEqual(stream["components"], ["Refunds"])
+                self.assertEqual(inbox.read_bytes(), b'{"notes": []}')
+                self.assertFalse(self.path.with_name("today.json").exists())
+
     def test_decline_retry_then_group_through_today(self):
         import requests
         with patch("core.dispositions.resolve", side_effect=requests.ConnectionError()) as read:
@@ -160,6 +222,7 @@ class FirstSession(CliTestCase):
             self.assertEqual(self.path.read_bytes(), original)
             self.guide("2", "Routing", "rt", "1", "missing", "1", "partner-visible", "y", "")
             self.assertIn("No open issues matched", self.output.getvalue())
+            self.assertIn("Use labels for all workstreams", self.output.getvalue())
         self.assertEqual(config.load_config(self.path)["membership"]["by"], "label")
         pm._main(["--config", str(self.path), "today"])
         self.assertTrue(self.path.with_name("today.json").exists())
@@ -167,6 +230,25 @@ class FirstSession(CliTestCase):
             pm._main(["--config", str(self.path), "workstreams", "check"])
             components.assert_not_called()
         self.assertIn("Matching open issues:", self.output.getvalue())
+
+    def test_membership_check_explains_why_a_product_alone_is_not_enough(self):
+        self.guide(*self.login, "", "1", "Billing", "bill", "y", "")
+        with patch("commands.workstreams.run") as check:
+            self.guide("5", "")
+        check.assert_not_called()
+        self.assertIn("There are no saved workstreams to check yet", self.output.getvalue())
+        self.assertIn("Setup closed", self.output.getvalue())
+
+    def test_decline_empty_component_keeps_earlier_settings(self):
+        self.guide(*self.login, "", "")
+        previous = self.path.read_bytes()
+        with patch("core.sources.fetch_jira_keys", return_value=[]):
+            self.guide("2", "Returns", "ret", "1", "")
+        output = " ".join(self.output.getvalue().split())
+        self.assertIn("Matching open issues: 0", output)
+        self.assertIn("Save only if you expect this workstream to be empty", output)
+        self.assertEqual(self.path.read_bytes(), previous)
+        self.assertFalse(self.path.with_name("today.json").exists())
 
     def test_configured_field_value_retry_preserves_workstream(self):
         self.guide(*self.login, "", "")
@@ -242,8 +324,28 @@ class FirstSession(CliTestCase):
             pm._main(["setup", "--guided"])
             pm._main(["setup", "--guided"])
         self.assertIn("Verification deferred", self.output.getvalue())
+        output = " ".join(self.output.getvalue().split())
+        self.assertIn("No scan started", output)
+        self.assertIn("You will decide separately whether to save", output)
+        self.assertIn("Access confirmed for item 12 in space DOC", output)
+        self.assertIn("No visible entries", output)
+        self.assertIn("Track decisions in Approvals", output)
         self.assertEqual([c.args[1] for c in read.call_args_list], ["11", "12"])
         self.assertEqual(config.load_config(self.path)["registers"][0]["name"], "Approvals")
+
+    def test_folder_decline_reports_one_clear_outcome_and_does_not_scan(self):
+        self.guide(*self.login, "", "")
+        folder = Path(self.dir, "Billing plans")
+        folder.mkdir()
+        original = self.path.read_bytes()
+        with patch("commands.maintenance.verify") as verify:
+            self.guide("6", "2", "1", str(folder), "", "", "")
+        verify.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), original)
+        output = self.output.getvalue()
+        self.assertIn("Original documents stay unchanged", output)
+        self.assertEqual(output.count("Cancelled"), 1)
+        self.assertIn("Nothing was written", output)
 
     def test_optional_server_rescan_and_field_cancellation(self):
         self.guide(*self.login, "", "")
@@ -322,6 +424,9 @@ class FirstSession(CliTestCase):
             self.assertEqual(config.load_config(self.path)["jira"]["base_url"], "https://example.atlassian.net")
             browser.assert_not_called()
             paste.assert_called_once()
+            output = " ".join(self.output.getvalue().split())
+            self.assertIn("Nothing will appear when you paste it here", output)
+            self.assertIn("operating system credential store", output)
             self.assertNotIn("private-fixture", self.path.read_text())
             self.assertEqual(config.load_config(self.path)["jira"]["api_token"], "private-fixture")
         self.assertNotIn("private-fixture", self.output.getvalue())

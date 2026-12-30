@@ -39,11 +39,14 @@ def automatic_local(cfg):
     return path == Path(paths.config_file()).expanduser() or path == Path(migrations.bundled_template_path())
 
 
-def learning(default=True):
-    print("You can watch pm-tools run commands and try them yourself later.")
+def learning(default=True, *, connecting=False):
+    from commands import setup
+    setup._explain("", "You can see the commands behind your menu choices as pm-tools runs them.",
+                   "You do not need to type them. Hiding them does not change what runs.",
+                   "You can change this later in settings.")
     return maintenance.choose("Would you like to learn pm-tools commands?",
                               [("Yes, show me the commands", True), ("No, keep them hidden", False)],
-                              default=default)
+                              default=default, finish="choose option 1. [Q] cancels setup" if connecting else None)
 
 
 def save(path, raw, key, value):
@@ -74,7 +77,8 @@ def run(cfg, args):
         if not guided._save(path, raw, text + "learn_commands: " +
                             ("true" if args.learning == "on" else "false") + "\n",
                             args if raw else SimpleNamespace(yes=True),
-                            ["Create personal settings for this device. No service will be connected."]):
+                            ["Create personal settings for this device. No service will be connected."],
+                            decision="Save your command display preference on this device?"):
             return
     else:
         save(path, raw, "learn_commands", args.learning == "on")

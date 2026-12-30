@@ -41,7 +41,7 @@ Use current or future dates when trying these examples. Only one assignment is s
 
 | Choose in `pm` | Decisions and outcome | Direct route |
 |---|---|---|
-| Connect a project | Verify the approved URL and account, then approve the settings. Continue to assessment, optional product, membership preview and Today, or stop after any save. | `pm setup --guided` |
+| Connect a project | Check the Jira site and project before signing in. Review the connection before saving. Stop there, assess the project or create a workstream for Today. Check the issue count before saving the rule. [First session and recovery](START.md) | `pm setup --guided` |
 | Assess a Jira space | Select the project. Check unclaimed work, overlaps, missing fields, and coverage in the detailed file. | `pm assess` |
 | Check project coverage | Review open issues outside groups and components. Exit 1 flags unclaimed work or incomplete retrieval. | `pm coverage` |
 | Capture a commitment or follow-up | Check storage and type the commitment once. For dates use `pm task commitment --due 2027-01-15`. | `pm task commitment` |

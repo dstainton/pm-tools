@@ -135,6 +135,8 @@ If a different program answers, inspect `Get-Command pm,pm-tools -All` and `pyth
 
 Follow [Set it up](README.md#set-it-up) and [first session and recovery](docs/START.md). `pm init` is optional and copies example settings. `pm setup` recognizes an untouched template. Before replacing a customized profile, [back it up](#protect-your-working-data).
 
+To start or resume, open a private terminal such as PowerShell in your home folder. Type `pm setup --guided` and press **Enter**. Have a Jira issue open in your browser. You need your sign-in email and an approved API token for the first connection. Never include a token in a command. If you already saved your connection, check the project and saved groups shown before choosing what to add next.
+
 ## Optional knowledge collection
 
 [Investigate a decision](docs/INVESTIGATE.md) with approved projects, Confluence links, or folders. Review [scheduled refresh](docs/AUTOMATION.md#knowledge-refresh) only after a manual check works and unattended collection is approved.
