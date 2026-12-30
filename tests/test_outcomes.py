@@ -117,6 +117,16 @@ class Outcomes(Journey):
         self.assertIn("Planning scope: SDX", result)
         self.assertNotIn("private-credential", result)
 
+    def test_browser_link_cannot_be_saved_as_a_synced_folder(self):
+        original = self.file.read_bytes()
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output), \
+                patch("builtins.input", return_value="https://example.sharepoint.com/sites/Team"), \
+                self.assertRaises(SystemExit):
+            pm._main(["knowledge", "add-folder"])
+        self.assertIn("browser link", output.getvalue())
+        self.assertEqual(self.file.read_bytes(), original)
+
     def test_folder_verification_in_same_visit(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -125,6 +135,10 @@ class Outcomes(Journey):
         (folder / "risk.txt").write_text("routing risk")
         result = self.visit(str(folder), "", "", "y", "y", words="knowledge add-folder")
         self.assertIn("local copies", result)
+        self.assertIn("SharePoint or OneDrive", result)
+        self.assertIn("Include subfolders", result)
+        self.assertIn("Original documents stay unchanged", result)
+        self.assertLess(result.index("File types"), result.index("Allow local search"))
         self.assertIn("[routing] risk", self.visit(words="knowledge search routing"))
 
     def test_authorized_choice_and_automatic_saves(self):

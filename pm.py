@@ -350,8 +350,8 @@ def build_parser():
     p_setup.add_argument("--perspective", dest="save_view", choices=VIEWS,
                          help="Review and save a working role without changing reports")
     p_setup.add_argument("--guided", action="store_true",
-                         help="Verify a Jira project or change one setting")
-    p_setup.add_argument("--project-url", help="Jira Cloud project URL for guided setup")
+                         help="Connect Jira or resume setup. Review each change before saving.")
+    p_setup.add_argument("--project-url", help="Browser address of a Jira Cloud project or issue")
     p_setup.add_argument("--path", default=None, help="Config file to edit")
     p_setup.add_argument("--section", default=None,
                          choices=["jira", "model", "workstreams", "confluence",
@@ -360,7 +360,7 @@ def build_parser():
     p_setup.add_argument("--site", default=None, help="Jira site, e.g. dpdd")
     p_setup.add_argument("--email", default=None, help="Atlassian email")
     p_setup.add_argument("--token-env", default=None,
-                         help="Write the token as ${ENV:NAME}")
+                         help="Name of the variable holding your Jira API token. Give only the name, for example JIRA_TOKEN.")
     p_setup.add_argument("--token", default=None,
                          help=argparse.SUPPRESS)
     p_setup.add_argument("--project", default=None, help="Jira project key")

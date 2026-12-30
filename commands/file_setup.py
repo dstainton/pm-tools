@@ -25,7 +25,7 @@ def configure(cfg, args, index=None, remove=False):
         name = old["name"]
         entries.pop(index)
         print("Other approved folders can still supply overlapping files. Originals stay in place.")
-        preview = [f"Stop collecting {name}. Existing evidence stays on disk, withheld.",
+        preview = [f"Stop collecting {name}. Existing copies stay on disk but disappear from this folder's search results.",
                    "Saved questions stay private. Deleting either requires a separate choice."]
     else:
         def ask(question, default=""):
@@ -37,26 +37,37 @@ def configure(cfg, args, index=None, remove=False):
                 sys.exit("Cancelled. Nothing saved.")
             return answer or str(default)
 
-        print("[Enter] keeps the suggested value. Type [Q] to cancel.")
-        folder = Path(os.path.expanduser(ask("Local or UNC folder", old.get("path", "")).strip('"')))
-        name = old.get("name") or ask("Recognizable name", folder.name)
+        setup._explain("Choose a folder you may copy to this computer for private search.",
+                       "Open it in File Explorer or Finder and copy its full path. Include only approved subfolders.",
+                       r"Example on Windows  C:\Work\Billing",
+                       "For SharePoint or OneDrive, choose a synced folder available on this device.",
+                       "Leave this step if you have only a web link or the drive is disconnected.",
+                       "Press [Enter] to keep a value in brackets. Type Q to cancel.")
+        location = ask("Full folder path", old.get("path", "")).strip('"')
+        if not location or location.lower().startswith(("https://", "http://")):
+            raise InputError("Use the path of a folder you can open on this device. A browser link cannot be used here. Nothing saved.")
+        folder = Path(os.path.expanduser(location))
+        name = old.get("name") or ask("Name for search results, for example Billing plans", folder.name)
         if not old and "files:" + name in file_sources.roots(cfg):
             raise InputError("Choose a distinct source name.")
         root = dict(old or dict(product=None, workstream=None, project="", formats=list(file_sources.FORMATS),
                                 exclude=[], max_files=1000, max_mb=8), path=str(folder), name=name)
-        if ask("Change organizational scope or advanced limits? Press [Y] for yes or [Enter] for no.").lower() in ("y", "yes"):
-            purpose = ask("Purpose of this folder", old.get("purpose") or "")
+        setup._explain("You can limit the search to a project or group and choose file types and size limits.",
+                       "Press [Enter] to review the current choices before saving.")
+        if ask("Change these choices first? [Y] Change  [Enter] Review").lower() in ("y", "yes"):
+            purpose = ask("Optional description, for example Approved project plans", old.get("purpose") or "")
             if purpose:
                 root["purpose"] = purpose
             kind, code = guided._scope(cfg)
             root.update(product=code if kind == "product" else None,
                         workstream=code if kind == "workstream" else None)
             from core.knowledge_sources import projects
-            root["project"] = guided._choose("Project", [("All authorized projects", "")] +
+            root["project"] = guided._choose("Which Jira projects should use these documents?", [("All authorized projects", "")] +
                                               [(p, p) for p in projects(cfg)])
-            formats = ask("Formats", ",".join(root["formats"]))
+            formats = ask("File types to read, separated by commas (example pdf,docx)", ",".join(root["formats"]))
             root["formats"] = [f.strip().lower().lstrip(".") for f in formats.split(",")]
-            excluded = ask("Excluded patterns separated by commas, - clears", ",".join(root["exclude"]))
+            excluded = ask("Names to skip, separated by commas (example draft*). Type - to clear your list",
+                           ",".join(root["exclude"]))
             root["exclude"] = [f.strip() for f in excluded.split(",") if f.strip() not in ("", "-")]
 
             def limit(prompt, key, maximum):
@@ -82,15 +93,24 @@ def configure(cfg, args, index=None, remove=False):
             entries[index] = root
         else:
             entries.append(root)
-        preview = [knowledge._safe(line) for line in yaml.safe_dump(root, sort_keys=False).splitlines()] + [
-            "Include subfolders. Empty scope means the entire configured organization.",
-            "Skip links and uncertain availability. Retain locally until refresh or purge.",
-            "Configured embeddings and scheduled refresh may include this folder. Verify before use."]
+        preview = [f"Folder  {name}  {folder}", "Include subfolders. Skip links and files with uncertain availability.",
+                   f"Jira project  {root.get('project') or 'All authorized projects'}",
+                   f"Product  {root.get('product') or 'No restriction'}",
+                   f"Workstream  {root.get('workstream') or 'No restriction'}",
+                   "File types  " + ", ".join(root["formats"]),
+                   "Additional names to skip  " + (", ".join(root["exclude"]) or "None"),
+                   f"Limits  {root['max_files']} files, up to {root['max_mb']} MiB each.",
+                   "A scan stores local copies for search. Original documents stay unchanged.",
+                   "Scheduled checks and approved local AI search may include these files."]
+        if root.get("purpose"):
+            preview.insert(1, "Purpose  " + root["purpose"])
     updated = config_patch.change(text, ["file_roots"], entries)
-    saved = guided._save(path, original, updated, args, preview)
+    decision = "Stop collecting this folder?" if remove else "Allow local search to include this folder and its subfolders?"
+    saved = guided._save(path, original, updated, args, preview, decision=decision)
     if not saved and getattr(args, "from_menu", False):
         from commands import maintenance
-        raise maintenance.Back
+        # The save prompt has already confirmed that nothing was written.
+        raise maintenance.Back("declined")
     import hashlib
     return {"revision": hashlib.sha256(updated.encode()).hexdigest(),
             "configured": ("Collection stopped." if remove else "Folder saved.")

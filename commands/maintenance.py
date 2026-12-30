@@ -12,7 +12,7 @@ class Back(Exception):
 
 
 def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=None, primary=False, continuous=False,
-           headings=None, search=False):
+           headings=None, search=False, finish=None):
     """Show at most six options at once, including a way back."""
     from core.working import normalize
     if not options:
@@ -22,7 +22,8 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
     offset = 0
     while True:
         from core import terminal
-        print("\n" + terminal.controls(title))
+        print()
+        setup._explain(title)
         rows = options[offset:offset+page_size]
         if primary:
             rows = rows + [("Find another task", "more"), ("Manage settings and connections", "settings"),
@@ -51,17 +52,22 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
             print("  s. Check or restore sign-in")
         more = len(options) > page_size
         if len(all_options) > page_size or search:
-            next_page = "Press [M] for more choices. " if more else ""
+            next_page = "Press [M] for the next page. " if more else ""
             if more and continuous and options is all_options:
                 start = (offset + page_size) % len(options)
                 next_page = f"Press [M] to see {start+1} to {min(len(options), start+page_size)}. "
-            print(terminal.controls(next_page + "Type /word to filter."))
+            setup._explain(next_page + ("Type /report to find report choices." if finish else "Type /word to filter."))
         label = next((label for label, value in all_options if value == default), default)
         end = ("Press [Enter] to leave this step." if default is None else
                f"Press [Enter] to choose {cli._safe(label)}.")
         hint = ("[Enter] exits." if primary else end + " [B] goes back. [Q] cancels.")
-        print(terminal.controls(hint))
-        answer = setup._ask("Enter a number to continue.\n").casefold()
+        if finish:
+            hint = f"[Enter] to {finish}."
+        setup._explain(hint)
+        prompt = "Enter a number to continue.\n"
+        if finish:
+            prompt = "Type a number or name, or [S] for sign-in.\n" if sign_in else "Type a number or name.\n"
+        answer = setup._ask(prompt).casefold()
         if primary and not answer:
             return "exit"
         if (primary or search) and answer.startswith("/"):
@@ -205,6 +211,12 @@ def source_flag(source):
     return "--folder=" + source[6:] if source.startswith("files:") else "--source=" + source
 
 
+def source_name(source):
+    if source.startswith("files:"):
+        return "folder " + source[6:]
+    return {"jira": "Jira", "confluence": "Confluence"}.get(source, source)
+
+
 def finish_check(outcome):
     """A skipped check returns None. An attempted, unresolved check returns False."""
     if outcome is False:
@@ -222,20 +234,28 @@ def verify(cfg, source):
     if decision == "intervene":
         print("Repeated stops. Check access and wait for changes to settle before continuing.")
     if restart:
-        print("This replaces only this source's checkpoint. Evidence stays withheld until verification finishes.")
+        setup._explain("Restarting discards this source's saved progress. Results stay hidden until the check finishes.")
     if decision == "wait":
         print("Service wait in effect until " + (current.get("live_wait") or current["retry_at"]))
         return
-    print("Read the configured scope for this source. Keep local copies and a search index. "
-          "Only approved embeddings may process the content. Source documents stay unchanged.")
-    verb = "Restart this inventory" if restart else "Verify now from the last eligible checkpoint"
-    scope = "the approved folder and subfolders" if source.startswith("files:") else "up to 20 inventory pages"
-    if not consent(f"{verb} for {cli._safe(source)}? Read {scope} and update local evidence."):
-        print("Verification deferred. Doctor will show the current coverage when you return.")
+    mode = "--continue" if decision == "continue" and not current.get("finished") else "--full"
+    label = source_name(source)
+    scope = {"jira": "all configured Jira projects, including issue comments and history",
+             "confluence": "all configured Confluence locations, including registers"}.get(
+                 source, "the approved folder and its subfolders")
+    setup._explain("", f"Local search for {label}",
+                   f"This reads {scope}. It keeps local copies for search and leaves the originals unchanged.")
+    if not source.startswith("files:"):
+        setup._explain("This run reads up to 20 batches of search results. Large sources may need more runs.")
+    if (cfg.get("knowledge") or {}).get("allow_embeddings"):
+        setup._explain("The approved local AI model for meaning-based search may process this content.")
+    verb = "Restart" if restart else "Continue" if mode == "--continue" else "Run"
+    if not consent(f"{verb} the {cli._safe(label)} check and update local search now?"):
+        setup._explain("Verification deferred. No scan started.",
+                       "To check later, open setup, choose More options and select the source for local search.")
         return
     if cfg.get("_revision"):
         resources.check(cfg["_config_path"], cfg["_revision"])
-    mode = "--continue" if decision == "continue" and not current.get("finished") else "--full"
     try:
         result = invoke(cfg, "knowledge", "sync", source_flag(source),
                         "--restart" if restart else mode)["coverage"]
@@ -326,7 +346,7 @@ def folders(cfg):
                                      str(status.get("indexed", 0)) + " indexed", locations.file(root["path"])]), i))
     choices.append(("Add a folder", None))
     while True:
-        index = choose("Knowledge folders. Select a folder to change or remove it.", choices)
+        index = choose("Choose a folder to manage or select Add a folder.", choices)
         remove = False
         if index is None:
             break
@@ -432,10 +452,13 @@ def action(cfg, name, items, states):
                 if consent("Remove " + job["name"] + " from this schedule?"):
                     return invoke(cfg, "schedule", "remove", job["name"], selection=job)
                 return
-        print("Saving a schedule can register a Windows task. On Unix install the snippet separately.")
-        hours = choose("Refresh interval. Full check after 12 hours, batch checks in between.",
+        setup._explain("A schedule lets pm-tools check approved sources even when you are away.",
+                       "Only continue if unattended access is allowed. Skip this if you prefer manual checks.",
+                       "Full checks cover all approved sources every 12 hours when available.",
+                       "Windows can register a scheduled task. On macOS or Linux you must install the schedule separately.")
+        hours = choose("Refresh interval. How often should pm-tools check Jira between full checks?",
                        [(f"Every {n} hours", n) for n in (4, 2, 6, 12)] + [("Every hour", 1)])
-        at = setup._ask("First local start [06:30] ") or "06:30"
+        at = setup._ask("First start in local time, for example 14:30. [Enter] uses 06:30. ") or "06:30"
         if consent(f"Replace the knowledge schedule? Check Jira every {hours} "
                    f"hours starting at {at}. Recheck all sources at least every 12 hours when available."):
             invoke(cfg, "schedule", "add", "knowledge", "--at", at, "--every-hours", str(hours))

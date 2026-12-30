@@ -49,9 +49,9 @@ pm
 
 At **What would you like to accomplish?**, type a number and press **[Enter]**. To try a small task, choose **Capture a thought**. Check where the note will go and enter “Confirm the routing decision”. Run `pm` again and choose **Return to saved work** to find it or add a reminder.
 
-For project work, choose **Connect a project or change scope and sources**. If you cannot see it, choose **Find another task** and type `/setup`. Check the site and project before signing in. You can keep the token in your operating system’s credential store or use a variable supplied by your organization. Never put a token in a command.
+For project work, choose **Connect a project or change scope and sources**. If you cannot see it, choose **Find another task** and type `/setup`. Open a Jira issue in your browser and copy its address. Check the site and project code before signing in. Paste an approved API token only at the hidden prompt. If your organization supplies a variable, type its name instead.
 
-After verification, choose whether to see commands if asked. Review the connection before saving. You can assess the project now or stop there. For team planning, add a workstream, a group of related issues. Check which issues match, then open Today to see your priorities. [First session and recovery](docs/START.md)
+Review the connection before saving. You can stop there or read the open issues for a private report. For a daily list, add a **workstream**. For example, choose the Refunds component to follow those Jira issues in Today. Check the count before saving. Run `pm setup --guided` to return after any save. [First session and recovery](docs/START.md)
 
 ## Everyday work
 

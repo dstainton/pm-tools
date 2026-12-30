@@ -40,9 +40,21 @@ def _tty(stream=None):
         return False
 
 
+def _explain(*lines):
+    """Wrap plain instructions and literal labels without interpreting them as Markdown."""
+    from core import terminal
+    width = terminal.capabilities().width
+    for line in lines:
+        print(terminal.display(terminal.controls(terminal.safe_text(line)), width))
+
+
 def _ask(prompt):
     from core import terminal
-    print(terminal.controls(prompt), end="", flush=True)
+    width = terminal.capabilities().width
+    shown = "\n".join(terminal.display(terminal.controls(line), width) for line in prompt.split("\n"))
+    if prompt.endswith(" ") and not shown.endswith(" "):
+        shown += " "
+    print(shown, end="", flush=True)
     return input("").strip()
 
 
@@ -417,23 +429,28 @@ def apply_folder_actions(text, kind, abbrev, actions, page_title):
     return text, notes, preview
 
 
-def _confirm_write(args, preview):
+def _confirm_write(args, preview, *, decision=None):
     """True when the preview should be written. A pipe needs --yes."""
     if not preview:
         print("Nothing to write.")
         return False
-    print("Review these changes")
+    print("Review these changes to your local settings" if decision else "Review these changes")
     for line in preview:
-        print(f"  {line}")
+        _explain(f"  {line}")
     if getattr(args, "yes", False):
         return True
     if not _tty():
         print("Re-run with --yes to write this.")
         return False
-    reply = _ask("Save changes? Press [Y] for yes or [Enter] for no. ")
+    if decision:
+        _explain(decision)
+    reply = _ask("[Y] Save changes  [Enter] Discard this change\n" if decision else
+                 "Save changes? Press [Y] for yes or [Enter] for no. ")
     if reply.lower() in ("y", "yes"):
         return True
     print("Cancelled. Nothing was written.")
+    if decision:
+        _explain("Earlier settings are unchanged. You can try this step again later.")
     return False
 
 
@@ -792,7 +809,8 @@ def _select_model(provider, hw, embeddings):
     if not choices:
         print("No matching local model. Settings unchanged. Start one in the server and choose Local AI again.")
         return
-    print("Choose an embedding model for retrieval." if embeddings else "Choose a chat model for drafting.")
+    _explain("Choose a model to find related text by meaning." if embeddings else "Choose a chat model for drafting.",
+             "An installed model is ready to select. A download needs separate approval and disk space.")
     for i, (name, size) in enumerate(choices, 1):
         detail = f"download about {size} GB" if size else "installed"
         if i == 1 and not installed:
@@ -828,6 +846,11 @@ def _model_settings(text, values):
     """Preview and replace the selection together, including any key change."""
     from core import config_template as ct
     updated = text
+    labels = {"model.endpoint": "Chat server", "model.name": "Drafting model",
+              "model.api_key": "Sign-in key", "model.server_sampling": "Use the server's writing settings",
+              "classification.endpoint": "Search server", "classification.model": "Search model",
+              "knowledge.allow_embeddings": "Allow the search model to process questions and documents"}
+    _explain("Review local AI settings")
     for key, value in values.items():
         section, field = key.split(".")
         path = (section, field)
@@ -837,8 +860,14 @@ def _model_settings(text, values):
         if not updated or ct.lookup(ct.load(updated), path) != ("yes", value):
             print("Could not safely edit this layout. Settings unchanged. Check", key)
             return text
-        print(" ", key, ct.shown(value, path) if field != "api_key" else ("set" if value else "cleared"))
-    if _ask("Type yes to save these settings: ").lower() == "yes":
+        if field == "api_key":
+            shown = "set (hidden)" if value else "cleared"
+        elif isinstance(value, bool):
+            shown = "Yes" if value else "No"
+        else:
+            shown = ct.shown(value, path) if value else "cleared"
+        _explain(f"  {labels.get(key, key)}  {shown}")
+    if _ask("Type yes to save these settings. [Enter] cancels. ").lower() == "yes":
         return updated
     print("Settings unchanged. Any completed downloads remain installed.")
     return text
@@ -848,6 +877,9 @@ def _discover_models(text, interactive, guided=False, path=None):
     from core import config_template as ct
     endpoints, recommendations = _catalog(text, path)
     current = ct.load(text).get("model") or {}
+    if guided:
+        _explain("Local AI is optional. A server is a program on this computer that runs an AI model.",
+                 "This check looks for available models. It sends no project documents.")
     print("Checking local servers and hardware. No model will run.", flush=True)
     found = local_models.probe(endpoints)
     hw = local_models.hardware(found)
@@ -855,10 +887,14 @@ def _discover_models(text, interactive, guided=False, path=None):
     if not interactive:
         print("Did not install a local server. Run pm setup --section model in a terminal to choose.")
         return text
-    print("[Enter] keeps current settings. Without a model, you can use factual reports and word search.")
+    _explain("[Enter] keeps current settings. Without a model, you can use factual reports and word search.")
+    if guided:
+        _explain("For writing help, choose a chat server. It can receive work details to draft text.",
+                 "For search by meaning, choose E. You will approve access to documents separately.",
+                 "Choose I only if you are allowed to install software. You can review before installing.")
     while True:
         retry = "R to scan again, " if guided else ""
-        raw = _ask(f"Chat server number, E for embeddings, {retry}I to install a server, or OFF to disable inference: ").lower()
+        raw = _ask(f"Chat server number, E for search, {retry}I to install, or OFF to turn off both AI features. ").lower()
         if guided and raw == "r":
             found = local_models.probe(endpoints)
             hw = local_models.hardware(found)
@@ -869,7 +905,8 @@ def _discover_models(text, interactive, guided=False, path=None):
             continue
         break
     if raw == "off":
-        print("Turn off chat and evidence embeddings. The chat key will be cleared.")
+        _explain("Turn off drafting and search by meaning. Remove the chat key from these settings.",
+                 "Installed models stay on this device. You can still search by word.")
         return _model_settings(text, {"model.endpoint": "", "model.name": "", "model.api_key": "",
                                       "knowledge.allow_embeddings": False})
     if raw == "i":
@@ -880,27 +917,29 @@ def _discover_models(text, interactive, guided=False, path=None):
         _print_scan(found, hw, recommendations, current)
         if not found:
             return text
-        raw = _ask("Chat server number or E for embeddings ([Enter] cancels): ").lower()
+        raw = _ask("Chat server number or E for search by meaning ([Enter] cancels): ").lower()
     embeddings = raw == "e"
     if embeddings and not found:
         print("Start an approved local embedding server and repeat setup.")
         return text
     if embeddings:
-        raw = _ask("Embedding server number ([Enter] cancels): ")
+        raw = _ask("Server number for search by meaning ([Enter] cancels): ")
     provider = _number(raw, found)
     if not provider:
         return text
     base = provider["endpoint"]
     if embeddings and ("localhost" in base or "/api/" in base or provider.get("api_key")):
-        print("Use a private numeric loopback /v1 endpoint without a key for embeddings.")
+        _explain("This server cannot be used for search by meaning. Settings unchanged.",
+                 "Ask your administrator for an approved local server address like http://127.0.0.1:1234/v1 without a key.")
         return text
     name = _select_model(provider, hw, embeddings)
     if not name:
         return text
     if embeddings:
-        print("Hybrid search sends questions and authorized evidence to this local model.")
-        print("It stores passage vectors locally. [Enter] keeps retrieval lexical.")
-        enabled = _ask("Type yes only if authorized to enable evidence embeddings: ").lower() == "yes"
+        _explain("Search by meaning sends your questions and approved text to this local model.",
+                 "It stores a numeric summary of each passage on this device.",
+                 "If you are unsure, press [Enter] for word search only. You will review before saving.")
+        enabled = _ask("Type yes to allow this model to process questions and text. ").lower() == "yes"
         return _model_settings(text, {"classification.endpoint": base + "/embeddings",
                                       "classification.model": name, "knowledge.allow_embeddings": enabled})
     endpoint = local_models.chat_url(base)
@@ -908,8 +947,11 @@ def _discover_models(text, interactive, guided=False, path=None):
         print("Already selected. Settings unchanged.")
         return text
     key = provider.get("api_key") or ""
-    print("A provider switch uses only the selected server's key.")
-    env = _ask("Optional key environment variable name ([Enter] uses the server's configured key): ")
+    _explain("Use only a model your organization allows to process your work.",
+             "If this server needs a key, enter the name of the variable holding it, for example LOCAL_KEY.",
+             "Never paste a key here. Switching servers drops the previous chat key from these settings.")
+    fallback = "keep the key for this server" if key else "continue without a key"
+    env = _ask(f"Optional variable name. Press [Enter] to {fallback}. ")
     while env:
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env) and os.getenv(env, "").strip():
             key = "${ENV:" + env + "}"

@@ -165,7 +165,7 @@ def _commit(cfg, path, original, updated, preview):
     preview += ["Confluence evidence and register reports need verification. Jira and file scans keep their scope.",
                 "Scheduled reads and authorised local embeddings follow the new scope. No source content is edited."]
     if guided._save(path, original, updated, SimpleNamespace(yes=False),
-                    [maintenance.cli._safe(v) for v in preview]):
+                    [maintenance.cli._safe(v) for v in preview], decision="Save these Confluence settings?"):
         print("Binding saved. Confluence requires a fresh check.")
         import hashlib
         maintenance.after_save(cfg, hashlib.sha256(updated.encode()).hexdigest(), "confluence")

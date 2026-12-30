@@ -8,13 +8,34 @@ If a task is missing, choose **Find another task**. Type a slash and a word such
 
 ## Connect Jira
 
-1. Choose **Connect a project or change scope and sources**. Paste the project link and check the destination before agreeing to connect.
-2. Enter your email. Press [Enter] for private token entry or type the name of the variable supplied by your organization. The program checks access.
-3. If asked whether to learn commands, press [Enter] to see them or choose **No, keep them hidden**. An earlier choice carries over. To change it later choose **Manage settings and connections**, then **Show the commands pm-tools runs for me**.
-4. Review the connection. Approve saving only if the project and sign-in method are correct. A settings update before connection keeps your personal choices. Check locations even before connection under **Manage settings and connections**. Type `/storage` and choose 12 for **See where settings and work are stored**.
-5. Stop there or approve a local assessment. Choose **Add a product** if useful, then **Add a workstream**. Check membership and approve the daily list to open Today. At the setup menu [Enter] finishes setup.
+Choose **Connect a project or change scope and sources**. You can also start or resume with `pm setup` or `pm setup --guided` in PowerShell or another private terminal. To answer [Y], type `Y` and press Enter. Pressing Enter alone takes the choice shown beside [Enter].
 
-The shortcuts `pm setup` and `pm setup --guided` also start this journey.
+1. **Find the project.** Open a Jira issue and copy the address at the top of your browser. For example, `https://example.atlassian.net/browse/APP-42` selects project **APP**. A link containing `/wiki/` belongs to Confluence. You can add it later.
+2. **Check the destination.** Compare the site and project code on screen with Jira. Choose [C] to correct a mistake. Continue only if you recognize the site. It will receive your email and API token to check access.
+3. **Sign in.** Enter the email you use for Jira. An API token is a private code pm-tools uses to sign in as you. Press [Enter] for the link to create a token and the hidden prompt. Paste your approved token there and press Enter. An empty-looking line is normal. If your organization has already set up a variable, type only its name, such as `JIRA_TOKEN`, at the visible prompt. Keep your password private. Wait for confirmation that you can access the project.
+4. **Choose whether to learn commands.** Press [Enter] to see the commands pm-tools runs for you, or choose **No, keep them hidden**. You never have to type those commands. An earlier choice carries over. Change it under **Manage settings and connections**, then **Show the commands pm-tools runs for me**.
+5. **Review the connection.** Check the project and sign-in method. [Y] saves the settings on this device. A pasted token goes into the operating system’s credential store. For a variable, only the name is saved. Look for **Project saved**. You can stop here and return later. Your inbox stays in place.
+
+To check storage locations even before connecting, open **Manage settings and connections**, type `/storage` and choose **See where settings and work are stored**.
+
+## Decide what to review
+
+**For a project overview**, approve the optional backlog assessment. It reads open Jira issues and saves a report containing issue details in the folder shown. Check the folder is private. Each issue appears once in the review order. One overdue issue with no assignee can count towards two flags. A field marked **not checked** tells you what pm-tools could not assess. You can skip this report and still set up Today.
+
+**For a daily list**, choose **Add a workstream**. A product is an optional way to group workstreams in reports. For example, the product **Billing** could include the workstreams **Invoices** and **Refunds**.
+
+1. Give the workstream a name you recognize, such as `Refunds`, and a short name for reports, such as `REF`. These names are yours to choose. Select **Billing** if you saved that product, or **No product** to keep the work separate.
+2. Open an issue you expect to see. Find **Components** in the Jira details and select the same value in setup. If your team uses **Labels**, check the label on an issue first. Switching to labels sets the rule for all workstreams. If unsure, cancel and check with your team.
+3. Check the project, matching rule and number of open issues. A matching parent can bring in child issues. If the count looks wrong, press [Enter] to discard that rule. Your earlier saves stay in place. If it looks right, save and check the workstream name in the confirmation.
+4. Choose whether to open **Today**. This refreshes the daily list on this device. Jira issues and inbox notes stay unchanged.
+
+If you already use local search, changing groups may hide older results until the affected sources are verified again. Saving a group starts no scan. Existing schedules will use the new settings.
+
+## Connect documents when ready
+
+For a **Confluence page or folder**, open it on the same site as Jira and copy the full address, such as `https://example.atlassian.net/wiki/spaces/APP/pages/123`. Open short sharing links in the browser first. Check the page and space before choosing the group that should use them. Saving the link and copying content for local search are separate decisions.
+
+For **SharePoint or OneDrive**, use **More options** and choose document folders. Open an approved, synced folder in File Explorer or Finder. Copy the folder path, such as `C:\Work\Billing`. A web address will not work here. If the drive is disconnected or files are online only, skip this step. Check subfolders, file types and limits before allowing local copies for search.
 
 To personalize this profile, choose **Change my working role** in `pm` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
 
@@ -26,7 +47,7 @@ Open `pm` in a private terminal outside the checkout. Choose **Find another task
 |---|---|
 | Before saving Jira | Reopen setup and check the link. Unsaved credentials must be entered again. |
 | After saving the project | Run `pm assess`. Check the inventory, gaps and report location. |
-| After adding Juniper | Run `pm setup` and add a workstream such as Routing. Select the saved product. |
+| After adding a product or stopping at Workstream name | Run `pm setup --guided`. Check the saved products and choose **Add a workstream**. Choose your existing product when prompted. |
 | After saving a workstream | Run `pm workstreams check`. Review any surprising counts before relying on them. |
 | After the first daily view | Run `pm` tomorrow. Use `pm today` when ready for a new list. |
 

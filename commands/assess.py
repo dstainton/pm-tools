@@ -78,43 +78,76 @@ def _status_names(scope, kind):
     return "None matched"
 
 
-def summary(results):
+# Stable rule keys remain in the detailed report and independent CLI output.
+_FIELD_NAMES = {"story_points_field": "story points", "start_date_field": "start date",
+                "acceptance_criteria_field": "acceptance criteria"}
+_FINDINGS = {
+    "missing-component": "No Jira component",
+    "missing-labels": "No labels (your team may not require them)",
+    "missing-description": "No description available",
+    "unassigned-person": "No assignee",
+    "missing-parent": "No parent or Epic link found",
+    "missing-estimate": "No estimate recorded",
+    "missing-criteria-field": "Acceptance criteria field is empty",
+    "stalled-active": "In progress with no recent Jira update",
+    "overdue": "Past the due date",
+    "unclaimed-workstream": "Outside all configured workstreams",
+    "multiple-workstreams": "Matches multiple workstreams",
+}
+
+
+def summary(results, *, guided=False):
     lines = ["Backlog assessment", ""]
     for inventory_result, result in results:
         project = result["project"]
-        lines.extend([
-            "{} | {} | {} open issues".format(
-                project, result["inventory_status"].upper(), result["count"]),
-            "  Assessment scope: active statuses",
-            "  Workstream ownership: {}".format(
-                "evaluated" if result["ownership_evaluated"] else "not evaluated"),
-        ])
+        lines.append("{} | {} | {} open issues".format(
+            project, result["inventory_status"].upper(), result["count"]))
+        if guided:
+            lines.append("  Only active issues are included in the review below.")
+            lines.append("  Checked which workstreams include each issue." if result["ownership_evaluated"]
+                         else "  No workstreams set up for this project yet. You can add one after this review.")
+        else:
+            lines.extend(["  Assessment scope: active statuses",
+                          "  Workstream ownership: {}".format(
+                              "evaluated" if result["ownership_evaluated"] else "not evaluated")])
         scope = inventory_result.get("dispositions") or {}
         if scope:
             lines.append("    Active: " + _status_names(scope, "active"))
             lines.append("    Completed: " + _status_names(scope, "completed"))
             lines.append("    Excluded: " + _status_names(scope, "excluded"))
         else:
-            lines.append("    Scope details unavailable; see technical query in report")
+            lines.append("    Jira status details unavailable. See the saved report." if guided else
+                         "    Scope details unavailable; see technical query in report")
         if not result["complete"]:
-            lines.append("  WARNING: incomplete inventory: " +
-                         (result["inventory_reason"] or "retrieval was not complete"))
+            warning = "  Some issues may be missing. " if guided else "  WARNING: incomplete inventory: "
+            lines.append(warning + (result["inventory_reason"] or "retrieval was not complete"))
         if inventory_result["missing_config"]:
-            lines.append("  Unconfigured optional fields: " +
-                         ", ".join(inventory_result["missing_config"]))
+            missing = inventory_result["missing_config"]
+            if guided:
+                lines.append("  Optional fields not checked: " + ", ".join(_FIELD_NAMES.get(k, k) for k in missing))
+                lines.append("  These fields are not set up in pm-tools. The issues may still have values in Jira.")
+            else:
+                lines.append("  Unconfigured optional fields: " + ", ".join(missing))
         ranked = sorted(result["finding_counts"].items(),
                         key=lambda item: (-item[1], item[0]))
         groups, without = _distribution(inventory_result, result)
         lines.append("  Completed work: " + _completed_line(inventory_result))
         lines.append("  Excluded work: " + _completed_line({"completed_summary": inventory_result.get("excluded_summary")}, "excluded"))
-        lines.append("  Investigation queue (all groups):")
-        lines.extend("    {} ({} issues)".format(g["title"], g["count"])
-                     for g in groups)
-        lines.append("    No review signals ({} issues)".format(without))
-        lines.append("  Review signals:")
-        lines.extend("    {}: {}".format(rule, count) for rule, count in ranked[:8])
+        if guided:
+            lines.extend(["", "  Suggested review order", "    Each issue appears once. You decide what needs action."])
+            lines.extend(f"    {g['count']:>5}  {g['title']}" for g in groups)
+            lines.extend([f"    {without:>5}  No flags from these checks", "",
+                          "  Why issues were flagged", "    One issue can have several flags. Do not add these counts."])
+            lines.extend(f"    {count:>5}  {_FINDINGS.get(rule, rule.replace('-', ' '))}" for rule, count in ranked)
+        else:
+            lines.append("  Investigation queue (all groups):")
+            lines.extend("    {} ({} issues)".format(g["title"], g["count"])
+                         for g in groups)
+            lines.append("    No review signals ({} issues)".format(without))
+            lines.append("  Review signals:")
+            lines.extend("    {}: {}".format(rule, count) for rule, count in ranked[:8])
         if not ranked:
-            lines.append("    None in the retrieved records")
+            lines.append("    No flags in the issues checked." if guided else "    None in the retrieved records")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -246,14 +279,15 @@ class InventoryFailure(SystemExit):
 
 
 def run(cfg, args):
+    guided = getattr(args, "journey", False)
     projects = _projects(cfg, getattr(args, "project", None))
     if not projects:
         sys.exit("No Jira project found. Use pm assess --project KEY or configure jira.project.")
     today = dt.date.today()
     results = []
     for index, project in enumerate(projects, 1):
-        progress.start(progress.numbered(index, len(projects),
-                                         'Resolving Jira dispositions in ' + project))
+        status_check = "Checking which Jira statuses count as open in " if guided else "Resolving Jira dispositions in "
+        progress.start(progress.numbered(index, len(projects), status_check + project))
         try:
             scope = dispositions.resolve(cfg, project)
         except Exception as exc:
@@ -277,7 +311,13 @@ def run(cfg, args):
         progress.start('Analyzing backlog in ' + project)
         results.append((inv, assessment.analyze(inv, today, claims=claims)))
     progress.finish()
-    print(summary(results), end="")
+    if guided:
+        from core import terminal
+        width = terminal.capabilities().width
+        for line in summary(results, guided=True).splitlines():
+            print(terminal.display(terminal.safe_text(line), width))
+    else:
+        print(summary(results), end="")
     filename = "assessment-{}.md".format(today.isoformat())
     progress.start('Writing Markdown assessment report')
     target = output.place(cfg, filename, getattr(args, "out", None))
