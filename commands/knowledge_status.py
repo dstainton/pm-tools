@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import re
 
 from core import diagnostics, health, knowledge, knowledge_sources, next_steps, terminal
+from commands import knowledge_inventory
 
 
 _OPERATIONS = {
@@ -58,17 +59,20 @@ def _duration(seconds):
     return " ".join(f"{n} {unit}" for n, unit in ((hours, "h"), (minutes, "min"), (seconds, "s")) if n) or "0 s"
 
 
-def _details(state):
+def _details(source, state):
     if state.get("started"):
         yield "Scan began | " + _utc(state["started"])
         yield "Last full scan began | " + _utc(state.get("last_full"))
         yield "Verification deadline | " + _utc(state.get("expires"))
         if "duration_seconds" in state:
             yield "Time from scan start | " + _duration(state["duration_seconds"])
-        yield "Records | " + ", ".join(f"{state.get(key, 0)} {label}" for key, label in (
-            ("committed", "saved"), ("indexed", "indexed"), ("unchanged", "unchanged"),
-            ("unindexed", "unindexed"), ("uncommitted", "uncommitted")))
-        yield f"Inventory pages saved | {state.get('pages', 0)}"
+        if source in knowledge.SOURCES:
+            yield from knowledge_inventory.details(source, state)
+        else:
+            yield "Records | " + ", ".join(f"{state.get(key, 0)} {label}" for key, label in (
+                ("committed", "saved"), ("indexed", "indexed"), ("unchanged", "unchanged"),
+                ("unindexed", "unindexed"), ("uncommitted", "uncommitted")))
+            yield f"Inventory pages saved | {state.get('pages', 0)}"
     if state.get("files"):
         yield "Folder coverage | " + ", ".join(
             f"{n} {key.replace('_', ' ')}" for key, n in state["files"].items() if type(n) is int)
@@ -157,7 +161,7 @@ def _recovery(source, state, decision, configured):
         return
     cause = state.get("cause")
     folder = source.startswith("files:")
-    name = source[6:] if folder else source
+    name = source[6:] if folder else source.capitalize()
     if folder and not re.fullmatch(r"[\w.][\w .-]*", name):
         yield "Review the approved folder name and location in guided Doctor.", "doctor --guided"
         return
@@ -170,14 +174,16 @@ def _recovery(source, state, decision, configured):
     if state.get("held"):
         yield "Review outstanding live checks in guided Doctor.", "doctor --guided"
         return
+    transient = not folder and cause in ("connection", "timeout") and decision == "continue"
     if (knowledge.scheduled_review(state, decision) or decision in ("restart", "settings")
-            or state.get("decline") or cause and cause != "cancelled"):
+            or state.get("decline") or cause and cause != "cancelled" and not transient):
         yield ("After fixing the problem, choose Verify a source in guided Doctor. "
                "Review each check before approval.", "doctor --guided")
         return
     scope = f"--folder '{name}'" if folder else "--source " + source
     if decision == "continue" and not state.get("finished"):
-        yield f"If approved, resume the unfinished check for {name}.", f"knowledge sync {scope} --continue"
+        when = "After checking the connection" if transient else "If approved"
+        yield f"{when}, resume the unfinished check for {name}.", f"knowledge sync {scope} --continue"
     elif decision == "expired" or state["status"] == "not collected":
         yield f"If approved, collect and index {name} locally.", f"knowledge sync {scope}"
     elif health.limitation(state) and not folder:
@@ -190,14 +196,19 @@ def show(cfg, args, data):
     width = terminal.capabilities(args).width
     complete = sum(s["status"] == "complete" for s in coverage.values())
     stale = sum(s["status"] == "stale" for s in coverage.values())
-    lines = ["KNOWLEDGE STATUS"]
+    details = getattr(args, "details", False)
+    lines = ["KNOWLEDGE " + args.action.upper()]
     job = data.get("refresh")
     if job:
         label = "Last refresh finished" if job.get("finished") else "Last refresh started"
         lines.extend([f"  {label} | {_utc(job.get('finished') or job.get('started'))}",
                       "  Refresh result | " + job["result"].capitalize()])
-    else:
+    elif args.action == "status":
         lines.append("  No refresh attempt recorded.")
+    if data.get("message"):
+        lines.append("  " + data["message"])
+    if "database_bytes" in data:
+        lines.append(f"  Local database, all sources | {data['database_bytes'] / 1048576:,.2f} MiB")
     if args.source:
         lines.append("  Selected source | " + args.source)
     lines.append(f"  Sources | {len(coverage)} shown, {complete} complete, {stale} stale")
@@ -211,13 +222,20 @@ def show(cfg, args, data):
         title = "FOLDER | " + source[6:] if source.startswith("files:") else source.upper()
         lines.extend(["", title, "  Status | " + state["status"].capitalize(),
                       "  Last successful check | " + _utc(state.get("finished") or state.get("last_complete"))])
+        if state.get("activity"):
+            lines.append(("  " + state["activity"].capitalize() + ". " + state.get("detail", "")).rstrip())
         if source not in configured:
             lines.append("  Outside the current configuration. Check the selected profile.")
         if state.get("mode"):
             lines.append("  Collection | " + state["mode"].capitalize())
         lines.extend("  " + line for line in _problems(source, state, decision))
-        if getattr(args, "details", False):
-            lines.extend("  " + line for line in _details(state))
+        if source in knowledge.SOURCES and state.get("started"):
+            lines.extend("  " + line if line else "" for line in knowledge_inventory.inventory(
+                source, state, width - 2 if width else None, details, _duration, _utc))
+        if details or args.action != "status" and source.startswith("files:"):
+            if state.get("started"):
+                lines.extend(["", "  SCAN DETAILS"])
+            lines.extend("    " + line if line else "" for line in _details(source, state))
         steps.extend(_recovery(source, state, decision, configured))
     lines = [terminal.safe_text(line) for line in lines]
     if steps:
@@ -227,10 +245,10 @@ def show(cfg, args, data):
             for line in next_steps.recovery(cfg, purpose, operation):
                 if "  " + line not in lines:
                     lines.append("  " + line)
-    if not getattr(args, "details", False) and any(s.get("started") for s in coverage.values()):
+    if not details and any(s.get("started") for s in coverage.values()):
         scope = " --source " + args.source if args.source else ""
         lines.extend(["", "SCAN DETAILS"])
         lines.extend("  " + line for line in next_steps.recovery(
-            cfg, "Use the detailed status view for counts, elapsed time, and deadlines.",
+            cfg, "Review scope counts, timing and verification deadlines.",
             "knowledge status" + scope + " --details"))
     print("\n".join(terminal.display(line, width) for line in lines))

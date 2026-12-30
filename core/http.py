@@ -12,6 +12,7 @@ import requests
 
 
 _budget = ContextVar("knowledge_read_retries", default=None)
+_counts = ContextVar("knowledge_read_counts", default=None)
 
 
 _limit = ContextVar("recovery_requests", default=None)
@@ -36,11 +37,18 @@ def bounded_reads(fn):
         if _budget.get() is not None:
             return fn(*args, **kwargs)
         token = _budget.set(3)
+        counts = _counts.set([0, 0])
         try:
             return fn(*args, **kwargs)
         finally:
+            _counts.reset(counts)
             _budget.reset(token)
     return collect
+
+
+def read_counts():
+    """Transport attempts and repeated attempts within the current read budget."""
+    return tuple(_counts.get() or (0, 0))
 
 
 def retry_after_seconds(response):
@@ -69,6 +77,10 @@ def request(call, method, url, *, mutation=False, **kwargs):
             _limit.set(remaining - 1)
         left = _budget.get()
         retry = read and not mutation and not attempt and left != 0
+        counts = _counts.get()
+        if counts is not None:
+            counts[0] += 1
+            counts[1] += attempt
         try:
             response = call(url, **kwargs)
         except (requests.Timeout, requests.ConnectionError) as error:

@@ -90,7 +90,7 @@ Protect the screen and logs. Default redirected daily output hides reminder text
 
 ## Return to an investigation
 
-Check `pm knowledge status` after a [manual or scheduled refresh](AUTOMATION.md#knowledge-refresh). Search Jira, Confluence, and [approved files](FILES.md) together. Use a distinctive issue key or subject.
+Check `pm knowledge status` after a [manual or scheduled refresh](AUTOMATION.md#knowledge-refresh). Review the [indexed counts and changes](REFRESH.md#read-the-counts) before relying on the results. Use `pm knowledge status --details` for project, space, product and workstream counts. Search Jira, Confluence, and [approved files](FILES.md) together. Use a distinctive issue key or subject.
 
 ```text
 pm knowledge ask "What did the board approve for Juniper?" --lexical --save juniper

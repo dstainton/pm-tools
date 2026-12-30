@@ -483,7 +483,7 @@ def command_page(parser, name, advanced=False, prefix="pm"):
             "changes": "Only a complete default save advances the comparison. Partial reports and explicit periods keep the previous date.",
             "today": "Use an abbreviation or full name for scope. Matching suggestions keep their numbers. Review your own blockers personally. Only verified proposals can change Jira.",
             "setup": "Review settings before saving. Use --section model for local AI.",
-            "knowledge": "Sync stores evidence locally. Search reads the index. Use status for gaps. Add --details to status for counts and deadlines.",
+            "knowledge": "Sync stores evidence locally. Status shows indexed content and gaps. Add --details to status, sync or refresh for scope counts and deadlines.",
             "note": "Omit text to keep it out of shell history. Only use approved storage.",
             "schedule": "Adding a job can register it with Windows.",
             "review": "Use --apply only after reviewing drafts.",
