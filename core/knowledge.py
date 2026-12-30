@@ -128,6 +128,12 @@ def last_refresh(db):
     return dict(row) if row else {}
 
 
+def scheduled_review(state, decision):
+    """The review gate shared by scheduled refresh and the local status report."""
+    return bool(state.get("restart_required") or decision in ("intervene", "access")
+                or decision == "expired" and not state.get("finished"))
+
+
 def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full"):
     """Plan each selected source independently. Continuation never starts new work."""
     if not 1 <= pages <= 10000:
@@ -146,9 +152,8 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
                 skip = "No unfinished scan."
             elif decision == "wait":
                 skip = "Waiting for the service."
-            elif not restart and (prior.get("restart_required") or prior.get("inventory_changed") and not scheduled
-                                  or scheduled and (decision in ("intervene", "access")
-                                                    or decision == "expired" and not prior.get("finished"))):
+            elif not restart and (scheduled_review(prior, decision) if scheduled else
+                                  prior.get("restart_required") or prior.get("inventory_changed")):
                 skip = "Review this source before retrying."
             elif scheduled and mode == "auto" and source != "jira" and prior["status"] == "complete":
                 age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
@@ -253,13 +258,13 @@ def _scan(db, cfg, source):
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(state["started"])).total_seconds()
     if not 0 <= age <= MAX_AGE:
         if not state.get("finished"):
-            state["reason"] = ("Scan expired before verification. Narrow the source or increase --pages, "
-                               "then run pm knowledge sync --restart.")
+            state["reason"] = ("Scan expired before verification. Check the cause and review this "
+                               "source in guided Doctor before starting a new scan.")
         state["status"] = "stale"
     return state
 
 
-def status(db, cfg, sources=None):
+def status(db, cfg, sources=None, *, live_summary=True):
     if sources is None:
         sources = available(db, cfg)
     result = {s: {k: v for k, v in _scan(db, cfg, s).items()
@@ -280,7 +285,8 @@ def status(db, cfg, sources=None):
             state["live_causes"] = dict(Counter(row["cause"] for row in checks))
             state.update(held=len(checks), direct_required=sum(row[1] for row in checks),
                          live_episode=digest([row[0] for row in checks]))
-            state.setdefault("limitations", []).append(live_recovery.summary(source, state))
+            if live_summary:
+                state.setdefault("limitations", []).append(live_recovery.summary(source, state))
         if state.get("started"):
             state["recovery"] = recovery(state)
     return result

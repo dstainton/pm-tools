@@ -264,6 +264,7 @@ Only collect content you are authorized to retain locally. Check your configured
 ```text
 pm knowledge sync
 pm knowledge status
+pm knowledge status --source jira --details
 pm knowledge ask "What changed for APP-17, and when?"
 pm knowledge ask "Which risks threaten the rollout?" --product Juniper --json
 pm knowledge ask "Which policy applies to Juniper?" --as-of 2025-04-01
@@ -301,7 +302,9 @@ Selected extracts show source wording. Related evidence and semantic leads can h
 
 Replace `REFERENCE` with the reference printed below a match. Search matches all words anywhere in one record, shows five matches by default and accepts a limit of 1 to 50. Ask, search and show also accept `--source jira`, `--source confluence`, `--source files`, `--product` and `--workstream`. Filters must match the same configured scope. A project hit can lack product membership. Use `--json` for structured results with progress on standard error. **Show with JSON includes the original retained content.** Protect redirected output as carefully as the source.
 
-Sync reads up to 20 inventory pages per source per run, plus comments and selected history. Change the budget with `--pages` or choose one source with `--source`. Choose **Continue unfinished checks only** in [Refresh information](REFRESH.md) or use `pm knowledge sync --continue` after a cap, cancellation or temporary failure. Ordinary sync also refreshes completed sources. A skipped source received no new check. Check settings and permissions after access errors. Use `--restart` for an expired continuation. An incomplete sync exits unsuccessfully. After completion, sync again to refresh.
+[Knowledge status](REFRESH.md#read-knowledge-status) shows the last recorded refresh, source checks in UTC, and recovery options. Add `--details` to status for scan counts, elapsed time, and verification deadlines. Use `--source files` to inspect folder coverage. Status reads local state. It does not retry collection.
+
+Sync reads up to 20 inventory pages per source per run, plus comments and selected history. Change the budget with `--pages` or choose one source with `--source`. Choose **Continue unfinished checks only** in [Refresh information](REFRESH.md) or use `pm knowledge sync --continue` after a cap, cancellation or temporary failure. Ordinary sync also refreshes completed sources. A skipped source received no new check. Check settings and permissions after access errors. For an expired unfinished scan, resolve the reported cause and choose **Verify a source** in `pm doctor --guided`. Review the scope before approving a fresh check. An incomplete sync exits unsuccessfully. After completion, sync again to refresh.
 
 - **Coverage** counts observations on committed pages. Scanned includes unique retrieved records, duplicates and exclusions. Retrieved includes reused records and equals committed. Indexed plus unindexed equals committed. Empty counts records without extractable body text. These can still match titles or metadata (metadata_only). Show can inspect retained records by exact reference even without searchable text. Unsupported types, out-of-scope documents and filtered changes count as exclusions. Failed counts a failed attempt. Uncommitted counts a returned batch rolled back before saving. A request that failed partway can leave the number of unseen records unknown.
 - **Limits** include direct Confluence comments, blog posts in space scans and selected Jira changes such as status, parent and components. Embedded content and formatting can be lost. A complete scan covers visible responses only. Check the original link before relying on status, authority or applicability. A replaced revision can become unavailable.

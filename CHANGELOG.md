@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Knowledge status](docs/REFRESH.md#read-knowledge-status) explains paused checks by source and groups recovery options by cause. Use `pm knowledge status --details` for counts and verification deadlines.
+
 - [Changes](docs/EVERYDAY.md#read-today-and-changes) shows the comparison period, scope, and limitations before recovery commands. Sprint goals and issue summaries follow the same wrapping conventions as Today.
 
 - [Today](docs/EVERYDAY.md#read-today-and-changes) separates current Jira reads, local verification times, limitations, and recovery options. Review-only lists show one notice above the suggestions. Wrapped titles stay aligned with their issues.

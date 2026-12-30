@@ -176,11 +176,12 @@ def _run(db, cfg, args):
             raise InputError("This deletes local knowledge and checkpoints. Add --yes to confirm.")
         return {"removed": knowledge.purge(db, selected if args.source else all_sources)}
     if action == "status":
-        states = knowledge.status(db, cfg, selected if args.source else all_sources)
+        states = knowledge.status(db, cfg, selected if args.source else all_sources, live_summary=getattr(args, "json", False))
         result = {"coverage": {s: v for s, v in states.items()
                                if s in selected or v["status"] != "not collected"}}
-        if knowledge.last_refresh(db):
-            result["refresh"] = knowledge.last_refresh(db)
+        job = knowledge.last_refresh(db)
+        if job:
+            result["refresh"] = job
         return result
     if action in ("sync", "refresh"):
         if not selected or any(s not in configured for s in selected):
@@ -367,9 +368,6 @@ def _print(data):
     if "removed" in data:
         print(f"Removed {data['removed']} local records. Source systems unchanged.")
         return
-    if data.get("refresh"):
-        job = data["refresh"]
-        print(f"Last refresh {job['result']} | {job['finished'] or job['started']}")
     coverage = data["coverage"]
     for source, state in coverage.items():
         print(f"{_safe(source)}: {state['status']}")
@@ -456,6 +454,8 @@ def _print(data):
 
 
 def run(cfg, args):
+    if getattr(args, "details", False) and args.action != "status":
+        sys.exit("Use --details with pm knowledge status.")
     if args.action == "resume" and not args.value and not args.json:
         from commands import credentials, intentions, maintenance
         if not credentials.private() or any((args.folder, args.question, args.inspect, args.product, args.project, args.workstream,
@@ -507,6 +507,9 @@ def run(cfg, args):
         print(json.dumps(data, ensure_ascii=True))
     elif "error" in data:
         print(data["error"], file=sys.stderr)
+    elif args.action == "status":
+        from commands import knowledge_status
+        knowledge_status.show(cfg, args, data)
     else:
         _print(data)
         if data.get("outcome") and args.action in ("ask", "resume"):

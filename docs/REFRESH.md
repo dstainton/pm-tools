@@ -17,6 +17,18 @@ These reads work during a longer collection. They never update Jira or Confluenc
 3. If verification disagrees or a read stops, run `pm doctor --guided`. Follow the [recheck steps](#recover-after-an-interruption). A search listing can lag. A missing response and a later full inventory can retire a warning without authorizing future access.
 4. Check the result for outstanding live checks, coverage changes and the deadline. Run `pm knowledge resume`. Reopening runs the question again. Review the new citations. A previously saved citation may no longer be available.
 
+## Read knowledge status
+
+Run `pm knowledge status` to see the last recorded refresh and the current state of each local source. The refresh result describes that attempt. Each source has its own verification window. A successful live Jira read in Today does not update the local copy.
+
+- **Last successful check** shows the completion time in UTC. Unknown means no verified time is available.
+- **Automatic continuation paused** applies to that source. Three failed attempts without saving another page, restricted access, a required restart, or an expired unfinished scan can pause it. Other eligible sources can still run.
+- **Service wait** gives the earliest retry time. Respect the wait even if access has been restored.
+- **Recovery options** lists applicable checks. Reading status does not run them. For a connection failure, check the network, service, and sign-in with `pm doctor`. For a denied folder, confirm that it is available offline and readable. For example, `pm knowledge diagnose --folder Plans` checks metadata for the approved folder named Plans. It cannot grant access.
+- **Scan details** are available with `pm knowledge status --details`. To inspect just Jira, use `pm knowledge status --source jira --details`. Check the counts, elapsed time, and deadline before deciding whether to change a page budget.
+
+After resolving the cause, open `pm doctor --guided` and choose **Verify a source**. Review the scope before approving a check. An unfinished scan that expired needs a fresh check. Increasing the page budget cannot restore a connection or grant access.
+
 ## Recover after an interruption
 
 A search can use only eligible local information. A failed check leaves a gap. The time an update began cannot establish when it succeeded. If you see **unknown**, check access before relying on the result. After a question, select an outdated copy when offered. You can also choose **Verify one source** under **Refresh sources** to review the proposed copy, respect any waiting period and approve a check. Repeat the question when verification finishes. Authorization for a schedule does not give a question permission to copy more information.

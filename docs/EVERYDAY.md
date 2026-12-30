@@ -41,7 +41,7 @@ A **Review only** notice above the **Needs you** list applies to every suggestio
 pm today --workstream RT --refresh
 ```
 
-Local search has a separate verification date. Check it with `pm knowledge status`. For skipped files, use the folder name from settings, for example `pm knowledge diagnose --folder OneDrive`. Choose `pm doctor --guided` to review recovery options. These checks do not authorize collection.
+Local search has a separate verification date. Check it with `pm knowledge status`. For [scan counts and deadlines](REFRESH.md#read-knowledge-status), use `pm knowledge status --details`. For skipped files, use the folder name from settings, for example `pm knowledge diagnose --folder OneDrive`. Choose `pm doctor --guided` to review recovery options. These checks do not authorize collection.
 
 **My follow-ups** appears when there are reminders to show. Check global reminders in the full view. Then read the sprint goal, current matters, movement, and **Needs you**. **Refinement gaps** counts retrieved items in each workstream. The same issue can belong to two workstreams. Missing evidence can leave readiness uncertain. **Aging** measures days since the last update. A change of status may have happened earlier.
 

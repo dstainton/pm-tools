@@ -113,12 +113,12 @@ CATALOGUE = {
     },
     "knowledge": {
         "summary": "Ask questions, reopen saved work or check approved evidence.",
-        "examples": ("pm knowledge status", "pm knowledge add-folder", "pm knowledge sync", "pm knowledge sync --continue",
+        "examples": ("pm knowledge status", "pm knowledge status --details", "pm knowledge add-folder", "pm knowledge sync", "pm knowledge sync --continue",
                      "pm knowledge sync --issue APP-17", 'pm knowledge ask "What changed for APP-17?"',
                      'pm knowledge search "capacity"',
                      "pm knowledge show REFERENCE", "pm knowledge resume routing --inspect 1", 'pm knowledge ask "outstanding risks" --lexical', "pm knowledge resume"),
         "related": ("setup", "doctor", "assess"),
-        "common": ("source", "project", "product", "workstream", "limit", "save", "inspect", "as_of", "context", "assist", "hybrid", "lexical", "json"),
+        "common": ("source", "details", "project", "product", "workstream", "limit", "save", "inspect", "as_of", "context", "assist", "hybrid", "lexical", "json"),
     },
     "discover": {
         "summary": "Review configured products and workstreams, without Jira requests.",
@@ -483,7 +483,7 @@ def command_page(parser, name, advanced=False, prefix="pm"):
             "changes": "Only a complete default save advances the comparison. Partial reports and explicit periods keep the previous date.",
             "today": "Use an abbreviation or full name for scope. Matching suggestions keep their numbers. Review your own blockers personally. Only verified proposals can change Jira.",
             "setup": "Review settings before saving. Use --section model for local AI.",
-            "knowledge": "Sync stores evidence locally. Search reads the index. Use status for gaps.",
+            "knowledge": "Sync stores evidence locally. Search reads the index. Use status for gaps. Add --details to status for counts and deadlines.",
             "note": "Omit text to keep it out of shell history. Only use approved storage.",
             "schedule": "Adding a job can register it with Windows.",
             "review": "Use --apply only after reviewing drafts.",
