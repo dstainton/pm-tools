@@ -17,6 +17,34 @@ These reads work during a longer collection. They never update Jira or Confluenc
 3. If verification disagrees or a read stops, run `pm doctor --guided`. Follow the [recheck steps](#recover-after-an-interruption). A search listing can lag. A missing response and a later full inventory can retire a warning without authorizing future access.
 4. Check the result for outstanding live checks, coverage changes and the deadline. Run `pm knowledge resume`. Reopening runs the question again. Review the new citations. A previously saved citation may no longer be available.
 
+## Read knowledge status
+
+Run `pm knowledge status` to see the last recorded refresh and the current state of each local source. The refresh result describes that attempt. Each source has its own verification window. A successful live Jira read in Today does not update the local copy.
+
+- **Failed operation** identifies the Jira or Confluence read that stopped a scan. Check the **HTTP status** when available. For example, a register search can work even if listing the pages below a starting page fails. The operation and code help distinguish those requests without showing private addresses or response content. Older scans may have only a stage and cause.
+- **Last successful check** shows the completion time in UTC. Unknown means no verified time is available.
+- **Automatic continuation paused** applies to that source. Three failed attempts without saving another page, restricted access, a required restart, or an expired unfinished scan can pause it. Other eligible sources can still run.
+- **Service wait** gives the earliest retry time. Respect the wait even if access has been restored.
+- **Recovery options** lists applicable checks. Reading status does not run them. For a connection failure, check the network, service, and sign-in with `pm doctor`. For a denied folder, confirm that it is available offline and readable. For example, `pm knowledge diagnose --folder Plans` checks metadata for the approved folder named Plans. It cannot grant access.
+- **Scan details** are available with `pm knowledge status --details`. To inspect just Jira, use `pm knowledge status --source jira --details`. Check the counts, elapsed time, and deadline before deciding whether to change a page budget.
+
+After resolving the cause, open `pm doctor --guided` and choose **Verify a source**. Review the scope before approving a check. An unfinished scan that expired needs a fresh check. Increasing the page budget cannot restore a connection or grant access.
+
+### Read the counts
+
+Start with `pm knowledge status --source confluence` or `pm knowledge status --source jira`. Status reads the local database. Sync and refresh show the same information after checking the selected sources.
+
+- **Saved** counts distinct records in this scan. Jira issues, comments and history events have separate rows. Confluence separates pages, blog posts and direct comments. An inventory batch can contain many records. The `--pages` limit applies to batches.
+- **Indexed** counts records with a local search entry. A title or metadata may be all the index contains. **Searchable records** counts only eligible entries. An unfinished or expired scan withholds the source. Outstanding live checks can withhold individual records.
+- **This run** counts records added to the scan during this attempt. For example, 100 saved earlier plus 25 saved on resumption gives 125 records. Read the Issues row to see how many are Jira issues. A failed batch adds nothing. A skipped source retains its **Last run**. Time spent between attempts counts towards the verification deadline but stays out of the latest run time.
+- **Scan so far** gives progress across attempts. **Previously indexed** describes the earlier completed check. Those counts do not grant access to an older copy.
+
+The first completed scan establishes a baseline. The next scan compares each record with the last completed check under the same settings. **New** means newly observed in this collection. An old issue that becomes visible can be new here. **Updated** means the saved revision changed, including changes to collected metadata. **Unchanged** means the revision matched. Only a completed check reports **No longer seen**. A permission change or a move can explain an absence. Check the original before concluding that something was deleted.
+
+For a closer look, run `pm knowledge status --source jira --details` or `pm knowledge status --source confluence --details`. The same option works during an approved collection, for example `pm knowledge sync --source jira --continue --details`. A live lookup of one issue or page has no collection totals.
+
+Details show the latest attempt's HTTP requests including retries, inventory batches, duplicate observations, exclusions, indexing gaps and the size of the shared local database. For a verified source with no unresolved live checks or count drops, review indexed issues by project or pages by space. Product and workstream groups can overlap. One issue in two workstreams counts once in their shared product. The update windows cover the past 24 hours, 7 days and 30 days. They overlap and use source update times. Missing, date-only, invalid and future times are excluded.
+
 ## Recover after an interruption
 
 A search can use only eligible local information. A failed check leaves a gap. The time an update began cannot establish when it succeeded. If you see **unknown**, check access before relying on the result. After a question, select an outdated copy when offered. You can also choose **Verify one source** under **Refresh sources** to review the proposed copy, respect any waiting period and approve a check. Repeat the question when verification finishes. Authorization for a schedule does not give a question permission to copy more information.

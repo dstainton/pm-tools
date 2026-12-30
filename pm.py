@@ -766,6 +766,8 @@ def build_parser():
     p_knowledge.add_argument("--adaptive", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--restart", action="store_true", help="Restart an unfinished sync")
+    p_knowledge.add_argument("--details", action="store_true",
+                             help="Show scope counts, timings and deadlines with status, sync or refresh")
     p_knowledge.add_argument("--limit", type=int, default=5, help="Show 1 to 50 results")
     p_knowledge.add_argument("--offset", type=int, default=0, help="Number of matches to skip")
     p_knowledge.add_argument("--json", action="store_true", help="Output structured JSON")

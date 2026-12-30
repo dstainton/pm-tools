@@ -58,6 +58,14 @@ def _mode(args):
     return "auto" if args.action == "sync" or getattr(args, "adaptive", False) else "full"
 
 
+def _report(db, states, details):
+    result = {"coverage": states}
+    if details and any(source in knowledge.SOURCES for source in states):
+        result["database_bytes"] = (db.execute("PRAGMA page_count").fetchone()[0] *
+                                    db.execute("PRAGMA page_size").fetchone()[0])
+    return result
+
+
 def _run(db, cfg, args):
     action = args.action
     saved = None
@@ -175,12 +183,15 @@ def _run(db, cfg, args):
         if not args.yes:
             raise InputError("This deletes local knowledge and checkpoints. Add --yes to confirm.")
         return {"removed": knowledge.purge(db, selected if args.source else all_sources)}
+    details = getattr(args, "details", False)
     if action == "status":
-        states = knowledge.status(db, cfg, selected if args.source else all_sources)
-        result = {"coverage": {s: v for s, v in states.items()
-                               if s in selected or v["status"] != "not collected"}}
-        if knowledge.last_refresh(db):
-            result["refresh"] = knowledge.last_refresh(db)
+        states = knowledge.inventory(db, cfg, selected if args.source else all_sources,
+                                     details=details, live_summary=getattr(args, "json", False))
+        result = _report(db, {s: v for s, v in states.items()
+                              if s in selected or v["status"] != "not collected"}, details)
+        job = knowledge.last_refresh(db)
+        if job:
+            result["refresh"] = job
         return result
     if action in ("sync", "refresh"):
         if not selected or any(s not in configured for s in selected):
@@ -194,8 +205,10 @@ def _run(db, cfg, args):
                 warning = "Scheduled start unconfirmed. Check private storage in guided Doctor."
         progress.start("Refreshing authorized evidence")
         coverage = knowledge.refresh(db, cfg, selected, args.pages, args.restart,
-                                     action == "refresh", progress.note, progress.start, mode=_mode(args))
-        result = {"coverage": coverage, "mode": _mode(args)}
+                                     action == "refresh", progress.note, progress.start, mode=_mode(args),
+                                     details=details, live_summary=getattr(args, "json", False))
+        result = _report(db, coverage, details)
+        result["mode"] = _mode(args)
         if warning:
             result["message"] = warning
         return result
@@ -257,6 +270,9 @@ def freshness(source, state):
                "partial": "Some information still needs to be checked.",
                "unavailable": "The last check failed. Check your connection and sign-in."}
     reason = reasons.get(status, "Some information could not be verified.")
+    if status == "unavailable" and source in knowledge.SOURCES and (
+            state.get("cause") == "unknown" or state.get("http_status")):
+        reason = "The last check failed."
     if state.get("cause") == "storage":
         reason = "The saved copy could not be read. Check local storage."
     if state.get("cause") in ("network", "timeout", "temporary", "service"):
@@ -367,9 +383,6 @@ def _print(data):
     if "removed" in data:
         print(f"Removed {data['removed']} local records. Source systems unchanged.")
         return
-    if data.get("refresh"):
-        job = data["refresh"]
-        print(f"Last refresh {job['result']} | {job['finished'] or job['started']}")
     coverage = data["coverage"]
     for source, state in coverage.items():
         print(f"{_safe(source)}: {state['status']}")
@@ -388,8 +401,13 @@ def _print(data):
                   f"{state.get('duration_seconds', 0)}s from scan start. "
                   f"Verification deadline {state.get('expires', 'unknown')}.")
             if not usable:
-                print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}. "
-                            f"Cause {state.get('cause') or state['status']}."))
+                from commands import knowledge_status
+                from core import terminal
+                cause = state.get("cause") or state["status"]
+                detail = "" if cause == "unknown" and state.get("http_status") else f" Cause {cause}."
+                print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}.{detail}"))
+                for line in knowledge_status.failed_read(state):
+                    print(terminal.display("  " + line, terminal.capabilities().width))
         if state.get("files"):
             details = state["files"]
             print("  Folder coverage. " + ", ".join(
@@ -456,6 +474,8 @@ def _print(data):
 
 
 def run(cfg, args):
+    if getattr(args, "details", False) and (args.action not in ("status", "sync", "refresh") or _targets(args)):
+        sys.exit("Use --details with knowledge status, sync or refresh without a live target.")
     if args.action == "resume" and not args.value and not args.json:
         from commands import credentials, intentions, maintenance
         if not credentials.private() or any((args.folder, args.question, args.inspect, args.product, args.project, args.workstream,
@@ -507,6 +527,10 @@ def run(cfg, args):
         print(json.dumps(data, ensure_ascii=True))
     elif "error" in data:
         print(data["error"], file=sys.stderr)
+    elif args.action == "status" or (args.action in ("sync", "refresh") and not _targets(args)
+                                    and any(s in knowledge.SOURCES for s in data.get("coverage", {}))):
+        from commands import knowledge_status
+        knowledge_status.show(cfg, args, data)
     else:
         _print(data)
         if data.get("outcome") and args.action in ("ask", "resume"):

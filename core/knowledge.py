@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from core.diagnostics import Fault, classify, explain
 from pathlib import Path
 
-from core import discovery_fts as fts, paths, sources, http, resources
+from core import discovery_fts as fts, paths, sources, http, resources, knowledge_counts
 
 SOURCES = ("jira", "confluence")
 MAX_AGE = 86400
@@ -128,12 +128,33 @@ def last_refresh(db):
     return dict(row) if row else {}
 
 
-def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full"):
+def scheduled_review(state, decision):
+    """The review gate shared by scheduled refresh and the local status report."""
+    return bool(state.get("restart_required") or decision in ("intervene", "access")
+                or decision == "expired" and not state.get("finished"))
+
+
+def http_problem(code):
+    """Explain an otherwise unclassified HTTP failure without quoting the response."""
+    if type(code) is not int or not 300 <= code <= 599:
+        return None
+    if code in (301, 302, 303, 307, 308):
+        return "The service redirected the request. Check the configured site address."
+    if code == 400:
+        return "The service rejected the request. Review the scope and request parameters."
+    if code == 410:
+        return "The requested resource is no longer available. Check the configured location and API."
+    return "The service returned an error. Review the operation and HTTP status before retrying."
+
+
+def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full", *,
+            details=False, live_summary=True):
     """Plan each selected source independently. Continuation never starts new work."""
     if not 1 <= pages <= 10000:
         raise InputError("Use --pages from 1 to 10000 per source.")
     states = status(db, cfg, selected)
     activities = {}
+    earlier = {}
     if scheduled:
         with db:
             db.execute("INSERT OR REPLACE INTO maintenance VALUES(1,?,NULL,'running or interrupted')", (now(),))
@@ -146,9 +167,8 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
                 skip = "No unfinished scan."
             elif decision == "wait":
                 skip = "Waiting for the service."
-            elif not restart and (prior.get("restart_required") or prior.get("inventory_changed") and not scheduled
-                                  or scheduled and (decision in ("intervene", "access")
-                                                    or decision == "expired" and not prior.get("finished"))):
+            elif not restart and (scheduled_review(prior, decision) if scheduled else
+                                  prior.get("restart_required") or prior.get("inventory_changed")):
                 skip = "Review this source before retrying."
             elif scheduled and mode == "auto" and source != "jira" and prior["status"] == "complete":
                 age = (datetime.now(timezone.utc) - datetime.fromisoformat(prior["started"])).total_seconds()
@@ -174,6 +194,9 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
                 remaining = pages - (result.get("pages", 0) - prior.get("pages", 0))
                 if result["status"] == "complete" and remaining > 0:
                     note(f"{source} batch finished. Starting full verification.")
+                    if "last_run" in result:
+                        earlier[source] = {key: result[key] for key in (
+                            "mode", "finished", "last_run", "by_type", "indexed_by_type", "changes") if key in result}
                     sync(db, cfg, source, remaining, False, note, scheduled=scheduled, mode="full")
                     detail = "Finished the batch and started full verification."
                 else:
@@ -184,9 +207,11 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
             with db:
                 db.execute("UPDATE maintenance SET finished=?,result='interrupted' WHERE id=1", (now(),))
         raise
-    states = status(db, cfg, selected)
+    states = inventory(db, cfg, selected, details=details, live_summary=live_summary)
     for source, (activity, detail) in activities.items():
         states[source].update(activity=activity, detail=detail)
+        if source in earlier and states[source].get("started"):
+            states[source]["earlier_phase"] = earlier[source]
         if mode == "full" and states[source].get("mode") == "incremental":
             states[source]["full_due"] = True
     if scheduled:
@@ -249,22 +274,31 @@ def _scan(db, cfg, source):
     if row["boundary"] != boundary(cfg, source):
         return {"status": "settings changed"}
     state = json.loads(row["state"])
+    knowledge_counts.validate(state)
     state["expires"] = (datetime.fromisoformat(state["started"]) + timedelta(seconds=MAX_AGE)).isoformat()
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(state["started"])).total_seconds()
     if not 0 <= age <= MAX_AGE:
         if not state.get("finished"):
-            state["reason"] = ("Scan expired before verification. Narrow the source or increase --pages, "
-                               "then run pm knowledge sync --restart.")
+            state["reason"] = ("Scan expired before verification. Check the cause and review this "
+                               "source in guided Doctor before starting a new scan.")
         state["status"] = "stale"
     return state
 
 
-def status(db, cfg, sources=None):
+def inventory(db, cfg, sources, *, details=False, live_summary=True):
+    """Read one consistent report without adding index queries to search or guided checks."""
+    with db:
+        db.execute("BEGIN")
+        return status(db, cfg, sources, live_summary=live_summary, inventory=True, details=details)
+
+
+def status(db, cfg, sources=None, *, live_summary=True, inventory=False, details=False):
     if sources is None:
         sources = available(db, cfg)
-    result = {s: {k: v for k, v in _scan(db, cfg, s).items()
+    scans = {s: _scan(db, cfg, s) for s in sources}
+    result = {s: {k: v for k, v in scan.items()
                 if k not in ("before_live", "bound_plan", "generation", "cursor", "visited", "plan", "prior")}
-            for s in sources}
+            for s, scan in scans.items()}
     for source, state in result.items():
         from core import live_checks
         wait = live_checks.wait_until(db, cfg, source)
@@ -280,9 +314,12 @@ def status(db, cfg, sources=None):
             state["live_causes"] = dict(Counter(row["cause"] for row in checks))
             state.update(held=len(checks), direct_required=sum(row[1] for row in checks),
                          live_episode=digest([row[0] for row in checks]))
-            state.setdefault("limitations", []).append(live_recovery.summary(source, state))
+            if live_summary:
+                state.setdefault("limitations", []).append(live_recovery.summary(source, state))
         if state.get("started"):
             state["recovery"] = recovery(state)
+            if inventory and source in SOURCES:
+                knowledge_counts.describe(db, source, state, scans[source]["generation"], details)
     return result
 
 
@@ -293,7 +330,13 @@ def _save(db, source, signature, state):
 def _put(db, state, item):
     source, kind, key = item["source"], item["kind"], item["key"]
     identity = digest([source, item["instance"], kind, key])
-    prior = db.execute("SELECT reference, generation, scopes, metadata FROM evidence WHERE doc_id=?", (identity,)).fetchone()
+    if "changes" in state:
+        prior = db.execute("""SELECT e.reference,e.generation,e.scopes,e.metadata,r.doc_id AS tracked,r.original
+                             FROM evidence e LEFT JOIN scan_revisions r USING(doc_id) WHERE e.doc_id=?""",
+                           (identity,)).fetchone()
+    else:
+        prior = db.execute("SELECT reference, generation, scopes, metadata FROM evidence WHERE doc_id=?",
+                           (identity,)).fetchone()
     scopes = set(item["scopes"])
     if prior and prior["generation"] == state["generation"]:
         state["duplicates"] += 1
@@ -307,6 +350,7 @@ def _put(db, state, item):
     from core import jira_time
     revision = jira_time.semantic(raw) if kind == "event" else raw
     ref = digest([identity, revision, meta, item["url"]])
+    original = knowledge_counts.compare(state, kind, prior, ref)
     # How we acquired this revision can change without changing its identity.
     state["empty"] += int(meta["body_empty"])
     stored = dict(meta, reused_content=item["reused"], locator=dict(
@@ -335,16 +379,22 @@ def _put(db, state, item):
                VALUES(?,?,?,?,?,?,?,?,?,?)""",
                (identity, source, state["generation"], ref, item["retrieved"], encode(raw),
                 encode(stored), encode(sorted(scopes)), "organizational", family(kind, key, meta)))
+    if "changes" in state and ref != original:
+        db.execute("INSERT INTO scan_revisions VALUES(?,?,?)", (identity, source, original))
     db.execute("DELETE FROM memberships WHERE doc_id=?", (identity,))
     db.executemany("INSERT INTO memberships VALUES(?,?,?,?)", [(identity, *s) for s in scopes])
 
 
 def _counts(db, state):
-    indexed, total = db.execute("""SELECT count(d.doc_id),count(*) FROM evidence e
-        LEFT JOIN discovery_fts_documents d USING(doc_id) WHERE generation=?""",
-                                (state["generation"],)).fetchone()
-    state.update(indexed=indexed, committed=total, unindexed=total-indexed,
-                 metadata_only=state["empty"] - (total-indexed))
+    rows = dict(db.execute("""SELECT d.kind,count(*) FROM evidence e
+        LEFT JOIN discovery_fts_documents d USING(doc_id) WHERE e.generation=? GROUP BY d.kind""",
+                           (state["generation"],)))
+    unindexed = rows.pop(None, 0)
+    indexed = sum(rows.values())
+    if "indexed_by_type" in state:
+        state["indexed_by_type"] = rows
+    state.update(indexed=indexed, committed=indexed + unindexed, unindexed=unindexed,
+                 metadata_only=state["empty"] - unindexed)
 
 
 def _elapsed(state):
@@ -457,11 +507,16 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         if (not restart and decision in ("intervene", "restart")
                 and (state.get("restart_required") or (state.get("inventory_changed") and not scheduled))):
             return status(db, cfg, [source])[source]
-        if restart or state.get("finished") or state["status"] not in ("partial", "unavailable", "interrupted"):
+        resumed = not restart and not state.get("finished") and state["status"] in (
+            "partial", "unavailable", "interrupted")
+        if not resumed:
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
             retry_inventory = restart and state.get("inventory_changed")
             full = state.get("last_full", state.get("started") if state.get("finished") else None)
-            state = _new_scan(state, now(), prior)
+            previous_scan = state
+            state = _new_scan(previous_scan, now(), prior)
+            if source in SOURCES:
+                knowledge_counts.begin(db, source, previous_scan, state)
             state.update(before_live=live_checks.sequence(db), mode="full" if restart else mode, last_full=full)
             if retry_inventory:
                 state["restarted"] = True
@@ -469,11 +524,28 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             if state["status"] in ("interrupted", "unavailable"):
                 state["recovering"] = True
             state.pop("retry_at", None)
+            state.pop("operation", None)
+            state.pop("http_status", None)
             state.update(status="interrupted", automatic="", failed=0, uncommitted=0, reason="")
+        run = None
+        if source in SOURCES:
+            if "indexed_by_type" not in state:
+                state["indexed_by_type"] = knowledge_counts.indexed(db, state["generation"])
+            run = knowledge_counts.Run(state, now(), resumed)
+            run.save(state)
         _save(db, source, signature, state)
     pending = 0
     failure = {}
     stage = "inventory"
+
+    @contextmanager
+    def reading(operation):
+        """Keep only the fixed operation name of a read that actually failed."""
+        try:
+            yield
+        except Exception:
+            failure["operation"] = operation
+            raise
 
     def progress(message):
         nonlocal stage
@@ -491,9 +563,12 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                              (identity, state["prior"])).fetchone()
             return json.loads(row[0]) if row else None
 
-        factory = file_sources.Feed if source in files else knowledge_sources.Feed
         inventory_start = now()
-        feed = factory(cfg, source, progress, previous if state["prior"] else None)
+        prior_read = previous if state["prior"] else None
+        if source in files:
+            feed = file_sources.Feed(cfg, source, progress, prior_read)
+        else:
+            feed = knowledge_sources.Feed(cfg, source, progress, prior_read, reading=reading)
         feed.incremental = state.get("mode") == "incremental"
         if source == "jira" and state["cursor"]:
             for row in db.execute("""SELECT e.metadata FROM evidence e
@@ -564,7 +639,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     # Each issue and child has a unique verified identity and a title.
                     # Reconcile with FTS before making anything readable.
                     state.update(committed=state["retrieved"], indexed=state["retrieved"],
-                                 metadata_only=state["empty"])
+                                 metadata_only=state["empty"], indexed_by_type=state["by_type"].copy())
                 if following is None:
                     state["removed"] = _remove(db, source, state["generation"])
                     state.update(status="complete", finished=now(), visited=[], prior=None)
@@ -575,6 +650,10 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     state["recovered"] = state.pop("recovering", False)
                     live_checks.reconcile(db, source, state, signature)
                     _compare(state)
+                    if run:
+                        knowledge_counts.finish(db, source, state)
+                if run:
+                    run.save(state)
                 _save(db, source, signature, state)
             pending = 0
             note(f"{source}: {state['scanned']} scanned, {state['retrieved']} retrieved, "
@@ -588,11 +667,15 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
                 saved.update(cause="cancelled", stage=stage, duration_seconds=_elapsed(saved),
                              reason="Interrupted. Run sync to continue from the last saved page.")
+                if run:
+                    run.save(saved)
                 _save(db, source, signature, saved)
         raise
     except Exception as exc:
-        failure.update(cause=classify(exc), stage=getattr(exc, "stage", None) or stage)
+        failure.update(cause=classify(exc), stage=exc.stage if isinstance(exc, Fault) and exc.stage else stage)
         code = getattr(getattr(exc, "response", None), "status_code", None)
+        if source in SOURCES and type(code) is int and 300 <= code <= 599:
+            failure["http_status"] = code
         if code in (429, 500, 502, 503, 504):
             seconds = http.retry_after_seconds(exc.response)
             try:
@@ -621,6 +704,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             outcome, reason = "unavailable", str(exc)
         elif isinstance(exc, sqlite3.Error):
             outcome, reason = "unavailable", "Storage or indexing failed. Check local storage and retry sync."
+        elif failure["cause"] == "unknown" and "http_status" in failure:
+            outcome, reason = "unavailable", http_problem(code)
         else:
             detail = "Jira membership. " if stage == "membership" else ""
             outcome, reason = "unavailable", detail + explain(exc) + " Run sync to continue."
@@ -640,6 +725,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                     failure["automatic"] = "A configured refresh can retry at its next eligible run."
             saved.update(status=outcome, duration_seconds=_elapsed(saved), reason=reason, uncommitted=pending, failed=int(outcome != "partial"),
                          **failure)
+            if run:
+                run.save(saved)
             _save(db, source, signature, saved)
     return status(db, cfg, [source])[source]
 
