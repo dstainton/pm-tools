@@ -134,6 +134,19 @@ def scheduled_review(state, decision):
                 or decision == "expired" and not state.get("finished"))
 
 
+def http_problem(code):
+    """Explain an otherwise unclassified HTTP failure without quoting the response."""
+    if type(code) is not int or not 300 <= code <= 599:
+        return None
+    if code in (301, 302, 303, 307, 308):
+        return "The service redirected the request. Check the configured site address."
+    if code == 400:
+        return "The service rejected the request. Review the scope and request parameters."
+    if code == 410:
+        return "The requested resource is no longer available. Check the configured location and API."
+    return "The service returned an error. Review the operation and HTTP status before retrying."
+
+
 def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full"):
     """Plan each selected source independently. Continuation never starts new work."""
     if not 1 <= pages <= 10000:
@@ -475,11 +488,22 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             if state["status"] in ("interrupted", "unavailable"):
                 state["recovering"] = True
             state.pop("retry_at", None)
+            state.pop("operation", None)
+            state.pop("http_status", None)
             state.update(status="interrupted", automatic="", failed=0, uncommitted=0, reason="")
         _save(db, source, signature, state)
     pending = 0
     failure = {}
     stage = "inventory"
+
+    @contextmanager
+    def reading(operation):
+        """Keep only the fixed operation name of a read that actually failed."""
+        try:
+            yield
+        except Exception:
+            failure["operation"] = operation
+            raise
 
     def progress(message):
         nonlocal stage
@@ -497,9 +521,12 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                              (identity, state["prior"])).fetchone()
             return json.loads(row[0]) if row else None
 
-        factory = file_sources.Feed if source in files else knowledge_sources.Feed
         inventory_start = now()
-        feed = factory(cfg, source, progress, previous if state["prior"] else None)
+        prior_read = previous if state["prior"] else None
+        if source in files:
+            feed = file_sources.Feed(cfg, source, progress, prior_read)
+        else:
+            feed = knowledge_sources.Feed(cfg, source, progress, prior_read, reading=reading)
         feed.incremental = state.get("mode") == "incremental"
         if source == "jira" and state["cursor"]:
             for row in db.execute("""SELECT e.metadata FROM evidence e
@@ -597,8 +624,10 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
                 _save(db, source, signature, saved)
         raise
     except Exception as exc:
-        failure.update(cause=classify(exc), stage=getattr(exc, "stage", None) or stage)
+        failure.update(cause=classify(exc), stage=exc.stage if isinstance(exc, Fault) and exc.stage else stage)
         code = getattr(getattr(exc, "response", None), "status_code", None)
+        if source in SOURCES and type(code) is int and 300 <= code <= 599:
+            failure["http_status"] = code
         if code in (429, 500, 502, 503, 504):
             seconds = http.retry_after_seconds(exc.response)
             try:
@@ -627,6 +656,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             outcome, reason = "unavailable", str(exc)
         elif isinstance(exc, sqlite3.Error):
             outcome, reason = "unavailable", "Storage or indexing failed. Check local storage and retry sync."
+        elif failure["cause"] == "unknown" and "http_status" in failure:
+            outcome, reason = "unavailable", http_problem(code)
         else:
             detail = "Jira membership. " if stage == "membership" else ""
             outcome, reason = "unavailable", detail + explain(exc) + " Run sync to continue."

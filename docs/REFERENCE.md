@@ -273,6 +273,8 @@ pm knowledge search "capacity" --project APP --limit 5 --offset 5
 pm knowledge show REFERENCE
 ```
 
+For a failed Confluence scan, `pm knowledge status --source confluence` reads the [saved diagnostic](REFRESH.md#read-knowledge-status) without contacting the service. In JSON, `coverage.confluence.operation` identifies the failed read and `coverage.confluence.http_status` gives the numeric HTTP error or redirect status when available. Jira uses the same optional fields under `coverage.jira`. A new attempt clears the previous diagnostic. A skipped check preserves it.
+
 Ask quotes the selected records and flags gaps, proposals and possible conflicts. Match each numbered observation to its source below. Check the original before acting. Use a specific name or Jira key. Add `--context "Juniper"` to clarify a missing subject or flag a correction for this question. Context cannot override an approved decision. Your shell may keep command history.
 
 Suppose a record says “SDX was renamed to P2P.” Ask “What was SDX renamed to?” or “Are P2P and SDX the same thing?” to see the documented change. Check current product documentation before using the names interchangeably. The change alone cannot confirm a reverse rename or that SDX stands for P2P. A checklist that mentions P2P adds no proof of either claim.

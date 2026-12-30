@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- [Knowledge status](docs/REFRESH.md#read-knowledge-status) explains paused checks by source and groups recovery options by cause. Use `pm knowledge status --details` for counts and verification deadlines.
+- [Knowledge status](docs/REFRESH.md#read-knowledge-status) explains paused checks by source and groups recovery options by cause. Failed Jira and Confluence reads now show the operation and HTTP status when available. Use `pm knowledge status --details` for counts and verification deadlines.
 
 - [Changes](docs/EVERYDAY.md#read-today-and-changes) shows the comparison period, scope, and limitations before recovery commands. Sprint goals and issue summaries follow the same wrapping conventions as Today.
 

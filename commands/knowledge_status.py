@@ -5,6 +5,38 @@ import re
 from core import diagnostics, health, knowledge, knowledge_sources, next_steps, terminal
 
 
+_OPERATIONS = {
+    "confluence_root": "Finding the starting page or folder",
+    "confluence_register": "Finding a register",
+    "confluence_membership": "Checking page membership",
+    "confluence_space": "Searching a space",
+    "confluence_descendants": "Listing pages below a page or folder",
+    "confluence_page": "Reading page content",
+    "confluence_page_v2": "Checking the published page with API v2",
+    "confluence_comments": "Reading page comments",
+    "jira_search": "Searching a project",
+    "jira_membership": "Checking workstream membership",
+    "jira_details": "Reading issue details",
+    "jira_batch": "Checking issues and history in batches",
+    "jira_comments": "Reading issue comments",
+    "jira_history": "Reading issue history",
+}
+
+
+def failed_read(state):
+    """Safe for both the immediate sync result and the saved status."""
+    operation = _OPERATIONS.get(state.get("operation"))
+    code = state.get("http_status")
+    if operation:
+        yield "Failed operation | " + operation
+    if type(code) is int and 300 <= code <= 599:
+        yield f"HTTP status | {code}"
+    elif operation and state.get("cause") == "unknown":
+        yield "HTTP status | Unavailable"
+    if operation and state.get("stalls") == 2 and state.get("recovery") == "continue":
+        yield "Two attempts without progress. Automatic continuation pauses at three."
+
+
 def _utc(value, *, retry=False):
     try:
         stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -51,8 +83,11 @@ def _details(state):
 def _problems(source, state, decision):
     cause = state.get("cause")
     if cause:
+        yield from failed_read(state)
         stage = state.get("stage") or "collection"
-        if cause in ("connection", "denied", "timeout"):
+        if cause == "unknown" and (problem := knowledge.http_problem(state.get("http_status"))):
+            yield "Problem | " + problem
+        elif cause in ("connection", "denied", "timeout"):
             issue = {"connection": "Connection failed", "timeout": "Service timed out", "denied": "Access denied"}[cause]
             yield f"Problem | {issue} during the {stage} check."
             if source.startswith("files:") and cause == "denied":

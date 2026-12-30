@@ -1,4 +1,5 @@
 """Authorized page reads and deterministic conversion to organizational evidence."""
+from contextlib import nullcontext
 from urllib.parse import quote, urlsplit
 
 from core import (jira_time, discovery_confluence_index, discovery_evidence, discovery_fts, discovery_inventory,
@@ -35,16 +36,17 @@ def relevant(cfg, names, scope):
         for key in ("product", "workstream", "project"))]
 
 
-def _jira_children(jira, key, kind):
+def _jira_children(jira, key, kind, reading=nullcontext):
     endpoint, field = ("comment", "comments") if kind == "comment" else ("changelog", "values")
     start = 0
     seen = set()
     while True:
-        response = sources.send("GET", sources._api(jira, f"issue/{quote(key, safe='')}/{endpoint}"),
-                                params={"startAt": start, "maxResults": 100}, auth=sources._auth(jira),
-                                headers={"Accept": "application/json"}, timeout=60)
-        response.raise_for_status()
-        data = response.json()
+        with reading("jira_comments" if kind == "comment" else "jira_history"):
+            response = sources.send("GET", sources._api(jira, f"issue/{quote(key, safe='')}/{endpoint}"),
+                                    params={"startAt": start, "maxResults": 100}, auth=sources._auth(jira),
+                                    headers={"Accept": "application/json"}, timeout=60)
+            response.raise_for_status()
+            data = response.json()
         rows = data[field]
         if not isinstance(rows, list) or data.get("startAt", start) != start:
             raise ValueError("Invalid child response")
@@ -65,11 +67,12 @@ def _jira_children(jira, key, kind):
             raise Fault("pagination", "Jira children")
 
 
-def _wiki_comments(cfg, parent):
+def _wiki_comments(cfg, parent, reading=nullcontext):
     start = 0
     seen = set()
     while True:
-        rows, more = sources.list_confluence_comments(cfg, parent, start=start, limit=PAGE)
+        with reading("confluence_comments"):
+            rows, more = sources.list_confluence_comments(cfg, parent, start=start, limit=PAGE)
         ids = {_id(row) for row in rows}
         if len(ids) != len(rows) or ids.intersection(seen):
             raise Fault("pagination", "child records")
@@ -98,7 +101,8 @@ def _lines(fields):
 
 
 class Feed:
-    def __init__(self, cfg, source, note, previous=None):
+    def __init__(self, cfg, source, note, previous=None, *, reading=nullcontext):
+        self.reading = reading
         if source == "jira":
             # Applies to inherited epic/parent lookups as well as the final JQL.
             cfg = dict(cfg, jira=dict(cfg["jira"], _require_complete_keys=True))
@@ -158,13 +162,15 @@ class Feed:
                     continue
                 self.note(f"Checking membership in {code}")
                 local = {k: v for k, v in ws.items() if not k.startswith("_resolved_")}
-                if workstreams.uses_component_scope(self.cfg, local):
-                    jql = workstreams.membership_jql(self.cfg, local, "everything")
-                else:
-                    jql = local.get("jira_jql") or local.get("lint_jql")
-                if jql:
-                    keys = sources.fetch_jira_keys(self.block, jql)
-                    self.members[project][code] = set(keys)
+                # Building the query can read parent and epic keys too.
+                with self.reading("jira_membership"):
+                    if workstreams.uses_component_scope(self.cfg, local):
+                        jql = workstreams.membership_jql(self.cfg, local, "everything")
+                    else:
+                        jql = local.get("jira_jql") or local.get("lint_jql")
+                    if jql:
+                        keys = sources.fetch_jira_keys(self.block, jql)
+                        self.members[project][code] = set(keys)
         return self.members[project]
 
     def _issues(self, project, token):
@@ -172,10 +178,11 @@ class Feed:
         fields = discovery_jira_inventory.FIELDS + ["description"]
         clause = f"project = {queries.quote(project)}"
         try:
-            rows, following = discovery_jira_checkpoint.issue_page(
-                self.block, clause + " ORDER BY key ASC",
-                ["key"] if self.incremental else discovery_jira_inventory.FIELDS if self.previous else fields,
-                token, jira_refresh.BATCH if self.incremental else PAGE)
+            with self.reading("jira_search"):
+                rows, following = discovery_jira_checkpoint.issue_page(
+                    self.block, clause + " ORDER BY key ASC",
+                    ["key"] if self.incremental else discovery_jira_inventory.FIELDS if self.previous else fields,
+                    token, jira_refresh.BATCH if self.incremental else PAGE)
         except ValueError as exc:
             raise Fault("pagination", "Jira inventory") from exc
         for row in rows:
@@ -203,7 +210,8 @@ class Feed:
                 changed.append(queries.quote(key))
         if changed:
             jql = clause + " AND key IN (" + ", ".join(changed) + ")"
-            result = sources.search_issues(self.block, jql, fields=fields, max_items=0, with_metadata=True)
+            with self.reading("jira_details"):
+                result = sources.search_issues(self.block, jql, fields=fields, max_items=0, with_metadata=True)
             if not result["complete"]:
                 raise ValueError("Incomplete issue refresh")
             expected = {r["key"]: r.get("id") for r in rows if r["key"] not in hydrated}
@@ -242,11 +250,11 @@ class Feed:
                 self.note("Checking uncertain history dates against the individual Jira history")
                 route = "individual after " + route
                 expected = {_id(r) for r in rows}
-                rows = list(_jira_children(self.block, key, kind))
+                rows = list(_jira_children(self.block, key, kind, self.reading))
                 if {_id(r) for r in rows} != expected:
                     raise Fault("pagination", "Jira history fallback disagreed")
             if rows is None:
-                rows = _jira_children(self.block, key, kind)
+                rows = _jira_children(self.block, key, kind, self.reading)
             for item in rows:
                 cid = _id(item)
                 data = dict(project=project, parent=key, source_id=cid, created_at=item.get("created"),
@@ -279,7 +287,8 @@ class Feed:
         explicit = self.block.get("scopes") is not None
         for number, scope in enumerate(discovery_inventory._scopes(self.cfg), 1):
             try:
-                resolved = discovery_inventory._resolve(self.cfg, scope)
+                with self.reading("confluence_root"):
+                    resolved = discovery_inventory._resolve(self.cfg, scope)
             except ValueError as exc:
                 raise Fault("scope", f"Confluence root {number}") from exc
             if isinstance(resolved, tuple):
@@ -306,9 +315,10 @@ class Feed:
                 # current identity, space and ancestry. Never add a register root.
                 self.logs.append((str(reg["page_id"]), reg))
                 continue
-            root = registers.resolve_root(self.cfg, reg)
-            if not root:
-                raise Fault("scope", f"Confluence register {number}")
+            with self.reading("confluence_register"):
+                root = registers.resolve_root(self.cfg, reg)
+                if not root:
+                    raise Fault("scope", f"Confluence register {number}")
             pid = str(root["page_id"])
             self.logs.append((pid, reg))
             if not explicit and not any(s.get("root_id") == pid or (
@@ -320,8 +330,9 @@ class Feed:
             if tree.has_team_page(self.cfg):
                 for rows, locate in ((self.products, tree.locate_product), (self.streams, tree.locate_workstream)):
                     for row in rows.values():
-                        if row.get("confluence_page_id") and locate(self.cfg, row)["missing"]:
-                            raise Fault("scope", "Confluence membership")
+                        with self.reading("confluence_membership"):
+                            if row.get("confluence_page_id") and locate(self.cfg, row)["missing"]:
+                                raise Fault("scope", "Confluence membership")
         return plan
 
     def _verify_parents(self, plan):
@@ -424,7 +435,7 @@ class Feed:
         text = "\n".join([text, _lines(props), " ".join(meta["labels"])])
         url = self.base + "/pages/viewpage.action?pageId=" + quote(pid, safe="")
         yield self._record(raw.get("type") or "page", pid, raw, title, url, meta, scopes, blocks, text)
-        for item in _wiki_comments(self.cfg, pid):
+        for item in _wiki_comments(self.cfg, pid, self.reading):
             if item.get("status", "current") != "current":
                 yield None
                 continue
@@ -439,7 +450,8 @@ class Feed:
 
     def _recover_page(self, row, scope):
         """A scoped inventory observation is required before trying the v2 page API."""
-        raw, status = discovery_confluence_index._published_v2_fallback(self.cfg, _id(row))
+        with self.reading("confluence_page_v2"):
+            raw, status = discovery_confluence_index._published_v2_fallback(self.cfg, _id(row))
         if status == "draft":
             return None
         root = scope.get("root_id")
@@ -461,15 +473,17 @@ class Feed:
     def _wiki_page(self, scope, token):
         root = scope.get("root_id")
         if root:
-            rows, following = sources.list_confluence_page_descendants(
-                self.cfg, root, cursor=token, limit=PAGE, content_type=scope["root_type"])
+            with self.reading("confluence_descendants"):
+                rows, following = sources.list_confluence_page_descendants(
+                    self.cfg, root, cursor=token, limit=PAGE, content_type=scope["root_type"])
             if following and not rows:
                 raise ValueError("Empty tree continuation")
             if token is None:
                 rows = [self.roots.get(root) or {"id": root, "type": scope["root_type"]}] + rows
         else:
-            rows, more = sources.list_confluence_inventory(
-                self.cfg, scope["space"], start=token or 0, limit=PAGE, content_types=["page", "blogpost"])
+            with self.reading("confluence_space"):
+                rows, more = sources.list_confluence_inventory(
+                    self.cfg, scope["space"], start=token or 0, limit=PAGE, content_types=["page", "blogpost"])
             following = (token or 0) + len(rows) if more else None
         if following is not None and (not rows or following == token):
             raise ValueError("Confluence pagination stalled")
@@ -496,7 +510,8 @@ class Feed:
                         raw = dict(row, body={"storage": old["body"]["storage"]})
                         self.reused[(row["type"], pid)] = "storage by page version"
                 if not raw:
-                    raw = sources.fetch_confluence_page(self.cfg, pid)
+                    with self.reading("confluence_page"):
+                        raw = sources.fetch_confluence_page(self.cfg, pid)
                 recovered = raw is None and row["type"] == "page"
                 if recovered:
                     raw = self._recover_page(row, scope)
@@ -521,7 +536,8 @@ class Feed:
             rows, following = self._issues(scope, token)
             if self.incremental:
                 self.note("Verifying current Jira issues, comments and history in batches")
-                batch = jira_refresh.bulk(self.block, rows, unsupported=self.unsupported, note=self.note)
+                with self.reading("jira_batch"):
+                    batch = jira_refresh.bulk(self.block, rows, unsupported=self.unsupported, note=self.note)
                 records = [record for row, children in batch for record in self._issue(row, scope, children)]
             else:
                 records = [record for row in rows for record in self._issue(row, scope)]

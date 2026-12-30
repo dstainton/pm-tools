@@ -258,6 +258,9 @@ def freshness(source, state):
                "partial": "Some information still needs to be checked.",
                "unavailable": "The last check failed. Check your connection and sign-in."}
     reason = reasons.get(status, "Some information could not be verified.")
+    if status == "unavailable" and source in knowledge.SOURCES and (
+            state.get("cause") == "unknown" or state.get("http_status")):
+        reason = "The last check failed."
     if state.get("cause") == "storage":
         reason = "The saved copy could not be read. Check local storage."
     if state.get("cause") in ("network", "timeout", "temporary", "service"):
@@ -386,8 +389,13 @@ def _print(data):
                   f"{state.get('duration_seconds', 0)}s from scan start. "
                   f"Verification deadline {state.get('expires', 'unknown')}.")
             if not usable:
-                print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}. "
-                            f"Cause {state.get('cause') or state['status']}."))
+                from commands import knowledge_status
+                from core import terminal
+                cause = state.get("cause") or state["status"]
+                detail = "" if cause == "unknown" and state.get("http_status") else f" Cause {cause}."
+                print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}.{detail}"))
+                for line in knowledge_status.failed_read(state):
+                    print(terminal.display("  " + line, terminal.capabilities().width))
         if state.get("files"):
             details = state["files"]
             print("  Folder coverage. " + ", ".join(

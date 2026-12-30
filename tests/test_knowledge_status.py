@@ -9,11 +9,25 @@ import shlex
 import unittest
 from unittest.mock import patch
 
+import requests
+
 import pm
 from commands import knowledge as cli
 from core import knowledge, terminal
 from tests import test_knowledge
 from tests.test_terminal import _Tty
+
+
+def http_error(code):
+    response = requests.Response()
+    response.status_code = code
+    response.url = "https://private-canary.example/wiki?title=private-canary"
+    response.headers.update({"Location": response.url, "Retry-After": "600"})
+    response._content = b"private-canary response"
+    response.request = requests.Request("GET", response.url, headers={"Authorization": "private-canary"}).prepare()
+    error = requests.HTTPError("private-canary error", response=response)
+    error.stage = "private-canary stage"
+    return error
 
 
 class Status(unittest.TestCase):
@@ -156,4 +170,113 @@ class Status(unittest.TestCase):
         text = self.screen("--source", "jira")
         self.assertIn("pm knowledge sync --source jira", text)
         self.assertNotIn("paused", text)
+        self.assertNotIn("--restart", text)
+
+    def test_confluence_repeat_failure_pause_and_recovery(self):
+        self.cfg["confluence"]["scopes"] = [dict(type="page_tree", page_id="10", space="DOC")]
+        selected = ("--source", "confluence")
+
+        def attempt(*options):
+            args = self.parser.parse_args(["knowledge", "sync", *selected, *options])
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit) as exit_code:
+                cli.run(self.cfg, args)
+            self.assertEqual(exit_code.exception.code, 1)
+            self.assertNotIn("private-canary", out.getvalue() + err.getvalue())
+            return " ".join(out.getvalue().split())
+
+        with patch("core.sources.list_confluence_page_descendants", side_effect=http_error(400)) as read:
+            first = attempt("--full")
+            second = attempt("--continue", "--pages", "1")
+            self.assertNotIn("Two attempts", first)
+            self.assertIn("Two attempts without progress", second)
+            self.assertIn("Resumed.", second)
+            for output in (first, second, self.screen(*selected, width=60), self.screen(*selected, "--details")):
+                words = " ".join(output.split())
+                self.assertIn("Failed operation | Listing pages below a page or folder", words)
+                self.assertIn("HTTP status | 400", words)
+                self.assertIn("service rejected the request", words)
+                self.assertNotIn("Cause unknown", words)
+                self.assertNotIn("Check your connection and sign-in", words)
+                self.assertNotIn("private-canary", words)
+            saved = self.db.execute("SELECT state FROM scans WHERE source='confluence'").fetchone()[0]
+            self.assertNotIn("private-canary", saved)
+            raw = self.screen(*selected, "--json")
+            self.assertNotIn("private-canary", raw)
+            state = json.loads(raw)["coverage"]["confluence"]
+            self.assertEqual((state["operation"], state["http_status"]), ("confluence_descendants", 400))
+            self.assertEqual((state["stage"], state["committed"], state["stalls"], state["recovery"]),
+                             ("inventory", 0, 2, "continue"))
+            for activity in ("resumed", "skipped"):
+                state = knowledge.refresh(self.db, self.cfg, ["confluence"], 1, False, True,
+                                          lambda msg: None)["confluence"]
+                self.assertEqual((state["activity"], state["stalls"], state["http_status"]), (activity, 3, 400))
+            self.assertEqual(read.call_count, 3)
+            self.assertIn("Automatic continuation paused", self.screen(*selected))
+        with patch("core.sources.list_confluence_page_descendants", return_value=([], None)):
+            recovered = self.fixture.sync("confluence")
+        self.assertEqual(recovered["status"], "complete")
+        self.assertNotIn("operation", recovered)
+        self.assertNotIn("http_status", recovered)
+        self.assertNotIn("Failed operation", self.screen(*selected))
+
+    def test_confluence_read_failures_and_access_controls(self):
+        for target, operation, code, words in (
+                ("list_confluence_inventory", "confluence_space", 302, "redirected the request"),
+                ("fetch_confluence_page", "confluence_page", 410, "no longer available"),
+                ("list_confluence_comments", "confluence_comments", 403, "Access denied")):
+            with self.subTest(operation=operation), patch("core.sources." + target, side_effect=http_error(code)):
+                state = self.fixture.sync("confluence", restart=True)
+                self.assertEqual((state["operation"], state["http_status"]), (operation, code))
+                if code == 403:
+                    self.assertEqual((state["status"], state["recovery"]), ("restricted", "access"))
+                self.assertIn(words, " ".join(self.screen("--source", "confluence").split()))
+        self.cfg["confluence"]["scopes"] = [dict(type="page_tree", page_id="10", space="DOC")]
+        with patch("core.sources.fetch_confluence_page", side_effect=http_error(401)):
+            state = self.fixture.sync("confluence")
+            self.assertEqual((state["operation"], state["cause"], state["http_status"]),
+                             ("confluence_root", "login", 401))
+
+    def test_register_error_without_a_valid_http_status_replaces_previous_failure(self):
+        self.cfg["registers"] = [dict(type="decision", name="Choices", title="Choices", space="DOC")]
+        with patch("core.registers.resolve_root", side_effect=[http_error(422), http_error("private-canary")]):
+            self.assertEqual(self.fixture.sync("confluence")["http_status"], 422)
+            state = self.fixture.sync("confluence")
+        self.assertEqual(state["operation"], "confluence_register")
+        self.assertNotIn("http_status", state)
+        self.assertNotIn("private-canary", json.dumps(state))
+        text = self.screen("--source", "confluence")
+        self.assertIn("Finding a register", text)
+        self.assertIn("HTTP status | Unavailable", text)
+        self.assertNotIn("422", text)
+
+    def test_jira_membership_includes_parent_queries(self):
+        with patch("core.sources.fetch_jira_keys", side_effect=http_error(400)):
+            state = self.fixture.sync()
+        self.assertEqual((state["operation"], state["http_status"]), ("jira_membership", 400))
+        self.assertIn("Checking workstream membership", self.screen("--source", "jira"))
+
+    def test_jira_history_connection_and_service_wait(self):
+        def fail_history(method, url, **kwargs):
+            if url.endswith("/changelog"):
+                raise requests.ConnectionError("private-canary")
+            return self.fixture.send(method, url, **kwargs)
+
+        with patch("core.sources.send", side_effect=fail_history):
+            state = self.fixture.sync()
+        self.assertEqual((state["operation"], state["cause"], state["stage"]), ("jira_history", "connection", "event"))
+        self.assertNotIn("http_status", state)
+        text = self.screen("--source", "jira")
+        self.assertIn("Reading issue history", text)
+        self.assertNotIn("private-canary", text)
+        with patch("core.sources.send", side_effect=http_error(429)) as send:
+            state = self.fixture.sync()
+            self.assertEqual((state["operation"], state["recovery"], state["http_status"]), ("jira_search", "wait", 429))
+            self.assertEqual(self.fixture.sync()["recovery"], "wait")
+            send.assert_called_once()
+        text = self.screen("--source", "jira")
+        self.assertIn("HTTP status | 429", text)
+        self.assertIn("Service wait", text)
+        self.assertNotIn("Reading issue history", text)
+        self.assertNotIn("knowledge sync", text)
         self.assertNotIn("--restart", text)

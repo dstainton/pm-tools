@@ -21,6 +21,7 @@ These reads work during a longer collection. They never update Jira or Confluenc
 
 Run `pm knowledge status` to see the last recorded refresh and the current state of each local source. The refresh result describes that attempt. Each source has its own verification window. A successful live Jira read in Today does not update the local copy.
 
+- **Failed operation** identifies the Jira or Confluence read that stopped a scan. Check the **HTTP status** when available. For example, a register search can work even if listing the pages below a starting page fails. The operation and code help distinguish those requests without showing private addresses or response content. Older scans may have only a stage and cause.
 - **Last successful check** shows the completion time in UTC. Unknown means no verified time is available.
 - **Automatic continuation paused** applies to that source. Three failed attempts without saving another page, restricted access, a required restart, or an expired unfinished scan can pause it. Other eligible sources can still run.
 - **Service wait** gives the earliest retry time. Respect the wait even if access has been restored.
