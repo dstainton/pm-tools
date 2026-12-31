@@ -335,18 +335,18 @@ class Intentions(unittest.TestCase):
                     self.assertFalse(getattr(args, "publish", False))
 
     def test_reopen_by_recognition(self):
-        from commands import intentions
+        from commands import intentions, maintenance
         from core import private_context
         with tempfile.TemporaryDirectory() as root:
             cfg = dict(state=dict(local_path=root))
             private_context.save(cfg, "hard_to_recall", "meeting", audience="Project review")
             label, name, kind = private_context.catalogue(cfg)[0]
             self.assertIn("Project review", label)
-            with patch("commands.maintenance.choose", side_effect=["saved", (label, name, kind), True]), \
-                    patch("commands.maintenance.invoke", side_effect=[
-                        (private_context.catalogue(cfg), [], [], 0, 0), None]) as invoke:
+            with patch.object(intentions, "maintenance", cli=maintenance.cli, Back=maintenance.Back) as menu:
+                menu.choose.side_effect = ["saved", (label, name, kind), True]
+                menu.invoke.side_effect = [(private_context.catalogue(cfg), [], [], 0, 0), None]
                 intentions.resume(cfg)
-                self.assertEqual([item.args for item in invoke.call_args_list], [
+                self.assertEqual([item.args for item in menu.invoke.call_args_list], [
                     (cfg, "saved", "list"), (cfg, "brief", "--reopen", "hard_to_recall")])
 
     def test_private_follow_up_without_shell_history(self):

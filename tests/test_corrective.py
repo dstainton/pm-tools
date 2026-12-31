@@ -296,11 +296,13 @@ class Integration(Case):
         from core import private_context
         private_context.save(self.cfg, "saved", "question", question="Orchid")
         choice, = private_context.catalogue(self.cfg)
-        with patch("commands.maintenance.choose", side_effect=["saved", choice, True]), \
-                patch("commands.maintenance.consent", return_value=True), patch("commands.maintenance.invoke", side_effect=[
-                    ([choice], [], [], 0, 0), None]) as call:
+        # A first import of commands.tasks must not retain this test's menu answers.
+        with patch.object(intentions, "maintenance", cli=maintenance.cli, Back=maintenance.Back) as menu:
+            menu.choose.side_effect = ["saved", choice, True]
+            menu.consent.return_value = True
+            menu.invoke.side_effect = [([choice], [], [], 0, 0), None]
             intentions.resume(self.cfg)
-        self.assertEqual([r.args[1:] for r in call.call_args_list], [
+        self.assertEqual([r.args[1:] for r in menu.invoke.call_args_list], [
             ("saved", "list"), ("knowledge", "resume", "saved")])
 
     def test_inventory_faults_and_sibling_access(self):
