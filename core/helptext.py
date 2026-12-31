@@ -207,9 +207,9 @@ CATALOGUE = {
     },
     "update": {
         "summary": "Choose software to install or use --config-only for settings.",
-        "examples": ("pm update", "pm update --release --dry-run", "pm update --config-only"),
+        "examples": ("pm update", "pm update --release --dry-run", "pm update --config-only", "pm update --details"),
         "related": ("setup", "doctor"),
-        "common": ("release", "main", "branch", "dry_run", "config_only", "code_only", "yes"),
+        "common": ("release", "main", "branch", "dry_run", "config_only", "code_only", "details", "yes"),
     },
     "init": {
         "summary": "Create a settings file.",
@@ -477,6 +477,7 @@ def command_page(parser, name, advanced=False, prefix="pm"):
             "products": "Add and remove change settings. Review the selected file first.",
             "metrics": "Reads Jira and saves metrics locally.",
             "init": "Copies sample settings. Use pm setup to connect directly.",
+            "update": "Use --dry-run to preview. Add --details to see package checksums and individual settings during an update.",
             "warm": "Runs local model jobs and stores results in the cache.",
             "report": "Saves a draft and can advance audience history. Review before publishing.",
             "brief": "Private preparation. Can advance meeting history.",

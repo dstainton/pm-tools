@@ -258,13 +258,16 @@ def limited(cfg, args):
 def summary(cfg, coverage=None):
     try:
         items = concerns(cfg, inspect(cfg) if coverage is None else coverage)
-        if not items:
-            return ""
-        tail = "" if items[0].until else " Open guided diagnostics in this profile."
-        return " ".join(i.message + (f" Reminder deferred to {i.until}." if i.until else "")
-                        for i in items[:2]) + (f" Plus {len(items)-2} more." if len(items)>2 else "") + tail
+        tail = " Open guided diagnostics in this profile." if items and not items[0].until else ""
+        return describe(items) + tail
     except Exception:
         return "Knowledge health unknown. Check guided diagnostics in this profile."
+
+
+def describe(items):
+    """Keep priority order and reminder dates when summarizing selected incidents."""
+    return " ".join(i.message + (f" Reminder deferred to {i.until}." if i.until else "")
+                    for i in items[:2]) + (f" Plus {len(items)-2} more." if len(items) > 2 else "")
 
 
 def due(choice, value=None, today=None):

@@ -297,12 +297,14 @@ def help_lines(template_text, path, limit=4):
         return []
     lines = template_text.splitlines()
     out = []
-    for raw in lines[node.lead:node.line]:
+    for index, raw in enumerate(lines[node.lead:node.line], node.lead):
         body = raw.strip().lstrip("#").strip()
         if not body or _RULE.match(body):
             continue
         titled = _SECTION.sub("", body)
-        if titled != body and titled[-1:] not in ".!?:":
+        # An indented continuation can finish a section title on the next line.
+        continues = index + 1 < node.line and re.match(r"\s*#\s{4,}\S", lines[index + 1])
+        if titled != body and not continues and titled[-1:] not in ".!?:":
             titled += "."
         body = titled
         out.append(body)
@@ -669,11 +671,12 @@ def summary(report, template_text, data=None):
     new = set(report.new)
     if report.added:
         count = len(report.added)
-        out.append(f"Added {count} setting{'s' if count != 1 else ''} "
+        missing = "missing " if not new else ""
+        out.append(f"Added {count} {missing}setting{'s' if count != 1 else ''} "
                    "with the shipped default:")
         for path in report.added:
             fresh = any(p[:len(path)] == path for p in new)
-            out.append(f"- {described(path)}" + ("" if fresh else " (was missing)"))
+            out.append(f"- {described(path)}" + (" (was missing)" if new and not fresh else ""))
         out.append("")
     if report.changed:
         out.append("Defaults that changed since your last review:")
