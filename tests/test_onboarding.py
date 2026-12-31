@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
+import wcwidth
+
 import pm
 from commands import guided
 from core import config, migrations
@@ -150,7 +152,7 @@ class FirstSession(CliTestCase):
             self.guide(*self.login, "a", "y", "2", "Juniper", "y",
                        "1", "2", "1", "e", "Routing", "rt", "y", "y")
         probe.assert_not_called()
-        result = self.output.getvalue()
+        result = wcwidth.strip_sequences(self.output.getvalue())
         self.assertLess(result.index("Backlog assessment"), result.index("Matching open issues"))
         self.assertIn("2. Add a product for reporting", result.partition("Report saved.")[2].partition("Juniper")[0])
         self.assertIn("1. Add a workstream for Today", result.partition("Added product")[2].partition("Choose issues in Jira")[0])
