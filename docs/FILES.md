@@ -4,10 +4,22 @@ Direct SharePoint integration reads operational material through Microsoft Graph
 
 Check permission for **local copying, retention, indexing and any local embeddings** first. Access in Explorer alone is insufficient. Keep your private settings, inbox, state, exports and backups outside approved roots. Use a protected, encrypted device.
 
-1. In a private terminal, type `pm` and choose **Manage settings and connections**, then **Manage folders pm-tools can search**. You can also use `pm knowledge add-folder` to add one. Give a specific absolute path such as `D:\Plans\Pilot` or `\\team\plans\Pilot`. For a synchronized library, use a folder already available offline. Choose a short, unique name.
-2. Keep the suggested limits (1,000 files, 8 MiB each, all listed formats) only if the full folder is authorized. Choose customization for product or workstream, project, formats, limits and exclusions such as Drafts or *.old.txt. A blank field supplies no membership for that filter. Review subfolders before saving. Cancel at confirmation to leave settings unchanged.
+1. In a private terminal, type `pm` and choose **Manage settings and connections**, then **Manage folders pm-tools can search**. You can also use `pm knowledge add-folder` to add one. Give a specific absolute path such as `D:\Plans\Pilot` or `\\team\plans\Pilot`. The first check inspects the path and its parents without opening documents. If a synced folder cannot be verified as local, choose a different approved location. Pinning files cannot establish that a link or special Windows location is safe to follow.
+2. Review the suggested name, all included subfolders, project scope, file types, exclusions and limits. Defaults include all authorised projects and supported types. Choose [C] to change just what you need. For example, restrict scope to Billing, select `pdf,docx` or exclude `Drafts`. A blank scope leaves that filter unrestricted. [Enter] at approval discards this change.
 3. Accept verification after saving if local copies and indexing are approved, or defer to guided Doctor. Read `pm knowledge status`. An existing [refresh schedule](AUTOMATION.md#knowledge-refresh) includes approved additions. Ask `pm knowledge ask "Juniper" --lexical --limit 15` across sources. Use `--source files` for folders alone.
 4. Inspect `pm knowledge show REFERENCE` and compare the cited text with the original. Verify the approving body, effective date and any replacement. Modified time, a file copy and a matching name cannot settle these questions.
+
+## File count and size
+
+Setup does not require an estimate of library size. It checks the following limits during a scan.
+
+- A file over the chosen size is skipped. The default is 8 MiB. The adjustable range is 1 to 32 MiB.
+- Exceeding the chosen number of eligible files stops the inventory. The default is 1,000 files. The adjustable range is 1 to 10,000.
+- An inventory also stops if it visits more than 50,000 entries, including skipped names. Choose a narrower approved folder if this happens.
+
+These safeguards bound traversal and document processing. Check the actual counts and omissions in `pm knowledge status`. Use `pm knowledge status --details` for timing and scan details.
+
+## Document formats
 
 | Format | What to check |
 |---|---|

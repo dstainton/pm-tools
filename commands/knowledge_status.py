@@ -232,7 +232,21 @@ def show(cfg, args, data):
         if source in knowledge.SOURCES and state.get("started"):
             lines.extend("  " + line if line else "" for line in knowledge_inventory.inventory(
                 source, state, width - 2 if width else None, details, _duration, _utc))
-        if details or args.action != "status" and source.startswith("files:"):
+        if source.startswith("files:") and state.get("started") and not details:
+            counts = [f"{state[key]:,} {label}" for key, label in (
+                ("committed", "saved"), ("indexed", "indexed"), ("unchanged", "unchanged"))
+                if type(state.get(key)) is int]
+            if counts:
+                lines.append("  Files in this scan | " + ", ".join(counts))
+            files = state.get("files") or {}
+            if files:
+                skipped = files.get("skipped_files", 0)
+                folders = files.get("skipped_directories", 0)
+                lines.append(f"  Skipped | {skipped:,} {'file' if skipped == 1 else 'files'}, "
+                             f"{folders:,} {'folder' if folders == 1 else 'folders'}")
+                if files.get("size"):
+                    lines.append(f"  Files over the size limit | {files['size']:,}")
+        if details:
             if state.get("started"):
                 lines.extend(["", "  SCAN DETAILS"])
             lines.extend("    " + line if line else "" for line in _details(source, state))

@@ -13,6 +13,9 @@ from pathlib import Path
 from core import knowledge, paths
 
 FORMATS = ("docx", "pptx", "xlsx", "pdf", "md", "txt", "html", "htm", "csv")
+MAX_FILES = 10000
+MAX_MB = 32
+MAX_ENTRIES = 50000
 DEFAULT_EXCLUDES = [".*", "~$*", "*.tmp", "node_modules", "__pycache__"]
 
 
@@ -38,13 +41,10 @@ def roots(cfg):
     return {"files:" + r["name"]: r for r in cfg.get("file_roots") or []}
 
 
-def validate(cfg, root):
-    folder = Path(root["path"])
-    if ("${ENV:" in json.dumps(root) or not folder.is_absolute() or ".." in folder.parts or folder.parent == folder
-            or folder == Path.home() or not re.fullmatch(r"[\w .-]{1,64}", root["name"])
-            or not root["formats"] or not set(root["formats"]).issubset(FORMATS)
-            or not 1 <= root["max_files"] <= 10000 or not 1 <= root["max_mb"] <= 32):
-        raise FileProblem("Choose a specific absolute folder, supported formats and safe limits.")
+def validate_location(cfg, folder):
+    if (not folder.is_absolute() or ".." in folder.parts or folder.parent == folder
+            or folder == Path.home() or "${ENV:" in str(folder)):
+        raise FileProblem("Choose a specific absolute folder below the drive or home folder.")
     protected = [paths.local_dir(cfg), paths.shared_dir(cfg), cfg.get("_config_path")]
     if os.name == "nt":
         # Compare long paths as well as lexical paths, after rejecting reparse ancestors.
@@ -58,6 +58,15 @@ def validate(cfg, root):
         target = Path(path).absolute()
         if folder == target or folder in target.parents or target in folder.parents:
             raise FileProblem("Keep approved folders separate from private settings and state.")
+
+
+def validate(cfg, root):
+    folder = Path(root["path"])
+    if ("${ENV:" in json.dumps(root) or not re.fullmatch(r"[\w .-]{1,64}", root["name"])
+            or not root["formats"] or not set(root["formats"]).issubset(FORMATS)
+            or not 1 <= root["max_files"] <= MAX_FILES or not 1 <= root["max_mb"] <= MAX_MB):
+        raise FileProblem("Choose a specific absolute folder, supported formats and safe limits.")
+    validate_location(cfg, folder)
     stream = root.get("workstream")
     product = root.get("product")
     if stream and not any(w["abbrev"] == stream and (not product or w.get("product") == product)
@@ -223,7 +232,7 @@ class Feed:
             with os.scandir(folder) as entries:
                 for entry in entries:
                     visited += 1
-                    if visited > 50000:
+                    if visited > MAX_ENTRIES:
                         raise FileProblem("Directory limit reached. Choose a narrower folder or exclude subfolders.")
                     path = Path(entry.path)
                     key = path.relative_to(self.folder).as_posix()

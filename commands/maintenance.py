@@ -12,7 +12,7 @@ class Back(Exception):
 
 
 def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=None, primary=False, continuous=False,
-           headings=None, search=False, finish=None):
+           headings=None, search=False, finish=None, aliases=None, by_name=False, overview=None):
     """Show at most six options at once, including a way back."""
     from core.working import normalize
     if not options:
@@ -20,22 +20,24 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
         raise Back
     all_options = options
     offset = 0
+    brief = bool(overview)
     while True:
         from core import terminal
         print()
         setup._explain(title)
-        rows = options[offset:offset+page_size]
+        rows = options[:1] if brief else options[offset:offset+page_size]
         if primary:
             rows = rows + [("Find another task", "more"), ("Manage settings and connections", "settings"),
                            ("Get help", "help")]
         caps = terminal.capabilities()
-        if continuous:
+        if continuous and not brief and len(all_options) > page_size:
             first, last = (all_options.index(r) + 1 for r in (rows[0], rows[-1]))
             if options is all_options:
-                print(terminal.controls(f"Showing {first} to {last} of {len(all_options)}. "
-                                        f"Choose any number from 1 to {len(all_options)}."))
+                setup._explain(f"Showing {first} to {last} of {len(all_options)}. "
+                               f"Choose any number from 1 to {len(all_options)}.")
             else:
-                print("Matching settings keep their original numbers.")
+                print("Matching choices keep their original numbers." if by_name else
+                      "Matching settings keep their original numbers.")
         for i, (label, value) in enumerate(rows, 1):
             if continuous:
                 i = all_options.index((label, value)) + 1
@@ -48,10 +50,12 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
             from core import locations
             text = locations.safe_line(label.strip())
             print(terminal.display(f"{indent}{number} {text}", caps.width, len(indent) + len(str(i)) + 2))
+        if brief:
+            setup._explain(*overview)
         if sign_in:
-            print("  s. Check or restore sign-in")
+            setup._explain("  [S] Check or restore sign-in")
         more = len(options) > page_size
-        if len(all_options) > page_size or search:
+        if not brief and (len(all_options) > page_size or search):
             next_page = "Press [M] for the next page. " if more else ""
             if more and continuous and options is all_options:
                 start = (offset + page_size) % len(options)
@@ -63,18 +67,26 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
         hint = ("[Enter] exits." if primary else end + " [B] goes back. [Q] cancels.")
         if finish:
             hint = f"[Enter] to {finish}."
+            if offset or options is not all_options:
+                hint += " [B] returns to the full list."
+            elif overview and not brief:
+                hint += " [B] goes back."
         setup._explain(hint)
-        prompt = "Enter a number to continue.\n"
-        if finish:
-            prompt = "Type a number or name, or [S] for sign-in.\n" if sign_in else "Type a number or name.\n"
+        prompt = "Type a number or name.\n" if by_name or finish else "Enter a number to continue.\n"
         answer = setup._ask(prompt).casefold()
         if primary and not answer:
             return "exit"
         if (primary or search) and answer.startswith("/"):
             return answer
+        if brief and answer == "m":
+            brief = False
+            continue
         if answer == "b":
             if offset or options is not all_options:
                 options, offset = all_options, 0
+                continue
+            if overview and not brief:
+                brief = True
                 continue
             raise Back("back")
         if not answer and default is not None:
@@ -88,6 +100,7 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
         if shortcuts and answer in shortcuts:
             return shortcuts[answer] if isinstance(shortcuts, dict) else answer
         if answer.startswith("/"):
+            brief = False
             options = [row for row in all_options if answer[1:] in str(row[0]).casefold()]
             if not options:
                 print("No match. Showing all choices.")
@@ -95,19 +108,26 @@ def choose(title, options, sign_in=False, default=None, page_size=6, shortcuts=N
             offset = 0
             continue
         if not answer.isdecimal() and answer != "m":
-            match_options = rows if primary else all_options
+            match_options = rows if primary else options
             hits = [v for label, v in match_options if normalize(answer) == normalize(label)
-                    or (isinstance(v, str) and normalize(answer) == normalize(v))]
-            if not hits:
+                    or (isinstance(v, str) and normalize(answer) == normalize(v))
+                    or (aliases and answer in aliases.get(v, ()))]
+            if not hits and (not by_name or finish):
                 hits = [v for label, v in match_options if answer in str(label).casefold()]
             if len(hits) == 1 or hits and isinstance(hits[0], str) and all(hit == hits[0] for hit in hits):
                 return hits[0]
+            if hits:
+                setup._explain("Several choices match. Choose the number beside the one you want.")
+                brief = False
+                continue
+        if brief:
+            brief = False
         if more and answer == "m":
             offset = offset+page_size if offset+page_size < len(options) else 0
         elif answer.isdecimal() and len(answer) <= 6 and 1 <= int(answer) <= len(all_options if continuous else rows):
             entry = (all_options if continuous else rows)[int(answer)-1]
             if continuous and entry not in options:
-                print("Choose a matching setting or press [B] to clear the filter.")
+                setup._explain("Choose a matching item or press [B] to clear the filter.")
                 continue
             return entry[1]
         else:
@@ -227,16 +247,16 @@ def finish_check(outcome):
 def verify(cfg, source):
     current = invoke(cfg, "maintenance", "status")[0].get(source)
     if current is None:
-        print("Collection stopped. Local copies and saved selections have not been deleted.")
+        setup._explain("Collection stopped. Local copies and saved selections have not been deleted.")
         return
     decision = knowledge.recovery(current)
     restart = decision == "restart" or current.get("restart_required", False)
     if decision == "intervene":
-        print("Repeated stops. Check access and wait for changes to settle before continuing.")
+        setup._explain("Repeated stops. Check access and wait for changes to settle before continuing.")
     if restart:
         setup._explain("Restarting discards this source's saved progress. Results stay hidden until the check finishes.")
     if decision == "wait":
-        print("Service wait in effect until " + (current.get("live_wait") or current["retry_at"]))
+        setup._explain("Service wait in effect until " + (current.get("live_wait") or current["retry_at"]))
         return
     mode = "--continue" if decision == "continue" and not current.get("finished") else "--full"
     label = source_name(source)
@@ -252,7 +272,7 @@ def verify(cfg, source):
     verb = "Restart" if restart else "Continue" if mode == "--continue" else "Run"
     if not consent(f"{verb} the {cli._safe(label)} check and update local search now?"):
         setup._explain("Verification deferred. No scan started.",
-                       "To check later, open setup, choose More options and select the source for local search.")
+                       "To check later, open setup and choose More options, then Collect or verify one approved source.")
         return
     if cfg.get("_revision"):
         resources.check(cfg["_config_path"], cfg["_revision"])
@@ -262,13 +282,13 @@ def verify(cfg, source):
     except SystemExit as failure:
         if failure.code != 1:
             raise
-        print("Verification incomplete. Choose Repair access to check what remains.")
+        setup._explain("Verification incomplete. The saved settings are safe. Review the recovery steps above.")
         return False
     if not health.limitation(result[source]):
-        print("Collection verified. Review any source limitations above.")
+        setup._explain("Collection verified. Review any source limitations above.")
         return True
     else:
-        print("Coverage still limited. Check the source before relying on this information.")
+        setup._explain("Coverage still limited. Check the source before relying on this information.")
 
 
 def recheck(cfg, source):
@@ -334,24 +354,27 @@ def after_save(cfg, revision, source):
 
 def folders(cfg):
     from core import locations
+    roots = cfg.get("file_roots") or []
+    if not roots:
+        return invoke(cfg, "maintenance", "folder")
     states = health.inspect(cfg)
     choices = []
-    for i, root in enumerate(cfg.get("file_roots") or []):
-        name = root["name"]
-        status = states.get("files:" + name, {})
-        coverage = root.get("workstream") or root.get("product") or root.get("project") or "All approved work"
-        choices.append((" | ".join([name,
-                                     "Purpose: " + (root.get("purpose") or "unspecified"),
-                                     "Coverage: " + coverage, "Status: " + status.get("status", "not collected"),
-                                     str(status.get("indexed", 0)) + " indexed", locations.file(root["path"])]), i))
+    for i, root in enumerate(roots):
+        status = states.get("files:" + root["name"], {})
+        choices.append((root["name"] + " | Status: " + status.get("status", "not collected") +
+                        f" | {status.get('indexed', 0)} indexed", i))
     choices.append(("Add a folder", None))
     while True:
         index = choose("Choose a folder to manage or select Add a folder.", choices)
         remove = False
         if index is None:
             break
+        root = roots[index]
+        coverage = root.get("workstream") or root.get("product") or root.get("project") or "All approved work"
+        setup._explain("Purpose: " + (root.get("purpose") or "unspecified"), "Coverage: " + coverage)
+        print(locations.file(root["path"]))
         try:
-            remove = choose("Manage " + cli._safe(cfg["file_roots"][index]["name"]),
+            remove = choose("Manage " + cli._safe(root["name"]),
                             [("Change location or settings", False),
                              ("Remove this folder and stop collecting", True)])
             break
@@ -442,8 +465,12 @@ def action(cfg, name, items, states):
         invoke(cfg, "setup", "--change", "wiki")
     elif name == "timer":
         jobs = invoke(cfg, "schedule")
+        existing = any(job["name"] == "knowledge" for job in jobs or [])
+        if not existing:
+            setup._explain("Manual checks only. No automatic knowledge refresh is saved here.")
         if jobs:
-            choice = choose("Schedule settings", [("Change the refresh interval", "change"),
+            choice = choose("Schedule settings", [("Change the refresh interval" if existing else
+                                                   "Set up automatic checks", "change"),
                             ("Remove a saved job", "remove"), ("Finish viewing", "done")])
             if choice == "done":
                 return
@@ -452,6 +479,9 @@ def action(cfg, name, items, states):
                 if consent("Remove " + job["name"] + " from this schedule?"):
                     return invoke(cfg, "schedule", "remove", job["name"], selection=job)
                 return
+        elif not consent("Set up automatic checks of approved sources while you are away?"):
+            setup._explain("Manual checks only. Nothing scheduled.")
+            return
         setup._explain("A schedule lets pm-tools check approved sources even when you are away.",
                        "Only continue if unattended access is allowed. Skip this if you prefer manual checks.",
                        "Full checks cover all approved sources every 12 hours when available.",
@@ -459,9 +489,13 @@ def action(cfg, name, items, states):
         hours = choose("Refresh interval. How often should pm-tools check Jira between full checks?",
                        [(f"Every {n} hours", n) for n in (4, 2, 6, 12)] + [("Every hour", 1)])
         at = setup._ask("First start in local time, for example 14:30. [Enter] uses 06:30. ") or "06:30"
-        if consent(f"Replace the knowledge schedule? Check Jira every {hours} "
-                   f"hours starting at {at}. Recheck all sources at least every 12 hours when available."):
+        action = "Replace" if existing else "Create"
+        if consent(f"{action} the knowledge schedule? Check Jira every {hours} "
+                   f"hour{'s' if hours != 1 else ''} starting at {cli._safe(at)} local time. "
+                   "Recheck all sources at least every 12 hours when available."):
             invoke(cfg, "schedule", "add", "knowledge", "--at", at, "--every-hours", str(hours))
+        else:
+            setup._explain("Schedule unchanged. No new checks scheduled.")
     elif name == "setup":
         invoke(cfg, "setup", "--guided")
     elif name == "verify":

@@ -221,7 +221,7 @@ def run(explicit, perspective=None, *, journey=False):
         if pin is not None:
             sys.exit("Selected settings missing. Check --config or PM_CONFIG. No fallback used.")
         if journey:
-            print("No project connected. Choose Connect a project for Jira work.")
+            print("No project connected. In pm, choose\n  Connect Jira or change scope and sources")
             return
         print("Find and complete a task with pm task.")
         print("No project connected. You can read a reviewed report without setup.\n"

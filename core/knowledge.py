@@ -186,7 +186,10 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
                 elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(full)).total_seconds() if full else MAX_AGE
                 choice = "incremental" if prior["status"] == "complete" and 0 <= elapsed < MAX_AGE / 2 else "full"
             verb = "Resuming" if resumed else "Collecting"
-            (start or note)(f"{verb} {source} evidence and indexing locally")
+            if source.startswith("files:"):
+                (start or note)(f"{verb} approved files for local search")
+            else:
+                (start or note)(f"{verb} {source} evidence and indexing locally")
             result = sync(db, cfg, source, pages, restart, note, scheduled=scheduled, mode=choice)
             activity = "resumed" if resumed else "refreshed" if result["status"] == "complete" else "attempted"
             detail = ""

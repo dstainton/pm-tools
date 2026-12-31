@@ -1,19 +1,149 @@
 """Review a folder without exposing secrets or rewriting unrelated settings."""
-from core.diagnostics import InputError
+import hashlib
 import os
-import sys
 from pathlib import Path
+import re
+import stat
+import sys
 
 import yaml
 
-from commands import guided, setup, knowledge
-from core import config_patch, file_sources, resources
+from commands import guided, knowledge, setup
+from core import config_patch, file_sources, progress, resources
+from core.diagnostics import InputError
+
+
+def _check_path(cfg, folder):
+    """Check metadata only. Never enumerate or open documents during approval."""
+    progress.start("Checking the folder path and its parents")
+    try:
+        file_sources.validate_location(cfg, folder)
+        info = file_sources._check(folder)
+        if not stat.S_ISDIR(info.st_mode):
+            return "Choose a folder instead of an individual file."
+        if not os.access(folder, os.R_OK):
+            return "This account cannot read the folder. Check access in your file manager."
+    except file_sources.Unavailable as error:
+        if error.reason in ("recall or offline", "unpinned"):
+            return "Windows reports that the folder or a parent may need to download content."
+        return ("This folder or a parent is a link or special location. "
+                "pm-tools cannot verify that it is safe to read locally, even if it opens in File Explorer.")
+    except file_sources.FileProblem as error:
+        return str(error)
+    except (FileNotFoundError, NotADirectoryError):
+        return "Folder not found. Check the path and whether the drive is connected."
+    except PermissionError:
+        return "Access to the folder or a parent was denied. Check access with the folder owner."
+    except (OSError, ValueError):
+        return "The folder path could not be checked. Check the drive and the full path."
+    finally:
+        progress.finish()
+
+
+def _ask(args, label, default=""):
+    from commands import maintenance
+    answer = setup._ask(label + (f" [{knowledge._safe(default)}]" if default else "") + " ")
+    if answer.casefold() == "q":
+        if getattr(args, "from_menu", False):
+            raise maintenance.Back
+        sys.exit("Cancelled. Nothing saved.")
+    return answer or str(default)
+
+
+def _location(cfg, args, default=""):
+    from commands import maintenance
+    while True:
+        location = _ask(args, "Full folder path", default).strip('"')
+        if not location or location.casefold() == "b":
+            if getattr(args, "from_menu", False):
+                raise maintenance.Back("back")
+            sys.exit("Cancelled. Nothing saved.")
+        if location.lower().startswith(("https://", "http://")):
+            problem = "A browser link cannot be used here. Copy the full path from File Explorer or Finder."
+        else:
+            folder = Path(os.path.expanduser(location))
+            problem = _check_path(cfg, folder)
+            if not problem:
+                return folder
+        setup._explain("This folder cannot be added.", problem,
+                       "Nothing saved for this folder. No scan started. Earlier settings are safe.",
+                       "Try another approved local folder. [Enter] returns without saving.")
+        default = ""
+
+
+def _name(cfg, args, default):
+    while True:
+        if re.fullmatch(r"[\w .-]{1,64}", default) and "files:" + default not in file_sources.roots(cfg):
+            return default
+        default = _ask(args, "Choose a unique name for search results. Use up to 64 letters, numbers, spaces, dots or hyphens.")
+
+
+def _limit(args, label, current, maximum):
+    while True:
+        value = _ask(args, f"{label} (1 to {maximum})", current)
+        if value.isdecimal() and len(value) <= 5 and 1 <= int(value) <= maximum:
+            return int(value)
+        setup._explain(f"Choose a number from 1 to {maximum} or [Q] to cancel. Nothing saved.")
+
+
+def _edit(cfg, args, root, existing):
+    from commands import maintenance
+    from core.knowledge_sources import projects
+    choices = [("Folder path", "path"), ("Search name and description" if not existing else "Description", "name"),
+               ("Group and Jira projects", "scope"), ("File types and names to skip", "types"),
+               ("File count and size limits", "limits")]
+    change = maintenance.choose("What would you like to change?", choices)
+    if change == "path":
+        root["path"] = str(_location(cfg, args, root["path"]))
+    elif change == "name":
+        if not existing:
+            root["name"] = _name(cfg, args, _ask(args, "Name for search results", root["name"]))
+        purpose = _ask(args, "Optional description, for example Approved project plans", root.get("purpose", ""))
+        if purpose:
+            root["purpose"] = purpose
+    elif change == "scope":
+        kind, code = guided._scope(cfg)
+        project = guided._choose("Which Jira projects should use these documents?",
+                                 [("All authorized projects", "")] + [(p, p) for p in projects(cfg)])
+        root.update(product=code if kind == "product" else None,
+                    workstream=code if kind == "workstream" else None, project=project)
+    elif change == "types":
+        while True:
+            formats = _ask(args, "File types separated by commas (example pdf,docx)", ",".join(root["formats"]))
+            values = [f.strip().lower().lstrip(".") for f in formats.split(",")]
+            if values and set(values).issubset(file_sources.FORMATS):
+                root["formats"] = values
+                break
+            setup._explain("Supported types  " + ", ".join(file_sources.FORMATS))
+        excluded = _ask(args, "Names to skip, separated by commas (example draft*). Type - to clear your list",
+                        ",".join(root["exclude"]))
+        root["exclude"] = [f.strip() for f in excluded.split(",") if f.strip() not in ("", "-")]
+    else:
+        root["max_files"] = _limit(args, "Maximum files", root["max_files"], file_sources.MAX_FILES)
+        root["max_mb"] = _limit(args, "Maximum MiB per file", root["max_mb"], file_sources.MAX_MB)
+
+
+def _preview(root):
+    lines = [f"Folder  {root['name']}  {root['path']}",
+             "Include subfolders. Skip links and files with uncertain availability.",
+             f"Jira project  {root.get('project') or 'All authorized projects'}",
+             f"Product  {root.get('product') or 'No restriction'}",
+             f"Workstream  {root.get('workstream') or 'No restriction'}",
+             "File types  " + ", ".join(root["formats"]),
+             "Additional names to skip  " + (", ".join(root["exclude"]) or "None"),
+             f"Skip files over {root['max_mb']} MiB. Stop if more than {root['max_files']:,} files qualify.",
+             f"Stop above {file_sources.MAX_ENTRIES:,} entries, including skipped names.",
+             "A scan stores local copies for search. Original documents stay unchanged.",
+             "Scheduled checks and approved local AI search may include these files."]
+    if root.get("purpose"):
+        lines.insert(1, "Purpose  " + root["purpose"])
+    return lines
 
 
 def configure(cfg, args, index=None, remove=False):
+    from commands import maintenance
     if not setup._tty() or args.json or args.yes:
         raise InputError("Run pm knowledge add-folder in a private terminal for guided approval.")
-    from core import progress
     progress.finish()
     path = Path(cfg["_config_path"])
     original = path.read_bytes()
@@ -27,91 +157,52 @@ def configure(cfg, args, index=None, remove=False):
         print("Other approved folders can still supply overlapping files. Originals stay in place.")
         preview = [f"Stop collecting {name}. Existing copies stay on disk but disappear from this folder's search results.",
                    "Saved questions stay private. Deleting either requires a separate choice."]
+        updated = config_patch.change(text, ["file_roots"], entries)
+        saved = guided._save(path, original, updated, args, preview, decision="Stop collecting this folder?")
     else:
-        def ask(question, default=""):
-            answer = setup._ask(question + (f" [{default}]" if default else "") + " ")
-            if answer.casefold() == "q":
-                if getattr(args, "from_menu", False):
-                    from commands import maintenance
-                    raise maintenance.Back
-                sys.exit("Cancelled. Nothing saved.")
-            return answer or str(default)
-
-        setup._explain("Choose a folder you may copy to this computer for private search.",
-                       "Open it in File Explorer or Finder and copy its full path. Include only approved subfolders.",
-                       r"Example on Windows  C:\Work\Billing",
-                       "For SharePoint or OneDrive, choose a synced folder available on this device.",
-                       "Leave this step if you have only a web link or the drive is disconnected.",
-                       "Press [Enter] to keep a value in brackets. Type Q to cancel.")
-        location = ask("Full folder path", old.get("path", "")).strip('"')
-        if not location or location.lower().startswith(("https://", "http://")):
-            raise InputError("Use the path of a folder you can open on this device. A browser link cannot be used here. Nothing saved.")
-        folder = Path(os.path.expanduser(location))
-        name = old.get("name") or ask("Name for search results, for example Billing plans", folder.name)
-        if not old and "files:" + name in file_sources.roots(cfg):
-            raise InputError("Choose a distinct source name.")
-        root = dict(old or dict(product=None, workstream=None, project="", formats=list(file_sources.FORMATS),
-                                exclude=[], max_files=1000, max_mb=8), path=str(folder), name=name)
-        setup._explain("You can limit the search to a project or group and choose file types and size limits.",
-                       "Press [Enter] to review the current choices before saving.")
-        if ask("Change these choices first? [Y] Change  [Enter] Review").lower() in ("y", "yes"):
-            purpose = ask("Optional description, for example Approved project plans", old.get("purpose") or "")
-            if purpose:
-                root["purpose"] = purpose
-            kind, code = guided._scope(cfg)
-            root.update(product=code if kind == "product" else None,
-                        workstream=code if kind == "workstream" else None)
-            from core.knowledge_sources import projects
-            root["project"] = guided._choose("Which Jira projects should use these documents?", [("All authorized projects", "")] +
-                                              [(p, p) for p in projects(cfg)])
-            formats = ask("File types to read, separated by commas (example pdf,docx)", ",".join(root["formats"]))
-            root["formats"] = [f.strip().lower().lstrip(".") for f in formats.split(",")]
-            excluded = ask("Names to skip, separated by commas (example draft*). Type - to clear your list",
-                           ",".join(root["exclude"]))
-            root["exclude"] = [f.strip() for f in excluded.split(",") if f.strip() not in ("", "-")]
-
-            def limit(prompt, key, maximum):
-                while True:
-                    value = ask(prompt, root[key])
-                    if value.isdecimal() and len(value) <= 5 and 1 <= int(value) <= maximum:
-                        return int(value)
-                    print(f"Choose a number from 1 to {maximum} or [Q] to cancel. Nothing saved.")
-
-            root["max_files"] = limit("Maximum files", "max_files", 10000)
-            root["max_mb"] = limit("Maximum MiB per file", "max_mb", 32)
-        for other in entries:
-            if other is old:
-                continue
-            target = Path(other["path"])
-            if folder == target or target in folder.parents or folder in target.parents:
-                print("Overlaps", knowledge._safe(other["name"]), "which can independently collect these files.")
-        file_sources.validate(cfg, root)
-        file_sources._check(folder)
-        if not folder.is_dir() or not os.access(folder, os.R_OK):
-            raise InputError("Check that the folder is available and readable.")
-        if old:
-            entries[index] = root
-        else:
+        setup._explain("Choose a folder you may copy for private search, including its subfolders.",
+                       r"Copy the full path from File Explorer or Finder. Example  C:\Work\Billing",
+                       "For SharePoint or OneDrive, only verified local folders can be used.",
+                       "First we check the path without opening any files.",
+                       "[Enter] keeps a value in brackets or leaves an empty path. [B] goes back. [Q] cancels.")
+        folder = _location(cfg, args, old.get("path", ""))
+        root = dict(old or dict(name=_name(cfg, args, folder.name), product=None, workstream=None,
+                                project="", formats=list(file_sources.FORMATS), exclude=[], max_files=1000, max_mb=8),
+                    path=str(folder))
+        if index is None:
             entries.append(root)
-        preview = [f"Folder  {name}  {folder}", "Include subfolders. Skip links and files with uncertain availability.",
-                   f"Jira project  {root.get('project') or 'All authorized projects'}",
-                   f"Product  {root.get('product') or 'No restriction'}",
-                   f"Workstream  {root.get('workstream') or 'No restriction'}",
-                   "File types  " + ", ".join(root["formats"]),
-                   "Additional names to skip  " + (", ".join(root["exclude"]) or "None"),
-                   f"Limits  {root['max_files']} files, up to {root['max_mb']} MiB each.",
-                   "A scan stores local copies for search. Original documents stay unchanged.",
-                   "Scheduled checks and approved local AI search may include these files."]
-        if root.get("purpose"):
-            preview.insert(1, "Purpose  " + root["purpose"])
-    updated = config_patch.change(text, ["file_roots"], entries)
-    decision = "Stop collecting this folder?" if remove else "Allow local search to include this folder and its subfolders?"
-    saved = guided._save(path, original, updated, args, preview, decision=decision)
+        else:
+            entries[index] = root
+
+        def recheck():
+            problem = _check_path(cfg, Path(root["path"]))
+            if problem:
+                raise InputError(problem + " Folder not saved. No scan started.")
+
+        while True:
+            folder = Path(root["path"])
+            for other in entries:
+                if other is not root:
+                    target = Path(other["path"])
+                    if folder == target or target in folder.parents or folder in target.parents:
+                        setup._explain("Overlaps " + knowledge._safe(other["name"]) +
+                                       " which can independently collect these files.")
+            file_sources.validate(cfg, root)
+            updated = config_patch.change(text, ["file_roots"], entries)
+            try:
+                saved = guided._save(path, original, updated, args, _preview(root), edit="Change",
+                                     decision="Allow local search to include this folder and its subfolders?",
+                                     recheck=recheck)
+                break
+            except setup.ChangeReview:
+                try:
+                    _edit(cfg, args, root, bool(old))
+                except maintenance.Back as stop:
+                    if stop.args != ("back",):
+                        raise
+        name = root["name"]
     if not saved and getattr(args, "from_menu", False):
-        from commands import maintenance
-        # The save prompt has already confirmed that nothing was written.
         raise maintenance.Back("declined")
-    import hashlib
     return {"revision": hashlib.sha256(updated.encode()).hexdigest(),
-            "configured": ("Collection stopped." if remove else "Folder saved.")
+            "configured": ("Collection stopped." if remove else "Folder saved. No scan started.")
             if saved else "Nothing saved.", "verify": "files:" + name if saved and not remove else None}

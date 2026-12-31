@@ -424,7 +424,7 @@ class GuidedJourney(unittest.TestCase):
         folder = self.root / "library"
         folder.mkdir()
         (folder / "test.txt").write_text("Orchid")
-        answers = ["1", str(folder), "Plans", "", "y", "y"]
+        answers = [str(folder), "c", "2", "Plans", "", "y", "y"]
         with patch("commands.setup._tty", return_value=True), patch("commands.setup._ask", side_effect=answers):
             maintenance.folders(self.cfg)
             maintenance.verify(config.load_config(self.path), "files:Plans")

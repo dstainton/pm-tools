@@ -112,7 +112,7 @@ class SignIn(SignInFixture):
     def test_failed_saved_token_replaced_after_explicit_approval(self):
         self.profile("secret-saved")
         self.login.side_effect = [failure(401, True), {"accountId": "a"}]
-        shown = self.session("s", "1", "1", "y", "2", "NEW_KEY", "y", "y", command="setup --guided")
+        shown = self.session("s", "1", "y", "2", "NEW_KEY", "y", "y", command="setup --guided")
         self.assertIn("expired token", shown)
         self.assertIn("private settings file", shown)
         self.assertNotIn(b"secret-saved", self.path.read_bytes())
@@ -124,7 +124,7 @@ class SignIn(SignInFixture):
                                (failure(503), "temporarily unavailable"),
                                (requests.ConnectionError("secret-response-body"), "VPN")]:
             self.login.side_effect = error
-            shown = self.session("s", "1", "2", "NEW_KEY", "y", "", command="doctor --guided")
+            shown = self.session("s", "2", "NEW_KEY", "y", "", command="doctor --guided")
             self.assertIn(message, shown)
             self.assertEqual(self.before, self.path.read_bytes())
         self.project.assert_not_called()
@@ -132,7 +132,7 @@ class SignIn(SignInFixture):
     def test_retry_after_timeout_needs_no_new_secret(self):
         self.profile("secret-saved")
         self.login.side_effect = [requests.ConnectTimeout(), {"accountId": "a"}]
-        self.session("s", "1", "1", "y", "1", "y")
+        self.session("s", "1", "y", "1", "y")
         self.assertEqual(self.login.call_count, 2)
         self.assertEqual(self.before, self.path.read_bytes())
 

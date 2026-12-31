@@ -46,7 +46,7 @@ class Presentation(unittest.TestCase):
         with patch.dict(os.environ, COLUMNS="80", NO_COLOR="1"), redirect_stdout(_Tty()) as out, \
                 patch.object(maintenance.health, "inspect", return_value={}), \
                 patch.object(locations, "file", return_value=locations.link("plans", address, plain=True)), \
-                patch.object(maintenance.setup, "_ask", return_value=""):
+                patch.object(maintenance.setup, "_ask", side_effect=["1", ""]):
             with self.assertRaises(maintenance.Back):
                 maintenance.folders(cfg)
         self.assertIn("Purpose: unspecified", out.getvalue())
