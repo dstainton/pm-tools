@@ -4,7 +4,7 @@ import re
 
 import requests
 
-from core import audience, pages, queries, sources
+from core import audience, confluence_v2, pages, queries, sources
 
 
 CATALOG_LIMIT = 2000
@@ -170,6 +170,19 @@ def _resolve_root(cfg, reg):
 
     def fetch():
         block = sources._confluence_block(cfg)
+        if confluence_v2.cloud(block):
+            reader = confluence_v2.Reader(block)
+            sid = reader.space_id(space)
+            hits, more = reader.batch(f"spaces/{sid}/pages", {
+                "title": title, "status": "current", "depth": "all", "limit": 2})
+            if more or len(hits) > 1:
+                raise ValueError("Ambiguous register title")
+            if not hits:
+                return None
+            if (str(hits[0].get("spaceId")) != sid or hits[0].get("title") != title
+                    or hits[0].get("status") != "current"):
+                raise ValueError("Cannot verify register page")
+            return dict(hits[0], type="page", space=reader.space(sid))
         url = f"{block['base_url'].rstrip('/')}/rest/api/content"
         resp = sources.send(
             "GET", url,

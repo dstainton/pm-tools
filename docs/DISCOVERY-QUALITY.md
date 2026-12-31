@@ -102,8 +102,9 @@ The v2 descendants API includes a page `status` field. The crawler stores
 this metadata for newly encountered page rows, while the body indexer remains
 responsible for verifying published content before adding evidence.
 
-If the v1 page-content endpoint returns 404, the indexer checks the current
-v2 page with `body-format=storage`. It indexes that content **only** when
+On Confluence Cloud the indexer reads the current v2 page directly. On
+other hosts it tries v2 if the v1 page request returns 404. Both paths
+request `body-format=storage` from v2. They index that content **only** when
 v2 explicitly reports `status=current` and returns a readable storage body.
 If no current page exists, it performs a **metadata-only** v2
 `get-draft=true` probe. Only an explicit `status=draft` response
