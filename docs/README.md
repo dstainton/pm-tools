@@ -31,3 +31,5 @@ Choose **Manage settings and connections** to manage roles, [sign-ins](START.md#
 [Contributing](CONTRIBUTING.md) · [Architecture](ARCHITECTURE.md) · [Decisions](decisions/README.md) · [Roadmap](../ROADMAP.md) · [Change history](../CHANGELOG.md) · [Licensing review](LICENSING.md)
 
 [Plain language](PLAIN-LANGUAGE.md) · [Accessibility](ACCESSIBILITY.md) · [Knowledge integrity](KNOWLEDGE-INTEGRITY.md) · [Adoption checks](ADOPTION.md) · [M6 verification](m6/IMPLEMENTATION.md) · [M7 walkthroughs](M7-REVIEW.md)
+
+[Writing prompts, terminal results and reports](OUTPUT-STYLE-GUIDE.md)
