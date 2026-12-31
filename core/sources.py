@@ -1486,8 +1486,8 @@ def confluence_read_unrestricted(cfg, page_id):
     return True
 
 
-def fetch_confluence_page(cfg, page_id):
-    """One page by id, with version and space."""
+def fetch_confluence_page(cfg, page_id, *, raise_on_missing=False):
+    """One page by id. Link checks need the HTTP status, other readers use None for a 404."""
     block = _confluence_block(cfg)
     if not page_id or not block.get("base_url"):
         return None
@@ -1501,7 +1501,7 @@ def fetch_confluence_page(cfg, page_id):
             headers={"Accept": "application/json"},
             timeout=60,
         )
-        if resp.status_code == 404:
+        if resp.status_code == 404 and not raise_on_missing:
             return None
         resp.raise_for_status()
         return resp.json()

@@ -374,7 +374,7 @@ def _field(prompt):
     return _correct(prompt.strip(), _plain)
 
 
-def _read_service(cfg, message, operation, alternatives=()):
+def _read_service(cfg, message, operation, alternatives=(), *, advice=None):
     """Retry only this read, never a save or a previous consent."""
     from commands import credentials
     while True:
@@ -383,7 +383,7 @@ def _read_service(cfg, message, operation, alternatives=()):
         try:
             return operation()
         except Exception as error:
-            problem = credentials.advice(error)
+            problem = (advice or credentials.advice)(error)
         finally:
             progress.finish()
         choice = _retry(f"{message} failed. {problem} This check changed nothing. Earlier saves are safe.",
@@ -559,9 +559,10 @@ def _check_append(text, updated, key, entry):
 
 
 def _documentation(text, cfg, kind):
-    from commands import maintenance
+    from commands import maintenance, wiki_setup
     raw = yaml.safe_load(text)
     block = cfg.get("confluence") or {}
+    wiki = cfg["jira"]["base_url"].rstrip("/").lower() + "/wiki"
 
     if kind == "register":
         setup._explain("A register tracks risks or decisions. Choose the parent page or folder that lists the entries.",
@@ -569,22 +570,18 @@ def _documentation(text, cfg, kind):
     else:
         setup._explain("Connect a Confluence page or folder so pm-tools can find related documents.",
                        "You will choose which team or group it covers after pm-tools checks access.")
-    setup._explain("Open the page in Confluence and copy the full address from your browser.",
+    setup._explain("Open the page or folder in Confluence and copy the full address from your browser.",
                    "Use the same site as Jira. A short sharing link will not work.",
-                   "Example  https://example.atlassian.net/wiki/spaces/APP/pages/123")
+                   "Page    https://example.atlassian.net/wiki/spaces/APP/pages/123",
+                   "Folder  https://example.atlassian.net/wiki/spaces/APP/folder/456")
 
     def page_link(value):
-        site, path = cloud_url(value)
-        match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/(pages|folders)/([0-9]+)(?:/.*)?", path)
-        if not match or site != cfg["jira"]["base_url"].rstrip("/").lower():
-            sys.exit("Open the page or folder on your Jira site and copy its full Confluence address. "
-                     "Short /wiki/x/ links do not include the space and page number.")
-        return site, *match.groups()
+        return wiki_setup.parse_link(value, wiki)
 
     while True:
-        site, space, section, page_id = _correct("Confluence page or folder link", page_link)
-        wiki = site + "/wiki"
-        if block.get("base_url") and block["base_url"].rstrip("/") != wiki:
+        space, section, page_id = _correct("Confluence page or folder link", page_link)
+        target = section.rstrip("s")
+        if block.get("base_url") and block["base_url"].rstrip("/").lower() != wiki:
             sys.exit("The configured Confluence site differs. Nothing saved.")
         if not block.get("base_url"):
             setup._explain(f"Confluence site  {wiki}",
@@ -605,22 +602,19 @@ def _documentation(text, cfg, kind):
                 if status != "written":
                     sys.exit("Cannot safely set the Confluence login. Nothing saved.")
             block = dict(cfg["jira"], base_url=wiki)
-        probe = dict(cfg, confluence=block)
 
-        def read_page():
-            if not (cfg.get("confluence") or {}).get("base_url"):
-                from commands import credentials
+            def check_account():
                 credentials.check_identity(sources.fetch_confluence_myself(block), block)
-            page = sources.fetch_confluence_page(probe, page_id)
-            if (not page or page.get("status", "current") != "current"
-                    or page.get("type", "page") != ("folder" if section == "folders" else "page")
-                    or str(page.get("id")) != page_id
-                    or (page.get("space") or {}).get("key") != space):
-                raise diagnostics.Fault("missing")
-            return page
 
-        page = _read_service(cfg, "Checking Confluence page access", read_page,
-                             [("Correct the page link", "link")])
+            _read_service(cfg, "Checking your Confluence account", check_account,
+                          advice=lambda error: wiki_setup.advice(error, account=True))
+            setup._explain("Confluence confirmed your account. The link still needs to be checked.")
+
+        probe = dict(cfg, confluence=block)
+        page = _read_service(cfg, f"Checking Confluence {target} access",
+                             lambda: wiki_setup.read_link(probe, space, target, page_id),
+                             [("Enter a different page or folder link at the next prompt", "link")],
+                             advice=wiki_setup.advice)
         if page != "link":
             setup._explain(f"Access confirmed for {page.get('title') or 'item ' + page_id} in space {space}.")
             break

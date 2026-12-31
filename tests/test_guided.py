@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import requests
 import yaml
 
 from commands import doctor, guided, setup
@@ -96,6 +98,106 @@ class GuidedTests(unittest.TestCase):
             setup.run(self.args)
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write("# keep this comment\ncustom: 17\n")
+
+    @staticmethod
+    def confluence_response(code, **data):
+        response = requests.Response()
+        response.status_code = code
+        response.url = "https://site.atlassian.net/wiki/private-address"
+        response.reason = "private-reason"
+        response.headers["Location"] = "https://other.atlassian.net/private-redirect"
+        if code == 429:
+            response.headers["Retry-After"] = "0"
+        response._content = json.dumps(data or {"message": "private-body"}).encode()
+        return response
+
+    def test_failed_account_check_never_reads_the_link_or_saves_the_login(self):
+        self.seed()
+        before = self.path.read_bytes()
+        link = "https://site.atlassian.net/wiki/spaces/DOC/pages/123/Plan"
+        for code in (302, 400, 401, 403, 404, 410, 429, 503):
+            with self.subTest(code=code), patch("core.sources.requests.get",
+                    return_value=self.confluence_response(code)) as read, self.assertRaises(SystemExit) as error:
+                self.refine("3", link, "y")
+            # The HTTP client can retry a short rate limit once.
+            self.assertEqual(read.call_count, 2 if code == 429 else 1)
+            for request in read.call_args_list:
+                self.assertTrue(request.args[0].endswith("/wiki/rest/api/user/current"))
+                self.assertFalse(request.kwargs["allow_redirects"])
+            shown = str(error.exception)
+            self.assertIn(f"Confluence account failed. HTTP {code}.", shown)
+            self.assertIn("has not been checked", shown)
+            self.assertNotIn("private-", shown + self.out.getvalue())
+            self.assertNotIn("Cause unknown", shown)
+            self.assertEqual(self.path.read_bytes(), before)
+
+    def test_link_failure_names_the_read_and_preserves_the_server_status(self):
+        self.seed()
+        before = self.path.read_bytes()
+        for section, code in (("folder", 404), ("folders", 400), ("pages", 410)):
+            link = f"https://site.atlassian.net/wiki/spaces/DOC/{section}/123/Plan"
+            replies = [self.confluence_response(200, accountId="1"), self.confluence_response(code)]
+            with self.subTest(section=section), patch("core.sources.requests.get", side_effect=replies) as read, \
+                    self.assertRaises(SystemExit) as error:
+                self.refine("3", link, "y")
+            self.assertEqual(read.call_count, 2)
+            self.assertTrue(read.call_args.args[0].endswith("/wiki/rest/api/content/123"))
+            self.assertFalse(read.call_args.kwargs["allow_redirects"])
+            self.assertIn("Confluence confirmed your account", self.out.getvalue())
+            self.assertIn(f"{section.rstrip('s')} access failed. HTTP {code}.", str(error.exception))
+            self.assertNotIn("private-", str(error.exception) + self.out.getvalue())
+            self.assertEqual(self.path.read_bytes(), before)
+
+    def test_folder_link_uses_the_selected_product_and_only_saves_after_approval(self):
+        self.seed()
+        self.refine("1", "Billing", "BIL", "y")
+        before = self.path.read_bytes()
+        link = "https://site.atlassian.net/wiki/spaces/DOC/folder/123/Billing+Plans?view=tree"
+        page = {"space": {"key": "DOC"}, "id": "123", "type": "folder", "title": "Billing plans"}
+        with patch("core.sources.fetch_confluence_myself", return_value={"accountId": "1"}), \
+                patch("core.sources.fetch_confluence_page", return_value=page):
+            self.refine("3", link, "y", "2", "")
+            self.assertEqual(self.path.read_bytes(), before)
+            self.refine("3", link, "y", "2", "y")
+        saved = config.load_config(self.path)
+        self.assertEqual(saved["products"][0]["confluence_page_id"], "123")
+        self.assertEqual(saved["products"][0]["confluence_space"], "DOC")
+        self.assertNotIn("team_page_id", saved["confluence"])
+        self.assertNotIn("private-fixture", self.path.read_text() + self.out.getvalue())
+
+    def test_retry_and_correct_link_repeat_only_the_failed_check(self):
+        self.seed()
+        site = "https://site.atlassian.net/wiki"
+        account = self.confluence_response(200, accountId="1")
+        folder = self.confluence_response(200, id="456", type="folder", space={"key": "DOC"})
+        responses = [self.confluence_response(400), account, self.confluence_response(410), folder]
+        with patch("commands.credentials.private", return_value=True), \
+                patch("core.sources.requests.get", side_effect=responses) as read:
+            self.refine("3", site + "/x/short", site + "/spaces/DOC/pages/123", "y", "1",
+                        "2", site + "/spaces/DOC/folder/456", "y", "")
+        self.assertEqual([r.args[0].split("/rest/api/")[1] for r in read.call_args_list],
+                         ["user/current", "user/current", "content/123", "content/456"])
+        shown = " ".join(self.out.getvalue().split())
+        self.assertIn("short sharing link", shown)
+        self.assertIn("Confluence account failed. HTTP 400", shown)
+        self.assertIn("page access failed. HTTP 410", shown)
+        self.assertIn("Access confirmed for item 456", shown)
+        self.assertIn("No scan started", shown)
+        self.assertNotIn("private-", shown)
+        self.assertEqual(config.load_config(self.path)["confluence"]["team_page_id"], "456")
+
+    def test_leaving_an_unexpected_failure_keeps_the_settings_private(self):
+        self.seed()
+        before = self.path.read_bytes()
+        with patch("commands.credentials.private", return_value=True), \
+                patch("core.sources.fetch_confluence_myself", side_effect=RuntimeError("private-body")):
+            self.refine("3", "https://site.atlassian.net/wiki/spaces/DOC/folder/123", "y", "")
+        self.assertEqual(self.path.read_bytes(), before)
+        shown = self.out.getvalue()
+        self.assertIn("has not been checked", shown)
+        self.assertNotIn("HTTP ", shown)
+        self.assertNotIn("private-", shown)
+        self.assertNotIn("Cause unknown", shown)
 
     def test_update_preserves_minimal_scope_and_unconfigured_fields(self):
         from commands import update
