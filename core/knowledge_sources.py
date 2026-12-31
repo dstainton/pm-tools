@@ -2,7 +2,8 @@
 from contextlib import nullcontext
 from urllib.parse import quote, urlsplit
 
-from core import (jira_time, discovery_confluence_index, discovery_evidence, discovery_fts, discovery_inventory,
+from core import (confluence_v2, jira_time, discovery_confluence_index, discovery_evidence, discovery_fts,
+                  discovery_inventory,
                   discovery_jira_checkpoint, discovery_jira_history, discovery_jira_inventory,
                   discovery_records, knowledge, queries, registers, sources, workstreams)
 
@@ -67,7 +68,11 @@ def _jira_children(jira, key, kind, reading=nullcontext):
             raise Fault("pagination", "Jira children")
 
 
-def _wiki_comments(cfg, parent, reading=nullcontext):
+def _wiki_comments(cfg, parent, reading=nullcontext, *, wiki=None, kind="page"):
+    if wiki:
+        with reading("confluence_comments"):
+            yield from wiki.comments(parent, kind, PAGE)
+        return
     start = 0
     seen = set()
     while True:
@@ -131,6 +136,11 @@ class Feed:
             self.plan = projects(cfg)
         else:
             self.limitations.append("Direct comments only. Blog posts require a space scope.")
+            self.wiki = (confluence_v2.Reader(self.block, ancestor_titles=confluence_v2.needs_titles(cfg))
+                         if confluence_v2.cloud(self.block) else None)
+            # Native space listings cannot express owner-supplied CQL restrictions.
+            self.custom_space = any(queries.source(cfg, key) != "built-in"
+                                    for key in ("confluence.space", "confluence.types"))
             if any(w.get("confluence_cql") for w in self.streams.values()):
                 self.limitations.append("Custom CQL does not establish workstream membership.")
             self.plan = self._wiki_plan()
@@ -435,7 +445,7 @@ class Feed:
         text = "\n".join([text, _lines(props), " ".join(meta["labels"])])
         url = self.base + "/pages/viewpage.action?pageId=" + quote(pid, safe="")
         yield self._record(raw.get("type") or "page", pid, raw, title, url, meta, scopes, blocks, text)
-        for item in _wiki_comments(self.cfg, pid, self.reading):
+        for item in _wiki_comments(self.cfg, pid, self.reading, wiki=self.wiki, kind=raw.get("type", "page")):
             if item.get("status", "current") != "current":
                 yield None
                 continue
@@ -480,6 +490,11 @@ class Feed:
                 raise ValueError("Empty tree continuation")
             if token is None:
                 rows = [self.roots.get(root) or {"id": root, "type": scope["root_type"]}] + rows
+        elif self.wiki and not self.custom_space and not isinstance(token, int):
+            # A numeric offset belongs to an in-progress CQL scan. Finish that
+            # scope in its original order, then use v2 cursors for new scopes.
+            with self.reading("confluence_space"):
+                rows, following = self.wiki.inventory(scope["space"], token, PAGE)
         else:
             with self.reading("confluence_space"):
                 rows, more = sources.list_confluence_inventory(
@@ -501,25 +516,36 @@ class Feed:
             if pid not in self.seen:
                 raw = self.roots.get(pid)
                 version = (row.get("version") or {}).get("number")
+                prior = None
                 if (not raw and self.previous and type(version) is int and version > 0
-                        and not root and "body" not in row and (row.get("space") or {}).get("key")):
+                        and not root and "body" not in row and (self.wiki or (row.get("space") or {}).get("key"))):
                     old = self.previous(row["type"], pid)
                     if (old and version == (old.get("version") or {}).get("number")
                             and _blocks(old)[0] == "storage"):
                         # Rendered macros and permissions can change without a page edit.
-                        raw = dict(row, body={"storage": old["body"]["storage"]})
-                        self.reused[(row["type"], pid)] = "storage by page version"
+                        prior = old
+                        if not self.wiki:
+                            raw = dict(row, body={"storage": old["body"]["storage"]})
                 if not raw:
                     with self.reading("confluence_page"):
-                        raw = sources.fetch_confluence_page(self.cfg, pid)
-                recovered = raw is None and row["type"] == "page"
+                        raw = (self.wiki.content(pid, row["type"], inventory=True, prior=prior) if self.wiki
+                               else sources.fetch_confluence_page(self.cfg, pid))
+                recovered = not self.wiki and raw is None and row["type"] == "page"
                 if recovered:
                     raw = self._recover_page(row, scope)
-                    if raw is None:
-                        records.append(None)
-                        continue
+                if raw is None and row["type"] == "page":
+                    records.append(None)
+                    continue
                 if not raw or _id(raw) != pid or raw.get("type") != row["type"]:
                     raise ValueError("Cannot verify page")
+                if prior and version == (raw.get("version") or {}).get("number"):
+                    self.reused[(row["type"], pid)] = "storage by page version"
+                if self.wiki:
+                    ancestors = [a["id"] for a in raw["ancestors"]]
+                    if (raw["space"]["key"] != scope["space"]
+                            or (root and pid != root and root not in ancestors)
+                            or (row.get("parentId") and ancestors[-1:] != [str(row["parentId"])])):
+                        raise Fault("scope")
                 items = list(self._document(raw, scope, recovered))
                 if not items[0]:
                     records.append(None)

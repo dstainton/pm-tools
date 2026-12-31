@@ -21,7 +21,7 @@ from urllib.parse import quote
 
 import requests
 
-from core import audience, jira_time, queries
+from core import audience, confluence_v2, jira_time, queries
 from core.cache import cache_key
 from core import http
 
@@ -689,6 +689,9 @@ def fetch_confluence_spaces(cfg):
     base = (cfg.get("base_url") or "").rstrip("/")
     if not base:
         return []
+    if confluence_v2.cloud(cfg):
+        rows, _ = confluence_v2.Reader(cfg).batch("spaces", {"limit": 50})
+        return [{"key": row.get("key") or "", "name": row.get("name") or ""} for row in rows]
     resp = send(
         "GET", f"{base}/rest/api/space",
         params={"limit": 50},
@@ -718,6 +721,15 @@ def find_confluence_space(cfg, wanted):
 
     def fetch():
         found = []
+        if confluence_v2.cloud(block):
+            reader = confluence_v2.Reader(block)
+            cursor = None
+            for _page in range(40):
+                rows, cursor = reader.batch("spaces", {"limit": 100}, cursor)
+                found.extend({"key": row.get("key") or "", "name": row.get("name") or ""} for row in rows)
+                if not cursor:
+                    return found
+            raise ValueError("Incomplete Confluence space list")
         start = 0
         for _page in range(40):
             resp = send(
@@ -1295,8 +1307,6 @@ def list_confluence_page_descendants(cfg, page_id, cursor=None, limit=100, conte
     server-supplied URL. It also returns folders and other content types;
     callers should index only type=page.
     """
-    from urllib.parse import parse_qs, urlparse
-
     block = _confluence_block(cfg)
     if not block.get("base_url"):
         raise ValueError("Confluence connection missing")
@@ -1320,14 +1330,7 @@ def list_confluence_page_descendants(cfg, page_id, cursor=None, limit=100, conte
     payload = response.json()
     if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
         raise ValueError("Invalid Confluence v2 descendants response")
-    next_url = (payload.get("_links") or {}).get("next")
-    next_cursor = None
-    if next_url:
-        values = parse_qs(urlparse(next_url).query).get("cursor") or []
-        if len(values) != 1 or not values[0]:
-            raise ValueError("Confluence v2 descendants continuation lacks cursor")
-        next_cursor = values[0]
-    return payload["results"], next_cursor
+    return payload["results"], confluence_v2.next_cursor(response, payload)
 
 
 def list_confluence_inventory(cfg, space, start=0, limit=25, ancestor_id=None, content_types=None):
@@ -1486,11 +1489,22 @@ def confluence_read_unrestricted(cfg, page_id):
     return True
 
 
-def fetch_confluence_page(cfg, page_id, *, raise_on_missing=False):
-    """One page by id. Link checks need the HTTP status, other readers use None for a 404."""
+def fetch_confluence_page(cfg, page_id, *, raise_on_missing=False, content_type=None, metadata_only=False):
+    """Read a page or folder by ID. Always verify setup links against the current site."""
     block = _confluence_block(cfg)
     if not page_id or not block.get("base_url"):
         return None
+    from core import pages as page_core
+    if confluence_v2.cloud(block):
+        titles = not metadata_only and confluence_v2.needs_titles(cfg)
+
+        def read_cloud():
+            return confluence_v2.Reader(block, ancestor_titles=titles).content(
+                page_id, content_type, metadata_only=metadata_only, raise_on_missing=raise_on_missing)
+
+        if metadata_only or raise_on_missing:
+            return read_cloud()
+        return page_core.cache_fetch(cfg, "confluence-page-v2", (str(page_id), content_type, titles), read_cloud)
 
     def fetch():
         url = f"{block['base_url'].rstrip('/')}/rest/api/content/{page_id}"
@@ -1506,7 +1520,6 @@ def fetch_confluence_page(cfg, page_id, *, raise_on_missing=False):
         resp.raise_for_status()
         return resp.json()
 
-    from core import pages as page_core
     return page_core.cache_fetch(cfg, "confluence-page", (str(page_id),), fetch)
 
 

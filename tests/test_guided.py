@@ -141,12 +141,32 @@ class GuidedTests(unittest.TestCase):
                     self.assertRaises(SystemExit) as error:
                 self.refine("3", link, "y")
             self.assertEqual(read.call_count, 2)
-            self.assertTrue(read.call_args.args[0].endswith("/wiki/rest/api/content/123"))
+            endpoint = "pages" if section == "pages" else "folders"
+            self.assertTrue(read.call_args.args[0].endswith(f"/wiki/api/v2/{endpoint}/123"))
             self.assertFalse(read.call_args.kwargs["allow_redirects"])
             self.assertIn("Confluence confirmed your account", self.out.getvalue())
             self.assertIn(f"{section.rstrip('s')} access failed. HTTP {code}.", str(error.exception))
             self.assertNotIn("private-", str(error.exception) + self.out.getvalue())
             self.assertEqual(self.path.read_bytes(), before)
+
+    def test_guided_page_verifies_the_v2_space_before_saving(self):
+        self.seed()
+        link = "https://site.atlassian.net/wiki/spaces/DOC/pages/123/Team+plans"
+        responses = [self.confluence_response(200, accountId="1"),
+                     self.confluence_response(200, id="123", spaceId="900", title="Team plans",
+                                              status="current", parentId="456", parentType="folder"),
+                     self.confluence_response(200, id="900", key="DOC"),
+                     self.confluence_response(200, results=[{"id": "456", "type": "folder"}])]
+        with patch("core.sources.requests.get", side_effect=responses) as read:
+            self.refine("3", link, "y", "y", "")
+        self.assertEqual([call.args[0].split("/wiki/")[1] for call in read.call_args_list],
+                         ["rest/api/user/current", "api/v2/pages/123", "api/v2/spaces/900",
+                          "api/v2/pages/123/ancestors"])
+        self.assertNotIn("body-format", read.call_args_list[1].kwargs["params"])
+        saved = config.load_config(self.path)["confluence"]
+        self.assertEqual((saved["space"], saved["team_page_id"]), ("DOC", "123"))
+        self.assertIn("Team plans", self.out.getvalue())
+        self.assertNotIn("private-fixture", self.path.read_text() + self.out.getvalue())
 
     def test_folder_link_uses_the_selected_product_and_only_saves_after_approval(self):
         self.seed()
@@ -169,14 +189,16 @@ class GuidedTests(unittest.TestCase):
         self.seed()
         site = "https://site.atlassian.net/wiki"
         account = self.confluence_response(200, accountId="1")
-        folder = self.confluence_response(200, id="456", type="folder", space={"key": "DOC"})
-        responses = [self.confluence_response(400), account, self.confluence_response(410), folder]
+        folder = self.confluence_response(200, id="456", type="folder", status="current", spaceId="900")
+        responses = [self.confluence_response(400), account, self.confluence_response(410), folder,
+                     self.confluence_response(200, id="900", key="DOC")]
         with patch("commands.credentials.private", return_value=True), \
                 patch("core.sources.requests.get", side_effect=responses) as read:
             self.refine("3", site + "/x/short", site + "/spaces/DOC/pages/123", "y", "1",
                         "2", site + "/spaces/DOC/folder/456", "y", "")
-        self.assertEqual([r.args[0].split("/rest/api/")[1] for r in read.call_args_list],
-                         ["user/current", "user/current", "content/123", "content/456"])
+        self.assertEqual([r.args[0].split("/wiki/")[1] for r in read.call_args_list],
+                         ["rest/api/user/current", "rest/api/user/current", "api/v2/pages/123",
+                          "api/v2/folders/456", "api/v2/spaces/900"])
         shown = " ".join(self.out.getvalue().split())
         self.assertIn("short sharing link", shown)
         self.assertIn("Confluence account failed. HTTP 400", shown)
@@ -268,8 +290,11 @@ class GuidedTests(unittest.TestCase):
     def test_no_access_or_changed_file_is_preserved(self):
         self.seed()
         before = self.path.read_bytes()
-        with patch("core.sources.fetch_confluence_page", return_value=None), self.assertRaises(SystemExit):
+        with patch("core.sources.fetch_confluence_myself", return_value={"accountId": "1"}), \
+                patch("core.sources.fetch_confluence_page", return_value=None) as read, \
+                self.assertRaisesRegex(SystemExit, "Checking Confluence page access failed"):
             self.refine("4", "https://site.atlassian.net/wiki/spaces/TEAM/pages/123", "y")
+        read.assert_called_once()
         self.assertEqual(before, self.path.read_bytes())
         with patch("commands.guided._read", side_effect=[before, b"changed"]), self.assertRaises(SystemExit):
             self.refine("1", "Billing", "bill", "y")

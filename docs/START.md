@@ -37,6 +37,8 @@ For a **Confluence page or folder**, open it on the same site as Jira. Copy the 
 
 When you first connect, pm-tools asks permission to use your Jira sign-in. It checks the account first, then the page or folder. If the account check fails, the link is still untested. If the link check fails, choose **2** before pasting a different address at the next prompt. Press **Enter** to leave the step and keep earlier saves. You can set up workstreams without Confluence.
 
+If an older version confirmed your account and then showed **HTTP 410**, the page may still be available. After updating, reopen `pm setup --guided` and try the same full address. You can keep your saved settings and sign-in. If the check still fails, share the failed step and code with support. Keep your API token private.
+
 After a successful check, confirm the title and space before choosing which group should use the link. You decide separately whether to save the link and whether to copy content for local search.
 
 For **SharePoint or OneDrive**, use **More options** and choose document folders. Open an approved, synced folder in File Explorer or Finder. Copy the folder path, such as `C:\Work\Billing`. A web address will not work here. If the drive is disconnected or files are online only, skip this step. Check subfolders, file types and limits before allowing local copies for search.

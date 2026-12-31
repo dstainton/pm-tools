@@ -9,7 +9,7 @@ import re
 import sqlite3
 from html.parser import HTMLParser
 
-from core import discovery_fts, discovery_inventory, discovery_confluence_checkpoint, sources
+from core import confluence_v2, discovery_fts, discovery_inventory, discovery_confluence_checkpoint, sources
 
 
 def _single_scoped_project(cfg, inventory):
@@ -88,12 +88,17 @@ def _blogs(cfg, inventory, cap):
     return results, status
 
 
-def _comments(cfg, db, parent_id, space, parent_title, cap, project=None):
+def _comments(cfg, db, parent_id, space, parent_title, cap, project=None, *, wiki=None, kind="page"):
     """Index direct comments with per-parent bounded pagination and citations."""
     start = updated = count = 0
     while start < cap:
-        rows, more = sources.list_confluence_comments(
-            cfg, parent_id, start=start, limit=min(25, cap - start))
+        if wiki:
+            rows = list(wiki.comments(parent_id, kind, 25, budget=cap))
+            # At the cap we cannot claim that all discussions were checked.
+            more = len(rows) == cap
+        else:
+            rows, more = sources.list_confluence_comments(
+                cfg, parent_id, start=start, limit=min(25, cap - start))
         if not rows:
             if more:
                 return count, updated, "Empty comment page with continuation"
@@ -192,6 +197,8 @@ def index(cfg, db_path, cap=100, use_checkpoint="auto"):
         inventory_mode = "bounded"
     project_assignment = _single_scoped_project(cfg, inventory)
     blogs, blog_scopes = _blogs(cfg, inventory, cap)
+    block = sources._confluence_block(cfg)
+    wiki = confluence_v2.Reader(block) if confluence_v2.cloud(block) else None
     db = sqlite3.connect(str(db_path))
     indexed = changed = comments_indexed = comments_changed = 0
     errors = []
@@ -203,9 +210,11 @@ def index(cfg, db_path, cap=100, use_checkpoint="auto"):
         for page in pages:
             pid = page["id"]
             try:
-                fetched = sources.fetch_confluence_page(cfg, pid)
+                kind = page.get("type") or "page"
+                fetched = (wiki.content(pid, kind, inventory=True) if wiki
+                           else sources.fetch_confluence_page(cfg, pid))
                 if not fetched:
-                    fetched, status = _published_v2_fallback(cfg, pid)
+                    fetched, status = (None, "draft") if wiki else _published_v2_fallback(cfg, pid)
                     if inventory_mode == "checkpoint":
                         with db:
                             db.execute("""UPDATE confluence_inventory_items SET status=?
@@ -246,7 +255,7 @@ def index(cfg, db_path, cap=100, use_checkpoint="auto"):
                 indexed += 1
                 try:
                     found, modified, limitation = _comments(
-                        cfg, db, pid, space, title, cap, project=project_assignment)
+                        cfg, db, pid, space, title, cap, project=project_assignment, wiki=wiki, kind=kind)
                     comments_indexed += found
                     comments_changed += modified
                     if limitation:

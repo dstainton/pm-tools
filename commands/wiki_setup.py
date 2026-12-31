@@ -27,7 +27,8 @@ def parse_link(url, wiki):
 
 
 def read_link(cfg, space, target, pid):
-    raw = sources.fetch_confluence_page(knowledge._uncached(cfg), pid, raise_on_missing=True)
+    raw = sources.fetch_confluence_page(knowledge._uncached(cfg), pid, content_type=target,
+                                        metadata_only=True, raise_on_missing=True)
     if (not raw or str(raw.get("id")) != pid or (raw.get("space") or {}).get("key") != space
             or raw.get("status", "current") != "current" or raw.get("type", "page") != target):
         raise diagnostics.Fault("missing")
@@ -47,7 +48,7 @@ def advice(error, *, account=False):
     elif code == 400:
         message = "Confluence rejected the request. Share the failed step and code when asking for help."
     elif code == 410:
-        message = ("Confluence says the requested resource is no longer available. "
+        message = ("Confluence no longer serves this request. The link may still work in your browser. "
                    "Share the failed step and code when asking for help.")
     elif account and cause == "missing":
         message = "The account check was unavailable on this site. Confirm the Confluence site with your administrator."

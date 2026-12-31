@@ -384,17 +384,35 @@ class GuidedJourney(unittest.TestCase):
         self.cfg = config.load_config(self.path)
 
     def test_repair_and_collect(self):
+        import json
+        import requests
         from commands import wiki_setup
         from core import health
-        page = fixtures.page("10", "<p>Hello</p>")
+        page = dict(id="10", title="Team", spaceId="20", status="current")
+        reads = []
+
+        def get(url, *, params, **kwargs):
+            path = url.split("/wiki/api/v2/")[1]
+            reads.append(path)
+            data = {"pages/10": page, "spaces/20": dict(id="20", key="DOC"),
+                    "pages/10/descendants": {"results": []},
+                    "pages/10/footer-comments": {"results": []},
+                    "pages/10/inline-comments": {"results": []}}[path]
+            if params.get("body-format") == "storage" and path == "pages/10":
+                data = dict(page, body={"storage": {"value": "<p>Hello</p>"}}, labels={"results": []})
+            response = requests.Response()
+            response.status_code = 200
+            response._content = json.dumps(data).encode()
+            return response
+
         with patch("commands.setup._tty", return_value=True), \
                 patch("commands.setup._ask", side_effect=["1","1","2","https://site.atlassian.net/wiki/spaces/DOC/pages/10","y","y"]), \
-                patch("core.sources.fetch_confluence_page", return_value=page), \
-                patch("core.sources.list_confluence_page_descendants", return_value=([],None)), \
-                patch("core.sources.list_confluence_comments", return_value=([],False)):
+                patch("core.sources.requests.get", side_effect=get):
             wiki_setup.manage(self.cfg)
             from commands import maintenance
             maintenance.verify(config.load_config(self.path), "confluence")
+        self.assertIn("pages/10/footer-comments", reads)
+        self.assertIn("pages/10/inline-comments", reads)
         current = config.load_config(self.path)
         self.assertEqual(health.inspect(current)["confluence"]["status"], "complete")
         self.assertEqual(current["confluence"]["team_page_id"], "10")
