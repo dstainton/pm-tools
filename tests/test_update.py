@@ -179,6 +179,12 @@ class UpdateCommandTests(unittest.TestCase):
         self.assertIn("update", advanced.stdout)
         self.assertIn("coverage", advanced.stdout)
         self.assertIn("release-notes", advanced.stdout)
+        help_page = subprocess.run(
+            [sys.executable, os.path.join(root, "pm.py"), "update", "-h"],
+            capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(help_page.returncode, 0, help_page.stderr)
+        self.assertIn("--details", help_page.stdout)
+        self.assertIn("--dry-run", help_page.stdout)
         today = subprocess.run(
             [sys.executable, os.path.join(root, "pm.py"), "today", "--help"],
             capture_output=True, text=True, encoding="utf-8", timeout=30)

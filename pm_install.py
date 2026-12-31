@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from zipfile import BadZipFile, ZipFile
 
 
@@ -126,29 +127,35 @@ def warn_downgrade(installed, target):
     return False
 
 
-def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None, reviewed=None):
+def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None, reviewed=None, details=False):
     wheel, version = check_wheel(wheel, digest)
     backend = backend_args(pipx)
     bin_dir, current = ownership(pipx, expected)
     if reviewed is not None and reviewed != current:
         sys.exit("Installation changed during preparation. Review the target again.")
-    if current:
+    # Only the in-app GitHub update has already shown the reviewed source.
+    # Keep the full package identity for local wheels and standalone installs.
+    show_package = details or expected is None or reviewed is None
+    if current and show_package:
         origin = str(current["package_or_url"])
         safe = (Path(origin).name if re.fullmatch(r"pm_tools-[0-9a-z.]+-py3-none-any\.whl", Path(origin).name)
                 else "legacy source")
         print(f"Installed {current['package_version']} from {safe}")
         if re.fullmatch("[0-9a-f]{64}", current.get("_digest") or ""):
             print("Installed SHA-256 " + current["_digest"])
+    if current:
         warn_downgrade(current["package_version"], version)
         if not replace and (current["package_version"] != version or current.get("_digest") != digest.lower()):
             sys.exit("Review the installed version first. Use --replace for upgrade or rollback.")
-    print("Installation backend: pip")
-    print(f"Target {version} from {wheel.name} (SHA-256 {digest.lower()})", flush=True)
+    if show_package:
+        print("Installation backend: pip")
+        print(f"Target {version} from {wheel.name} (SHA-256 {digest.lower()})", flush=True)
     if preview:
         print("Preview only. Settings and software unchanged.")
         return
     if not current or replace:
-        print("Installing in an isolated pipx environment. Existing working data stays in place.", flush=True)
+        print("Installing in an isolated pipx environment. Existing working data stays in place."
+              if show_package else f"Installing pm-tools {version}…", flush=True)
         with free_launcher(bin_dir, expected):
             subprocess.run([*pipx, "install", *backend, *(["--force"] if current else []), str(wheel)],
                            check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -163,7 +170,10 @@ def install(pipx, wheel, digest, *, replace=False, preview=False, expected=None,
     verify_launchers(bin_dir, version, supports_version)
     if not all(shutil.which(name) for name in ("pm", "pm-tools")):
         print(f"Add this directory to your user PATH and open a new terminal: {bin_dir}")
-    print("pm-tools is ready. Open pm")
+    if expected is None:
+        print("pm-tools is ready. Open pm")
+    elif reviewed is None:
+        print(f"Installed pm-tools {version}. Both commands passed verification.")
 
 
 def verify_launchers(bin_dir, version, supports_version):
@@ -365,18 +375,30 @@ def remote(pipx, args, *, expected=None, guard=None):
         sys.exit("Choose --release, --main or --branch NAME with --yes or --dry-run.")
     backend_args(pipx)
     bin_dir, current = ownership(pipx, expected)
+    details = getattr(args, "details", False)
+    brief = expected is not None and not details
+    width = max(40, min(80, shutil.get_terminal_size().columns))
+
+    def explain(message):
+        print(textwrap.fill(message, width=width) if interactive else message)
+
     print("Update pm-tools" if current else "Install pm-tools")
     if current:
-        print("Installed", current["package_version"], "from",
-              current.get("_commit") or ("local package" if current.get("_digest") else "unknown source"))
+        origin = current.get("_commit") or ("local package" if current.get("_digest") else "unknown source")
+        if brief and current.get("_commit"):
+            origin = origin[:8]
+        print("Installed", current["package_version"], "from", origin)
     branch = "main" if args.main else args.branch
     if expected and not explicit and not args.dry_run:
         branch = choose_branch()
     print("Checking GitHub…", flush=True)
     name, sha = resolve(branch)
-    print("Selected", name, "at", sha)
+    if brief:
+        print(f"Selected  {name}\nCommit    {sha}\n")
+    else:
+        print("Selected", name, "at", sha)
     if branch is not None:
-        print("Development code can change or break. Only install a branch you trust.")
+        explain("Development code can change or break. Only install a branch you trust.")
     same = current.get("_commit") == sha
     if same and not getattr(args, "replace", False):
         if not args.dry_run:
@@ -387,19 +409,32 @@ def remote(pipx, args, *, expected=None, guard=None):
         if not expected and not args.replace and not args.dry_run:
             sys.exit("Already installed. Use pm update or review --replace for this installation.")
         if branch is not None or not warn_downgrade(current["package_version"], name[1:]):
-            print("Replacing software can install an older version that cannot read newer settings or data.")
-    print("Build and install from GitHub using your configured package index. Working files stay in place.")
+            explain("This may install an older version that cannot read newer settings or data.")
+    if brief:
+        print()
+    explain("pm will build the GitHub code using your configured package index.")
+    explain("Your working files will stay in place.")
     if (expected or current) and not args.code_only:
-        print("The selected software will migrate your settings if present.")
+        explain("pm will update your settings file and fill in missing defaults if needed.")
+    elif args.code_only:
+        print("Your settings will stay unchanged.")
     if args.dry_run:
         print("Preview only. Nothing changed.")
         return "preview"
-    if not args.yes and input("Continue? Press [Y] for yes or [Enter] for no. ").strip().casefold() not in ("y", "yes"):
+    question = ("\nInstall this version? [Y] Install  [Enter] Cancel " if brief
+                else "Continue? Press [Y] for yes or [Enter] for no. ")
+    if not args.yes and input(question).strip().casefold() not in ("y", "yes"):
         raise SystemExit("Cancelled. Nothing changed.")
     with guard if guard is not None else nullcontext():
         wheel, digest = prepare(pipx, sha, name[1:] if branch is None else None)
-        install(pipx, wheel, digest, replace=bool(current), expected=expected, reviewed=current)
-    print("Verified both launchers for", name, sha)
+        options = dict(replace=bool(current), expected=expected, reviewed=current)
+        if details:
+            options["details"] = True
+        install(pipx, wheel, digest, **options)
+    if brief:
+        print("Software installed. Both pm and pm-tools passed verification.")
+    else:
+        print("Verified both launchers for", name, sha)
     return "replaced"
 
 

@@ -1,5 +1,5 @@
 """Outcome-level regressions for the owner-authorized usability recovery."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -9,14 +9,54 @@ import unittest
 import tempfile
 import tarfile
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import pm
 import pm_install as installer
 from tests.test_journeys import Journey
+from tests.test_onboarding import Terminal
 
 
 class Software(unittest.TestCase):
     sha = "b" * 40
+
+    def test_brief_and_detailed_updates_review_the_same_commit_and_verify_the_install(self):
+        args = SimpleNamespace(main=True, release=False, branch=None, yes=False, code_only=False, dry_run=False)
+        version, digest = "0.19.0rc1", "d" * 64
+        current = dict(package_version=version, _commit="a" * 40, _digest="c" * 64,
+                       package_or_url="pm_tools-0.19.0rc1-py3-none-any.whl")
+        after = dict(current, _digest=digest, _commit=self.sha)
+        with tempfile.TemporaryDirectory() as tmp:
+            wheel = Path(tmp, current["package_or_url"])
+            with ZipFile(wheel, "w") as archive:
+                archive.writestr("pm_install.py", "")
+            for details, installed in [(False, after), (True, after), (False, current)]:
+                args.details = details
+                owners = [(tmp, current), (tmp, current), (tmp, installed)]
+                with patch.object(installer, "ownership", side_effect=owners), \
+                        patch.object(installer, "resolve", return_value=("main", self.sha)), \
+                        patch.object(installer, "prepare", return_value=(wheel, digest)), \
+                        patch.object(installer, "check_wheel", return_value=(wheel, version)) as check, \
+                        patch.object(installer, "backend_args", return_value=[]), \
+                        patch.object(installer, "free_launcher", return_value=nullcontext()), \
+                        patch.object(installer, "verify_launchers") as verify, patch("subprocess.run"), \
+                        patch("sys.stdin", Terminal("Y\n")), redirect_stderr(Terminal()), redirect_stdout(Terminal()) as out:
+                    if installed == current:
+                        with self.assertRaisesRegex(SystemExit, "checksum mismatch"):
+                            installer.remote(["pipx"], args, expected=tmp)
+                        self.assertNotIn("passed verification", out.getvalue())
+                        continue
+                    self.assertEqual(installer.remote(["pipx"], args, expected=tmp), "replaced")
+                    check.assert_called_once_with(wheel, digest)
+                    verify.assert_called_once_with(tmp, version, True)
+                shown = out.getvalue()
+                self.assertLess(shown.index(self.sha), shown.index("Installing"))
+                self.assertIn("older version", shown)
+                self.assertEqual(digest in shown, details)
+                self.assertEqual(wheel.name in shown, details)
+                if not details:
+                    self.assertIn("[Enter] Cancel", shown)
+                    self.assertIn("passed verification", shown)
 
     def test_release_without_assets_peels_tag(self):
         with patch.object(installer, "api", side_effect=[

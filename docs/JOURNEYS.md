@@ -45,7 +45,7 @@ Use current or future dates when trying these examples. Only one assignment is s
 | Assess a Jira space | Select the project. Check unclaimed work, overlaps, missing fields, and coverage in the detailed file. | `pm assess` |
 | Check project coverage | Review open issues outside groups and components. Exit 1 flags unclaimed work or incomplete retrieval. | `pm coverage` |
 | Capture a commitment or follow-up | Check storage and type the commitment once. For dates use `pm task commitment --due 2027-01-15`. | `pm task commitment` |
-| Update pm-tools software | Choose release, main or branch. Confirm the commit. For a stakeholder draft choose Prepare an update instead. | `pm update` |
+| Update pm-tools software | Choose a release, main or a branch. Check the commit before approving. Read the summary for your next step. For a stakeholder draft choose Prepare an update instead. | `pm update` or `pm update --details` for package and settings details |
 | Review today’s priorities and follow-ups | Select scope. Check status before due follow-ups. Your own blocker needs only a personal review. Select a visible row to review a suggestion. | `pm today` |
 | Catch up on changes | Select scope and period. Check the linked report. Only a complete default save advances that scope’s history. An explicit date or Sprint leaves it intact. | `pm changes --workstream RT` |
 | Review issues that need attention | Select an issue for personal review or to preview an eligible Jira change. Decline or approve at the preview. Press [P] for personal choices instead. Unchanged proposals retain their triage numbers. | `pm triage --workstream RT` |

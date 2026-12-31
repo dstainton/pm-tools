@@ -212,7 +212,7 @@ For a custom profile, first put the reviewed installer files in one folder and o
 
 **With this implementation installed**, run `pm update`. Select the latest release, main or a named branch. Enter `?` for up to 100 names. Check the exact commit before approving. Development branches run code from that commit, including build instructions. Trust the author and package index before continuing. Choosing 0.18.0 from 0.19.0rc1 is a downgrade. Check whether the older program understands your settings, sign-in references and saved work first. The installer verifies the GitHub archive identity, builds a package, checks its identity and installed digest, then runs both launchers. This uses GitHub over TLS, without an independent publisher signature. On Windows keep the terminal open until verification finishes.
 
-A preview checks the target without building it. Use one command at a time.
+Before you approve a GitHub update, check the branch or release and the full commit shown on screen. Press **Enter** to cancel or **Y** to install. A preview checks the target without building it. Use one command at a time.
 
 | Target | Preview | Install after checking |
 |---|---|---|
@@ -223,6 +223,12 @@ A preview checks the target without building it. Use one command at a time.
 | Settings only for team.yaml | `pm --config team.yaml update --config-only --dry-run` | `pm --config team.yaml update --config-only` |
 
 A replacement uses the new software for settings migration. Use your own profile filename. An explicit path takes priority over `PM_CONFIG`, then home. Empty or unavailable selections stop the migration route before replacement. When the chosen commit is already installed, software and settings stay unchanged even with automatic approval.
+
+After installation, check the verification result and the settings file path. The summary explains what changed, what stayed in place and what to do next. A group of related settings counts as one addition. An update can fill in missing defaults even if the version number stays the same. Your inbox notes stay in place.
+
+If you want to see package checksums and each setting or group added, include `--details` when you start the update, for example `pm update --main --details`. This option describes that run only. Use [settings review](docs/REFERENCE.md#reviewing-an-update) to go through outstanding choices later.
+
+You can keep using Jira reports without a local search index. Updating pm-tools does not start a collection. If you are still setting up your project, resume with `pm setup --guided`. Follow any **Local checks** instructions for existing problems.
 
 **Managed installations** need the owner's approval.
 

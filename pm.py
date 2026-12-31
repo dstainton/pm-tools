@@ -876,7 +876,7 @@ def build_parser():
 
     p_update = sub.add_parser(
         "update", parents=[help_opts],
-        help="Upgrade pm-tools and migrate the config")
+        help="Update pm-tools and check your saved settings")
     import pm_install
     pm_install.targets(p_update)
     p_update.add_argument("--wheel", help="Reviewed local pm-tools wheel")
@@ -886,7 +886,9 @@ def build_parser():
     p_update.add_argument("--code-only", action="store_true",
                           help="Upgrade the program and leave the config untouched")
     p_update.add_argument("--config-only", action="store_true",
-                          help="Migrate the config and leave the program as it is")
+                          help="Update saved settings without installing software")
+    p_update.add_argument("--details", action="store_true",
+                          help="Show package details and the individual settings added or left for review")
     p_update.add_argument("--dry-run", action="store_true",
                           help="Show what would change and write nothing")
     p_update.set_defaults(func=update.run, needs_config=False)

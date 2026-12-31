@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pm
 import pm_install
-from core import config
+from core import config, config_template, migrations
 from tests.test_journeys import Journey
 from tests.test_onboarding import Terminal
 
@@ -38,6 +38,107 @@ class Installation(unittest.TestCase):
 
     def snapshot(self):
         return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+    def test_guided_profile_summary_and_details_make_the_same_changes(self):
+        os.environ.pop("PM_CONFIG")
+        original = ("config_version: 7\n"
+                    "jira:\n  base_url: https://example.atlassian.net\n  project: APP\n"
+                    "  email: pm@example.org\n  api_token: private-fixture\n"
+                    "  story_points_field: ''\n  start_date_field: ''\n"
+                    "learn_commands: true\nproducts:\n  - name: Billing\n    abbrev: BIL\n"
+                    "  - name: Shipping\n    abbrev: SHI\nworkstreams:\n")
+        inbox = self.home.with_name("inbox.json")
+        inbox.write_bytes(b'{"notes":[{"text":"private-note"}]}')
+        template = Path(migrations.bundled_template_path()).read_text(encoding="utf8")
+        config_template.write_record(str(self.home), config_template.full_record(template))
+        results = []
+        for flags in ([], ["--details"]):
+            self.home.write_text(original)
+            with redirect_stdout(Terminal()) as out, patch.dict(os.environ, COLUMNS="60", NO_COLOR="1"):
+                pm._main(["update", "--config-only", *flags])
+            shown = " ".join(out.getvalue().split())
+            results.append(self.home.read_bytes())
+            self.assertIn(b"private-fixture", results[-1])
+            self.assertEqual(inbox.read_bytes(), b'{"notes":[{"text":"private-note"}]}')
+            self.assertNotIn("private-", shown)
+            self.assertIn("SETTINGS UPDATED", shown)
+            self.assertIn("Kept your existing values", shown)
+            self.assertIn("2 products and 0 workstreams", shown)
+            self.assertIn("Local AI is off", shown)
+            self.assertIn("Local search is optional", shown)
+            self.assertIn("Add a workstream for Today", shown)
+            self.assertIn("pm setup --guided", shown)
+            self.assertNotIn("doctor", shown.lower())
+            self.assertNotIn("was missing", shown)
+            if flags:
+                self.assertIn("jira.fields", shown)
+                self.assertIn("see the same queues.", shown)
+            else:
+                self.assertIn("Added defaults for", shown)
+                self.assertNotIn("jira.fields", shown)
+                self.assertLess(len(out.getvalue().splitlines()), 22)
+        self.assertEqual(*results)
+        pm._main(["update", "--config-only"])
+        self.assertIn("SETTINGS UNCHANGED", sys.stdout.getvalue())
+        self.assertEqual(self.home.read_bytes(), results[0])
+
+    def test_configured_workstream_returns_to_the_menu_without_repeating_setup(self):
+        os.environ.pop("PM_CONFIG")
+        self.home.write_text(self.home.read_text().replace(
+            "workstreams: []", "workstreams:\n  - name: Billing\n    abbrev: BIL\n    components: [Billing]"
+        ) + "model:\n  endpoint: http://127.0.0.1:1234/v1/chat/completions\n")
+        with patch("core.health.inspect", return_value={"jira": {"status": "complete"}}):
+            pm._main(["update", "--config-only"])
+        shown = sys.stdout.getvalue()
+        self.assertIn("1 workstream.", shown)
+        self.assertNotIn("Local AI is off", shown)
+        self.assertNotIn("setup --guided", shown)
+        self.assertNotIn("doctor --guided", shown)
+        self.assertIn("Open the task menu", shown)
+
+    def test_optional_index_does_not_hide_a_failure_in_another_source(self):
+        coverage = {"jira": {"status": "not collected"},
+                    "confluence": {"status": "stale", "stage": "inventory", "cause": "connection"}}
+        with patch("core.health.inspect", return_value=coverage):
+            pm._main(["--config", str(self.custom), "update", "--config-only"])
+        shown = sys.stdout.getvalue()
+        self.assertIn("confluence stale", shown)
+        self.assertIn("Evidence withheld", shown)
+        self.assertNotIn("no local search index", shown)
+        self.assertIn(f"pm --config '{self.custom}' doctor --guided", shown)
+        self.assertIn(f"pm --config '{self.custom}' setup --review", shown)
+        self.assertIn("ignores 1 saved setting", shown)
+        self.assertEqual(self.env.read_bytes(), self.before[self.env])
+
+    def test_details_reach_new_code_without_requiring_a_new_flag_after_rollback(self):
+        def settings_child(command, *, env, check):
+            self.assertEqual(command[1:], ["update", "--config-only", "--config", str(self.custom)])
+            with patch.dict(os.environ, env):
+                pm._main(command[1:])
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch("commands.update.upgrade_code", return_value="replaced"), \
+                patch("subprocess.run", side_effect=settings_child), self.assertRaises(SystemExit) as result:
+            pm._main(["--config", str(self.custom), "update", "--main", "--details"])
+        self.assertEqual(result.exception.code, 0)
+        self.assertIn("SETTING DETAILS", sys.stdout.getvalue())
+        self.assertNotIn("synthetic", sys.stdout.getvalue())
+        self.assertEqual(self.home.read_bytes(), self.before[self.home])
+        self.assertEqual(self.env.read_bytes(), self.before[self.env])
+
+    def test_reminder_date_and_command_preference_survive_the_update(self):
+        from core.health import Incident
+        self.env.write_text(self.env.read_text() + "learn_commands: false\n")
+        reminder = Incident("verification", "jira", "Verification paused.", "sync jira", 1,
+                            until="2099-01-01")
+        with patch("core.health.concerns", return_value=[reminder]):
+            pm._main(["update", "--config-only"])
+        shown = sys.stdout.getvalue()
+        self.assertIn("2099-01-01", shown)
+        self.assertIn("Add a workstream", shown)
+        self.assertNotIn("pm --config", shown)
+        self.assertNotIn("--details", shown)
+        self.assertNotIn("Doctor", shown)
 
     def test_current_target_never_runs_migrations(self):
         from core.migrations import bundled_template_path

@@ -391,7 +391,7 @@ For writing assistance, use [local model setup](../INSTALL.md#local-model). Chat
 | `pm workstreams` | Lists, adds, removes, or checks workstreams. |
 | `pm schedule` | Records read-only source commands. Knowledge refresh defaults to every 12 hours. Optional adaptive checks can run more often. Other commands use `--at 08:30` on weekdays, or `--weekly fri@16:00`. Elsewhere it writes a `schedule.cron` snippet to install with `crontab`. On Windows it registers a Task Scheduler entry under `pm\`, and says why if that fails. `pm schedule remove` deletes that entry too. |
 | `pm warm` | Prepares AI answers ahead of time. |
-| `pm update` | Choose release, main or named branch. See [approval and rollback](../INSTALL.md#update-an-existing-installation). Use `--config-only` for settings. |
+| `pm update` | Choose a release, main or a named branch. Use `--details` for package and setting details or `--config-only` to update settings alone. See [approval and rollback](../INSTALL.md#update-an-existing-installation). |
 | `pm setup --review` | Steps through new settings, changed defaults, and old names, one at a time. |
 | `pm init` | Copies a starter template, if you would rather fill it in by hand. |
 | `pm mcp` | Lets an MCP client run the read-only commands and read what they print. Off unless you pass `--yes-i-understand`. See [docs/AUTOMATION.md](AUTOMATION.md). |
@@ -479,15 +479,20 @@ In 0.18.0 a plan shared `ready_report_DATE.md` with readiness. Plans now start w
 
 Follow [backup and update instructions](../INSTALL.md#update-an-existing-installation) before running `pm update`.
 
-An already-current software selection leaves settings untouched. For a custom profile, use `pm --config FILE update --config-only --dry-run` to inspect changes and keep the same explicit path when applying them. `pm --config FILE update --config-only` applies migrations, retains existing values and comments and adds missing defaults. Blocks needing personal details are listed separately. The review shows
+An already-current software selection leaves settings untouched. For a custom profile, use `pm --config FILE update --config-only --dry-run` to preview setting names without showing values or writing changes. Keep the same explicit path when applying them. `pm --config FILE update --config-only` updates the settings format if needed, retains existing values and comments and adds missing defaults.
+
+The summary counts each missing setting or group once, even if a group contains several settings. It separates optional features from problems with existing sources or schedules. The local checks do not test your live Jira connection.
+
+Add `--details` to the update command to see package checksums during installation and the detailed settings report for that run. For example, `pm --config FILE update --config-only --details` applies the settings changes and lists
 
 - the settings it added
+- groups it skipped because they need your own information
 - shipped defaults that changed since you last reviewed, and whether your
   file still has the old default or a value you chose
 - old names that still work, such as `confluence.root_title`
 - settings this version no longer reads
 
-To go through that list one item at a time, run:
+To review outstanding choices later, use the same profile. For the default profile, run
 
 ```text
 pm setup --review
