@@ -97,17 +97,32 @@ class Installation(unittest.TestCase):
         self.assertIn("Open the task menu", shown)
 
     def test_optional_index_does_not_hide_a_failure_in_another_source(self):
+        # Expand a Windows 8.3 temporary directory before testing copyable commands.
+        profile = self.custom.resolve()
         coverage = {"jira": {"status": "not collected"},
                     "confluence": {"status": "stale", "stage": "inventory", "cause": "connection"}}
         with patch("core.health.inspect", return_value=coverage):
-            pm._main(["--config", str(self.custom), "update", "--config-only"])
+            pm._main(["--config", str(profile), "update", "--config-only"])
         shown = sys.stdout.getvalue()
         self.assertIn("confluence stale", shown)
         self.assertIn("Evidence withheld", shown)
         self.assertNotIn("no local search index", shown)
-        self.assertIn(f"pm --config '{self.custom}' doctor --guided", shown)
-        self.assertIn(f"pm --config '{self.custom}' setup --review", shown)
+        self.assertIn(f"pm --config '{profile}' doctor --guided", shown)
+        self.assertIn(f"pm --config '{profile}' setup --review", shown)
         self.assertIn("ignores 1 saved setting", shown)
+        self.assertEqual(self.env.read_bytes(), self.before[self.env])
+
+    def test_short_windows_path_keeps_guidance_without_an_unsafe_command(self):
+        profile = self.root / "RUNNER~1" / self.custom.name
+        profile.parent.mkdir()
+        profile.write_bytes(self.custom.read_bytes())
+        with patch("core.health.inspect", return_value={"jira": {"status": "stale"}}):
+            pm._main(["--config", str(profile), "update", "--config-only"])
+        shown = " ".join(sys.stdout.getvalue().split())
+        self.assertIn("Open guided Doctor", shown)
+        self.assertIn("Use the original folder, profile, and selection.", shown)
+        self.assertNotIn("doctor --guided", shown)
+        self.assertNotIn("setup --review", shown)
         self.assertEqual(self.env.read_bytes(), self.before[self.env])
 
     def test_details_reach_new_code_without_requiring_a_new_flag_after_rollback(self):
