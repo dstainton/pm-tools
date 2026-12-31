@@ -33,7 +33,11 @@ If you already use local search, changing groups may hide older results until th
 
 ## Connect documents when ready
 
-For a **Confluence page or folder**, open it on the same site as Jira and copy the full address, such as `https://example.atlassian.net/wiki/spaces/APP/pages/123`. Open short sharing links in the browser first. Check the page and space before choosing the group that should use them. Saving the link and copying content for local search are separate decisions.
+For a **Confluence page or folder**, open it on the same site as Jira. Copy the full address from your browser. For example, a page address might end in `/wiki/spaces/APP/pages/123` and a folder address in `/wiki/spaces/APP/folder/456`. If you have a short `/wiki/x/` sharing link, open it first and copy the address after the page loads.
+
+When you first connect, pm-tools asks permission to use your Jira sign-in. It checks the account first, then the page or folder. If the account check fails, the link is still untested. If the link check fails, choose **2** before pasting a different address at the next prompt. Press **Enter** to leave the step and keep earlier saves. You can set up workstreams without Confluence.
+
+After a successful check, confirm the title and space before choosing which group should use the link. You decide separately whether to save the link and whether to copy content for local search.
 
 For **SharePoint or OneDrive**, use **More options** and choose document folders. Open an approved, synced folder in File Explorer or Finder. Copy the folder path, such as `C:\Work\Billing`. A web address will not work here. If the drive is disconnected or files are online only, skip this step. Check subfolders, file types and limits before allowing local copies for search.
 

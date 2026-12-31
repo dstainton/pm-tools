@@ -142,7 +142,11 @@ pm-tools can include Confluence pages that changed during the week in your
 report, and it can follow your decision logs, risk registers, and
 architecture decision records (ADRs).
 
-Choose **Connect a Confluence page** in project setup. Confirm the approved site before reusing the Jira sign-in. For manual settings use an approved variable in `confluence.api_token`. Then
+Choose **Connect a Confluence page or folder** in guided setup. Confirm the approved site before reusing your Jira sign-in. Setup and guided Doctor accept full browser addresses containing `/wiki/spaces/APP/pages/123`, `/wiki/spaces/APP/folder/456` or `/wiki/spaces/APP/folders/456`. Use your own space and number. Open short sharing links in the browser first. pm-tools checks that the item matches the link before offering to save it.
+
+If the account check fails, the page or folder has not been requested. Check your Confluence access on that site. If the page or folder check fails, open that item in the browser with the same account. Choose **1** to retry the failed check or **2** to enter a different link when offered. An HTTP code is the number the server returned. If you need help, share the failed step and code. Keep your token private.
+
+For manual settings use an approved variable in `confluence.api_token`. Then
 tell pm-tools where each team keeps its pages. There are two common
 layouts.
 

@@ -226,6 +226,15 @@ class WikiRepair(unittest.TestCase):
                     wiki_setup.resolve(cfg, url, "10")
             read.return_value = fixtures.page("11", "", type="folder")
             self.assertEqual(wiki_setup.resolve(cfg, url.replace("/pages/", "/folders/"))[1], "11")
+            folder = url.replace("/pages/", "/folder/")
+            self.assertEqual(wiki_setup.resolve(cfg, folder, "10")[1], "11")
+            with self.assertRaises(SystemExit):
+                wiki_setup.resolve(cfg, url)
+            read.reset_mock()
+            for path in ("DOC/folder/0", "DOC/folder/wrong", "DOC/file/11", "DOC/folder/"):
+                with self.assertRaises(SystemExit):
+                    wiki_setup.resolve(cfg, base + "/spaces/" + path)
+            read.assert_not_called()
 
     def test_redirect(self):
         import requests

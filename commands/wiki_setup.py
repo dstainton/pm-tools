@@ -7,28 +7,69 @@ from types import SimpleNamespace
 import yaml
 
 from commands import guided, maintenance, setup
-from core import (config, config_patch, confluence_tree as tree, discovery_inventory, knowledge,
+from core import (config, config_patch, confluence_tree as tree, diagnostics, discovery_inventory, knowledge,
                   registers, resources, sources)
 
 
-def resolve(cfg, url, parent=None):
+def parse_link(url, wiki):
+    """Use the browser address for identity only. Reads always use the approved site."""
     site, path = guided.cloud_url(url)
+    if site + "/wiki" != wiki.rstrip("/").lower():
+        sys.exit("This link is on a different site. Copy a link from the approved Confluence site for this profile.")
+    if path.startswith("/wiki/x/"):
+        sys.exit("This is a short sharing link. Open it in a browser, wait for the page to load, "
+                 "then copy the full address from the address bar.")
+    match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/(pages|folders?)/([1-9][0-9]*)(?:/.*)?", path)
+    if not match:
+        sys.exit("Copy the full browser address including /wiki/spaces/SPACE/pages/123 "
+                 "or /wiki/spaces/SPACE/folder/123.")
+    return match.groups()
+
+
+def read_link(cfg, space, target, pid):
+    raw = sources.fetch_confluence_page(knowledge._uncached(cfg), pid, raise_on_missing=True)
+    if (not raw or str(raw.get("id")) != pid or (raw.get("space") or {}).get("key") != space
+            or raw.get("status", "current") != "current" or raw.get("type", "page") != target):
+        raise diagnostics.Fault("missing")
+    return raw
+
+
+def advice(error, *, account=False):
+    """Only fixed guidance and the numeric HTTP status may leave a failed check."""
+    from commands import credentials
+    code = getattr(getattr(error, "response", None), "status_code", None)
+    if type(code) is not int or not 300 <= code <= 599:
+        code = None
+    cause = diagnostics.classify(error)
+    if code and code < 400:
+        message = ("Confluence redirected the request. pm stopped without following it. "
+                   "Check the site with your administrator.")
+    elif code == 400:
+        message = "Confluence rejected the request. Share the failed step and code when asking for help."
+    elif code == 410:
+        message = ("Confluence says the requested resource is no longer available. "
+                   "Share the failed step and code when asking for help.")
+    elif account and cause == "missing":
+        message = "The account check was unavailable on this site. Confirm the Confluence site with your administrator."
+    elif cause in ("record", "unknown"):
+        message = "pm could not verify the response. Share the failed step when asking for help. Keep your token private."
+    else:
+        message = credentials.advice(error)
+    if account:
+        message += " The page or folder has not been checked."
+    return (f"HTTP {code}. " if code else "") + message
+
+
+def resolve(cfg, url, parent=None):
     block = cfg.get("confluence") or {}
-    match = re.fullmatch(r"/wiki/spaces/([A-Za-z0-9_~-]+)/(pages|folders)/([1-9][0-9]*)(?:/.*)?", path)
-    if not match or site + "/wiki" != block.get("base_url", "").rstrip("/").lower():
-        sys.exit("Copy the full HTTPS link on your configured site, including /wiki/spaces/SPACE/pages/123 "
-                 "or /wiki/spaces/SPACE/folders/123. Short links cannot establish identity.")
-    space, kind, pid = match.groups()
-    target = "folder" if kind == "folders" else "page"
+    space, section, pid = parse_link(url, block.get("base_url", ""))
+    target = section.rstrip("s")
     try:
-        raw = sources.fetch_confluence_page(knowledge._uncached(cfg), pid) or {}
-        if (str(raw.get("id")) != pid or (raw.get("space") or {}).get("key") != space
-                or raw.get("status", "current") != "current" or raw.get("type", "page") != target):
-            raise ValueError
+        raw = read_link(cfg, space, target, pid)
         if parent and parent not in [str(row["id"]) for row in raw.get("ancestors", [])]:
             sys.exit("This link is outside the intended parent. Confirm the hierarchy or use an independent scope.")
-    except Exception:
-        sys.exit("Cannot verify this resource. Check the link, space, current status and access. Settings unchanged.")
+    except Exception as error:
+        sys.exit(f"Confluence {target} check failed. {advice(error)} Settings unchanged.")
     return space, pid, raw.get("title") or target
 
 
