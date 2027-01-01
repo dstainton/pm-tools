@@ -528,7 +528,7 @@ def run(cfg, args):
     elif "error" in data:
         print(data["error"], file=sys.stderr)
     elif args.action == "status" or (args.action in ("sync", "refresh") and not _targets(args)
-                                    and any(s in knowledge.SOURCES for s in data.get("coverage", {}))):
+                                    and data.get("coverage")):
         from commands import knowledge_status
         knowledge_status.show(cfg, args, data)
     else:

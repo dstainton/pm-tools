@@ -84,14 +84,14 @@ def _collection_effects(original, text):
 
 
 def _save(path, original, text, args, preview, verified_env=None, entry=None, *,
-          decision="Save these personal settings on this device?"):
+          decision="Save these personal settings on this device?", edit=None, recheck=None):
     from core import vault
     proposed = yaml.safe_load(text)
     vault.check_edit(yaml.safe_load(original) if original else {}, proposed,
                      new_entry=entry[0] if entry else None)
     config.validate(config.apply_defaults(proposed))
     preview = [*preview, *_collection_effects(original, text)]
-    if not setup._confirm_write(args, list(map(_safe, preview)), decision=decision):
+    if not setup._confirm_write(args, list(map(_safe, preview)), decision=decision, edit=edit):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = None
@@ -105,6 +105,8 @@ def _save(path, original, text, args, preview, verified_env=None, entry=None, *,
             resources.editable(path)
             if _read(path) != original:
                 sys.exit("Settings changed during setup. Nothing saved. Review the file and try again.")
+            if recheck:
+                recheck()
             if verified_env and os.getenv(verified_env[0]) != verified_env[1]:
                 sys.exit("Credential changed. Retry sign-in before saving. Nothing saved.")
             if entry:
@@ -137,11 +139,16 @@ def _retry(message, choices):
     return maintenance.choose(message, choices)
 
 
-def _correct(prompt, check, initial=None):
+def _correct(prompt, check, initial=None, *, default=None):
     """Keep valid answers in the caller. Only request the failing field again."""
     from commands import credentials, maintenance
     while True:
-        answer = initial if initial is not None else setup._ask(prompt + "\n[Enter] alone cancels this step.\n")
+        if initial is not None:
+            answer = initial
+        elif default is not None:
+            answer = setup._ask(f"{prompt} [{_safe(default)}] ") or default
+        else:
+            answer = setup._ask(prompt + "\n[Enter] alone cancels this step.\n")
         if initial is None and (not answer or answer.casefold() == "q"):
             raise maintenance.Back
         try:
@@ -233,7 +240,7 @@ def _start(args, path, original):
             if _read(path) != original:
                 sys.exit("Settings changed. Reopen guided setup before signing in.")
             jira = dict(base_url=site, project=project, email=email, api_token=token)
-            progress.start(f"Checking Jira login and access to {project} at {site}")
+            progress.start(f"Checking Jira login and access to {project}")
             try:
                 user = sources.fetch_myself(jira)
                 credentials.check_identity(user, jira)
@@ -276,14 +283,22 @@ def _start(args, path, original):
     else:
         from core import vault
         jira["api_token"] = vault.reference()
-    from commands import preferences
     prior = yaml.safe_load(original) if original and not migrations.is_starter(original) else {}
     additions = {}
     if interactive:
         setup._explain(f"Sign-in worked. You have access to {project}. No settings saved yet.")
     if interactive and "learn_commands" not in prior:
-        additions["learn_commands"] = preferences.learning(connecting=True)
+        additions["learn_commands"] = True
 
+    while True:
+        try:
+            return _save_connection(path, original, args, prior, additions, jira, env, token)
+        except setup.ChangeReview:
+            additions["learn_commands"] = not additions["learn_commands"]
+
+
+def _save_connection(path, original, args, prior, additions, jira, env, token):
+    site, project = jira["base_url"], jira["project"]
     # Keep updates from supplying example field IDs for an unverified site.
     jira.update(story_points_field="", start_date_field="")
     if prior:
@@ -305,14 +320,17 @@ def _start(args, path, original):
     preview = [f"Jira: {site}", f"Project: {project}", "Save your sign-in email in settings (hidden here).",
                "Save the variable name only. Keep the token in the environment variable." if env else
                "Keep the token in the operating system credential store."]
+    edit = None
     if "learn_commands" in additions:
-        preview.append("Show commands in guided tasks." if additions["learn_commands"] else
-                       "Hide commands in guided tasks.")
+        show = additions["learn_commands"]
+        edit = "Hide commands" if show else "Show commands"
+        preview.append("Show the commands pm-tools runs for you. You do not need to type them."
+                       if show else "Hide commands. This does not change what runs.")
     if original is not None and not prior:
         preview.insert(0, "Replace the example settings and sample workstreams. Your inbox stays as it is.")
     preview.append("Jira stays unchanged. You choose separately whether to read issues for a report.")
     if _save(path, original, text, args, preview, verified_env=(env, token) if env else None,
-             entry=None if env else (("jira", "api_token"), token),
+             edit=edit, entry=None if env else (("jira", "api_token"), token),
              decision=f"Save this Jira connection for {project} on this device?"):
         setup._explain(f"Project saved. Jira access verified for {project}.")
         return text.encode("utf-8")
@@ -320,30 +338,10 @@ def _start(args, path, original):
 
 
 def _choose(question, choices, *, aliases=None):
-    """Numbered options keep source identifiers out of the questions."""
+    from commands import maintenance
     if not choices:
         sys.exit("No choices available. Check Jira components and project access.")
-    from commands import maintenance
-    setup._explain(question)
-    for i, (label, _) in enumerate(choices, 1):
-        setup._explain(f"  {i}. {_safe(label)}")
-        if i % 10 == 0 and i < len(choices):
-            answer = setup._ask("Choose a number, [Enter] for more or [Q] to cancel\n")
-            if answer:
-                break
-    else:
-        answer = setup._ask("Type a number or name. [Enter] cancels this step.\n")
-    while not answer.isdecimal() or len(answer) > 9 or not 1 <= int(answer) <= i:
-        matches = [value for label, value in choices if answer and
-                   (str(label).casefold() == answer.casefold() or
-                    isinstance(value, str) and value.casefold() == answer.casefold() or
-                    aliases and answer.casefold() in aliases.get(value, ()))]
-        if len(matches) == 1:
-            return matches[0]
-        if not answer or answer.casefold() == "q":
-            raise maintenance.Back
-        answer = setup._ask("Choose a listed number or press [Enter] to cancel this step.\n")
-    return choices[int(answer) - 1][1]
+    return maintenance.choose(question, choices, continuous=True, aliases=aliases, by_name=True)
 
 
 def _scope(cfg, product_only=False):
@@ -396,7 +394,7 @@ def _group(cfg, entry, project, settings):
     from commands import doctor
     mode = settings["by"]
     switch = mode == "component" and not cfg.get("workstreams") and not settings["child_component_wins"]
-    setup._explain("", f"Find issues for {entry['name']} in Jira project {project}",
+    setup._explain("", f"Choose issues in Jira project {project}",
                    "pm-tools will read Jira to count open matches. It will not edit any issues.")
     if settings["inherit_from_parent"]:
         setup._explain("If an Epic matches, its child issues can appear too, even without the same tag."
@@ -459,86 +457,165 @@ def _group(cfg, entry, project, settings):
             mode = "component"
 
 
-def _portfolio(text, cfg, kind):
-    from commands import products, workstreams
-    from core import workstreams as membership
+def _short_name(cfg, kind, value):
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", value):
+        sys.exit("Start the short name with a letter. Use letters, digits, hyphens, or underscores.")
+    if (kind == "product" and value.upper() == "UNASSIGNED" or
+            any(row["abbrev"].casefold() == value.casefold() for row in cfg.get(kind + "s") or [])):
+        sys.exit(f"That {kind} short name is reserved or already in use. Choose another.")
+    return value.upper()
 
-    if kind == "product":
-        setup._explain("", "Add a product for reporting",
-                       "A product groups workstreams. For example, Billing could include Invoices and Refunds.",
-                       "A product alone selects no issues. Add a workstream to see work in Today.")
-        example, code = "Billing", "BILL"
-    else:
-        setup._explain("", "Add a workstream for Today and reports",
-                       "A workstream is a group of Jira issues you want to follow together.",
-                       "Choose a familiar name, like Refunds for a team that handles refunds.",
-                       "You can make up this name. You will choose the Jira matching rule next.")
-        example, code = "Refunds", "REF"
-    key = kind + "s"
 
-    def short_name(value):
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", value):
-            sys.exit("Start the short name with a letter. Use letters, digits, hyphens, or underscores.")
-        if (kind == "product" and value.upper() == "UNASSIGNED" or
-                any(row["abbrev"].casefold() == value.casefold() for row in cfg.get(key) or [])):
-            sys.exit(f"That {kind} short name is reserved or already in use. Choose another.")
-        return value.upper()
-
-    name = _field(f"{kind.title()} name (example {example})")
-    setup._explain(f"Choose a short name for {name}. You will see it in reports and can use it in commands.",
-                   "Start with a letter. You can also use numbers, hyphens and underscores. No spaces.")
-    entry = {"name": name, "abbrev": _correct(f"{kind.title()} short name (example {code})", short_name)}
-    preview = [f"Add {kind}: {entry['name']} ({entry['abbrev']})"]
-    text = _list_block(text, key)
-    if kind == "product":
-        preview.append("This creates a local reporting group. Jira and existing workstreams stay unchanged.")
+def _save_product(path, original, args, cfg):
+    from commands import credentials, products
+    setup._explain("", "Add a product for reporting",
+                   "A product groups workstreams. For example, Billing could include Invoices and Refunds.",
+                   "A product alone selects no issues. Add a workstream to see work in Today.")
+    name = _field("Product name (example Billing)")
+    text = _list_block(original.decode("utf-8"), "products")
+    code = _suggest_names(cfg, name, "products")[1]
+    while True:
+        entry = dict(name=name, abbrev=code)
         updated = products.add_entry_to_text(text, entry)
+        _check_append(text, updated, "products", entry)
+        preview = [f"Add product: {name} ({code})",
+                   "This creates a local reporting group. Jira and existing workstreams stay unchanged."]
+        try:
+            saved = _save(path, original, updated, args, preview, edit="Edit short name",
+                          decision="Save this product for reports?")
+        except setup.ChangeReview:
+            code = _correct("Product short name (example BILL)",
+                            lambda value: _short_name(cfg, "product", value), default=code)
+            continue
+        if saved:
+            setup._explain(f"Settings saved. Added product {name} ({code}).")
+            if not cfg["workstreams"] and credentials.private():
+                return updated.encode()
+        return None
+
+
+def _suggest_names(cfg, value, key="workstreams"):
+    """Offer editable local labels. Never change the actual Jira match."""
+    rows = cfg.get(key) or []
+    titles = {row["name"].casefold() for row in rows}
+    codes = {row["abbrev"].upper() for row in rows}
+    title = _safe(value).strip() or "Workstream"
+    words = re.findall("[A-Za-z0-9]+", title)
+    base = ("".join(word[0] for word in words) if len(words) > 1 else title[:3]).upper()
+    base = re.sub("[^A-Z0-9]", "", base)[:8]
+    if not base or base[0].isdigit():
+        base = ("WS" if key == "workstreams" else "P") + base
+    name, code = title, base
+    i = 1
+    while name.casefold() in titles or code in codes:
+        i += 1
+        if name.casefold() in titles:
+            name = f"{title} {i}"
+        if code in codes:
+            code = f"{base}{i}"
+    return name, code
+
+
+def _workstream_rule(cfg, scope, project):
+    from commands import doctor
+    from core import workstreams
+    entry = dict(scope)
+    settings = workstreams.membership_settings(cfg)
+    mode, what, value = _group(cfg, entry, project, settings)
+    probe = dict(cfg, membership=dict(settings, by=mode))
+    query = _read_service(cfg, "Finding Jira issues that match this rule",
+                          lambda: doctor._membership_jql(probe, dict(entry)))
+    if not query:
+        sys.exit("Cannot verify workstream membership. Nothing saved.")
+    keys = _read_service(cfg, "Counting open issues in this workstream",
+                         lambda: sources.fetch_jira_keys(dict(cfg["jira"], _require_complete_keys=True), query))
+    count = len(set(keys))
+    preview = [f"Jira project {project}, {what}: {value}",
+               f"Matching open issues: {count}. Jira issues stay unchanged."]
+    if count:
+        preview.append("If the count looks wrong, choose [C] to change the rule.")
     else:
-        settings = membership.membership_settings(cfg)
-        _, product = _scope(cfg, product_only=True)
-        if product:
-            entry["product"] = product
-            product_name = setup._row(cfg, "product", product)["name"]
-            preview.append(f"Include in reports for {product_name} ({product}).")
-        else:
-            preview.append("Track separately, without a product.")
-        project = membership.project_of(cfg, entry)
+        preview.append("No open issues matched. Save only if you expect this workstream to be empty. [C] changes the rule.")
+    return entry, value, preview, mode != settings["by"]
+
+
+def _save_workstream(path, original, args, cfg):
+    from commands import maintenance, workstreams
+    from core import knowledge_sources, workstreams as membership
+    setup._explain("", "Add a workstream for Today and reports",
+                   "Choose the Jira issues to follow. You can edit the suggested name before saving.")
+    custom = None
+    product = None
+    choose_product = True
+    while True:
+        resources.check(path, cfg["_revision"])
+        if choose_product:
+            _, product = _scope(cfg, product_only=True)
+            choose_product = False
+            scope = {"product": product} if product else {}
+            project = membership.project_of(cfg, scope)
+            projects = [] if project else knowledge_sources.projects(cfg)
         if not project:
-            from core import knowledge_sources
-            from commands import maintenance
-            projects = knowledge_sources.projects(cfg)
             if not projects:
                 sys.exit("No project is available for this workstream. Check the Jira scope first.")
-            project = projects[0] if len(projects) == 1 else maintenance.choose(
-                "Which Jira project contains this workstream?", [(key, key) for key in projects])
-            entry["project"] = project
-        mode, what, value = _group(cfg, entry, project, settings)
-        if mode != settings["by"]:
+            try:
+                project = projects[0] if len(projects) == 1 else maintenance.choose(
+                    "Which Jira project contains this workstream?", [(key, key) for key in projects])
+            except maintenance.Back as stop:
+                if stop.args != ("back",) or not cfg.get("products"):
+                    raise
+                choose_product = True
+                continue
+            scope["project"] = project
+        try:
+            entry, value, details, switch = _workstream_rule(cfg, scope, project)
+        except maintenance.Back as stop:
+            if stop.args != ("back",):
+                raise
+            if len(projects) > 1:
+                project = None
+            elif cfg.get("products"):
+                choose_product = True
+            else:
+                raise
+            continue
+        text = _list_block(original.decode("utf-8"), "workstreams")
+        if switch:
             expected = yaml.safe_load(text)
             expected["membership"] = dict(expected.get("membership") or {}, by="label")
             text = config_edit.ensure_block(text, "membership")
             text, status = config_edit.set_scalar(text, "membership", "by", "label", replace={"component"})
             if status != "written" or yaml.safe_load(text) != expected:
                 sys.exit("Cannot safely change membership. Nothing saved.")
-            preview.append("Use labels for all workstreams in these settings.")
-        preview.append(f"Jira project {project}, {what}: {value}")
-        from commands import doctor
-        probe = dict(cfg, membership=dict(settings, by=mode))
-        query = _read_service(cfg, "Finding Jira issues that match this rule",
-                              lambda: doctor._membership_jql(probe, dict(entry)))
-        if not query:
-            sys.exit("Cannot verify workstream membership. Nothing saved.")
-        keys = _read_service(cfg, "Counting open issues in this workstream",
-                             lambda: sources.fetch_jira_keys(dict(cfg["jira"], _require_complete_keys=True), query))
-        count = len(set(keys))
-        preview.append(f"Matching open issues: {count}. Jira issues stay unchanged.")
-        if count:
-            preview.append("Does this count look right? If it seems too high or low, discard this change and check the rule.")
+            details.append("Use labels for all workstreams in these settings.")
+        if product:
+            product_name = setup._row(cfg, "product", product)["name"]
+            details.append(f"Include in reports for {product_name} ({product}).")
         else:
-            preview.append("No open issues matched. Save only if you expect this workstream to be empty.")
-        updated = workstreams.add_entry_to_text(text, entry)
-    _check_append(text, updated, key, entry)
-    return updated, preview, entry
+            details.append("Track separately, without a product.")
+        name, code = custom or _suggest_names(cfg, value)
+        while True:
+            entry.update(name=name, abbrev=code)
+            updated = workstreams.add_entry_to_text(text, entry)
+            _check_append(text, updated, "workstreams", entry)
+            try:
+                saved = _save(path, original, updated, args,
+                              [f"Add workstream: {name} ({code})", *details],
+                              edit={"c": "Change rule", "e": "Edit names"},
+                              decision="Save this rule for Today and reports?")
+            except setup.ChangeReview as change:
+                if change.args == ("c",):
+                    break
+                setup._explain("These names appear in reports. [Enter] keeps the value shown. [Q] cancels.")
+                name = _correct("Workstream name", _plain, default=name)
+                code = _correct("Short name for reports (example REF)",
+                                lambda val: _short_name(cfg, "workstream", val), default=code)
+                custom = name, code
+                continue
+            if saved:
+                setup._explain(f"Settings saved. Added workstream {name} ({code}).")
+                return updated.encode()
+            return None
 
 
 def _list_block(text, key):
@@ -644,7 +721,8 @@ def _documentation(text, cfg, kind):
                f"Use for {target}. No Confluence content will change."]
     if not (cfg.get("confluence") or {}).get("base_url"):
         preview.append("Save the Jira email for Confluence and reuse the approved sign-in.")
-    preview.append("After saving, you can choose whether to check all configured Confluence sources for local search.")
+    preview.append("Local search can copy pages below this link and their comments.")
+    preview.append("After saving, you can choose whether to check all configured Confluence locations.")
     if kind == "register":
         category = _choose("Which kind of entry should pm-tools look for in this register?", [("Risks", "risk"), ("Decisions", "decision"),
                                               ("Architecture decisions", "adr")])
@@ -668,7 +746,7 @@ def _documentation(text, cfg, kind):
         updated, _, _ = setup.apply_register(text, entry)
         _check_append(text, updated, "registers", entry)
         label = {"risk": "risks", "decision": "decisions", "adr": "architecture decisions"}[category]
-        return updated, preview + [f"Track {label} in {name}."]
+        return updated, preview + [f"Track {label} in {name}." + (" No visible entries." if not entries else "")]
     if scope:
         for field, value in (("confluence_space", space), ("confluence_page_id", page_id)):
             if row.get(field) == value:
@@ -691,22 +769,28 @@ def _points(text, cfg):
     from commands import doctor
     current = cfg["jira"].get("story_points_field")
     if current:
-        print("Story points already use", _safe(current), "Choose Repair access to check it. Nothing changed.")
+        setup._explain("Story points are already connected. Nothing changed.",
+                       "To check access, open guided Doctor and review Jira fields.")
         return
     setup._explain("Story points are your team's estimates of effort.",
-                   "Choose the numeric field you use in Jira. This applies to all configured projects.",
+                   "Open a Jira issue and find the estimate, for example Story points. This choice applies to all projects.",
                    "You can skip this if you do not use points or are unsure which field to choose.")
     fields = _read_service(cfg, "Looking for numeric story point fields in Jira",
                            lambda: sources.fetch_fields(cfg["jira"]))
     pattern = dict(doctor.FIELD_HINTS)["story_points_field"]
-    choices = [(f"{field['name']} ({field['id']})", field["id"]) for field in fields
-               if pattern.search(field.get("name") or "")
-               and (field.get("schema") or {}).get("type") == "number"
-               and re.fullmatch("customfield_[0-9]+", field.get("id") or "")]
+    candidates = [(field["name"], field["id"]) for field in fields
+                  if pattern.search(field.get("name") or "")
+                  and (field.get("schema") or {}).get("type") == "number"
+                  and re.fullmatch("customfield_[0-9]+", field.get("id") or "")]
+    names = [name.casefold() for name, _ in candidates]
+    choices = [(name if names.count(name.casefold()) == 1 else f"{name} ({key})", key)
+               for name, key in candidates]
     if not choices:
-        print("No matching numeric field. Nothing saved. Confirm the field name and ID with your Jira administrator.")
+        setup._explain("No matching numeric field. Nothing saved. You can use Today without estimates.",
+                       "If your team uses points, check the field name with them.")
         return
-    field = _choose("Choose the field your team uses. If unsure, press [Enter] to stop.", choices)
+    field = choices[0][1] if len(choices) == 1 else _choose(
+        "Choose the field your team uses. If unsure, press [Enter] to stop.", choices)
     updated, status = config_edit.set_jira_field_if_blank(text, "story_points_field", field)
     expected = yaml.safe_load(text)
     expected["jira"]["story_points_field"] = field
@@ -721,7 +805,7 @@ def _role(text, cfg, audience=False):
     from core import config_template as ct
     from commands.tasks import AUDIENCES
     setup._explain("Choose the default style for help and reports. This sends no reports.",
-                   "Your working role in the task menu stays the same.")
+                   "For example, Leadership gives a decision summary. Your working role in the task menu stays the same.")
     role = (_choose("Who usually reads your updates?", [(v, k) for k, v in AUDIENCES.items()])
             if audience else _choose("Which style should pm-tools use? Current setting: " +
                                      AUDIENCES.get(cfg.get("role"), "automatic"), [
@@ -744,7 +828,8 @@ def _more():
                ("Choose default help and report style", "role"),
                ("Review automatic knowledge refresh times", "timer"),
                ("Connect Jira story points", "points")]
-    return maintenance.choose("Optional setup. Choose what to review.", options, finish="finish setup")
+    return maintenance.choose("Optional setup. Choose what to review.", options, by_name=True,
+                              finish="finish setup. [B] returns to setup and [Q] cancels")
 
 
 def _report(cfg, *args):
@@ -788,12 +873,14 @@ def _assessment(cfg):
         if _report(cfg, "assess", *(["--project=" + project] if project else [])):
             setup._explain("Report saved. Use it to discuss any flagged issues with your team.")
     else:
-        setup._explain("Assessment skipped. To run it later, press [M] in setup and choose Assess the project.")
+        setup._explain("Assessment skipped. To run it later, press [A] in setup.")
 
 
 def _refine(args, path, original, kind=None, *, onboarding=False):
+    first = True
     while True:
-        saved = _step(args, path, original, kind, onboarding)
+        saved = _step(args, path, original, kind, onboarding, first=first)
+        first = False
         if not isinstance(saved, bytes):
             return
         original = saved
@@ -801,7 +888,7 @@ def _refine(args, path, original, kind=None, *, onboarding=False):
         onboarding = False
 
 
-def _step(args, path, original, kind, onboarding):
+def _step(args, path, original, kind, onboarding, *, first=True):
     from commands import credentials, maintenance
     if args.yes or not setup._tty() or (args.project_url and not onboarding and kind is None):
         sys.exit("Settings already exist. Run pm setup --guided interactively to add a scope.")
@@ -817,44 +904,78 @@ def _step(args, path, original, kind, onboarding):
         sys.exit("Settings changed. Reopen guided setup before continuing.")
     if not (cfg.get("jira") or {}).get("base_url"):
         sys.exit("Set up Jira before adding a scope. Nothing saved.")
+    if kind is not None:
+        return _dispatch(args, path, original, cfg, kind, selecting=False)
+
+    optional = False
+    brief = first and not cfg["workstreams"] and not cfg.get("products")
+    while True:
+        resources.check(path, cfg["_revision"])
+        if not optional:
+            kind = _setup_menu(cfg, brief)
+            brief = False
+            optional = kind == "more"
+        if optional:
+            try:
+                kind = _more()
+            except maintenance.Back as stop:
+                if stop.args != ("back",):
+                    raise
+                optional = False
+                continue
+        try:
+            return _dispatch(args, path, original, cfg, kind, selecting=True)
+        except maintenance.Back as stop:
+            if stop.args != ("back",):
+                raise
+            setup._explain("Back to optional setup." if optional else "Back to setup.")
+
+
+def _setup_menu(cfg, brief):
+    from commands import maintenance
     from core import knowledge_sources
     projects = ", ".join(knowledge_sources.projects(cfg)) or "saved queries"
-    selecting = kind is None
-    if selecting:
-        if onboarding:
-            _assessment(cfg)
-        products = cfg.get("products") or []
-        streams = cfg["workstreams"]
-        setup._explain("", f"Jira scope: {projects}",
-                       f"Saved here  {len(products)} product{'s' if len(products) != 1 else ''}"
-                       f" and {len(streams)} workstream{'s' if len(streams) != 1 else ''}")
-        if products:
-            recent = ", ".join(f"{p['name']} ({p['abbrev']})" for p in products[-3:])
-            setup._explain(("Last three products  " if len(products) > 3 else "Products  ") + recent)
-        if not streams:
-            setup._explain("To see a daily list of work in Today, choose Add a workstream.",
-                           "Products are optional. They group workstreams in reports.")
-        else:
-            setup._explain("Choose Check workstream membership to see how many issues match each rule.")
-        kind = maintenance.choose("What would you like to do next?", [
-            ("Add a product for reporting", "product"), ("Add a workstream for Today", "workstream"),
-            ("Connect a Confluence page or folder", "page"), ("Add a decision or risk register", "register"),
-            ("Check workstream membership against Jira", "membership"),
-            ("More options for AI, folders, search, report style, schedules and estimates", "more"),
-            ("Choose your usual working role for the task menu", "working"),
-            ("Assess the project and save a report", "assessment"),
-            ("Open Today", "today")], sign_in=True, finish="finish setup and keep your saved settings")
-    if kind == "more":
-        kind = _more()
+    products = cfg.get("products") or []
+    streams = cfg["workstreams"]
+    setup._explain("", f"Jira scope: {projects}",
+                   f"Saved here  {len(products)} product{'s' if len(products) != 1 else ''}"
+                   f" and {len(streams)} workstream{'s' if len(streams) != 1 else ''}")
+    if products:
+        recent = ", ".join(f"{p['name']} ({p['abbrev']})" for p in products[-3:])
+        setup._explain(("Last three products  " if len(products) > 3 else "Products  ") + recent)
+    if not streams:
+        setup._explain("A workstream groups Jira issues for Today. Products are optional.")
+    else:
+        setup._explain("Choose 9 to open Today or 5 to check which issues match your workstreams.")
+    title = "What would you like to do next?" if streams else "For a daily list, start with 1."
+    return maintenance.choose(title, [
+        ("Add a workstream for Today", "workstream"), ("Add a product for reporting", "product"),
+        ("Connect a Confluence page or folder", "page"), ("Add a decision or risk register", "register"),
+        ("Check workstream membership against Jira", "membership"),
+        ("More options for folders, search, AI, reports, schedules and estimates", "more"),
+        ("Choose your usual working role for the task menu", "working"),
+        ("Assess the project and save a report", "assessment"),
+        ("Open Today", "today")], sign_in=True, continuous=True, shortcuts={"a": "assessment"},
+        finish="finish setup and keep your saved settings",
+        overview=("  [A] Assess the whole project and save a report",
+                  "  [M] All setup tasks, including products and documents") if brief else None)
+
+
+def _dispatch(args, path, original, cfg, kind, *, selecting):
+    from commands import credentials, maintenance
+    from core import knowledge_sources
+    if kind == "today" and not cfg["workstreams"]:
+        setup._explain("Today needs a workstream. Choose the issues to follow now. Jira stays unchanged.")
+        kind = "workstream"
     resources.check(path, cfg["_revision"])
     if selecting and kind in ("product", "workstream", "page", "register", "model", "role", "points", "wiki"):
         saved = maintenance.invoke(cfg, "setup", "--change", kind)
-        if kind == "workstream" and saved:
+        if kind == "workstream" and saved and credentials.private():
             current = credentials.load(path, expected=hashlib.sha256(saved).hexdigest(),
                                        resume_read=True, services=("jira",))
-            if _today(current) is not False:
+            if current is None or _today(current) is not False:
                 return
-        return saved
+        return saved if credentials.private() else None
     text = original.decode("utf-8")
     if kind == "wiki":
         from commands import wiki_setup
@@ -863,13 +984,11 @@ def _step(args, path, original, kind, onboarding):
         _assessment(cfg)
         return original
     if kind == "today":
-        if cfg["workstreams"]:
-            if _today(cfg) is False:
-                return original
-        else:
-            setup._explain("Today needs a workstream. Reopen setup to add one or assess the whole project.")
+        if _today(cfg) is False:
+            return original
         return
     if kind == "working":
+        setup._explain("Your role puts relevant tasks first. It leaves your report audience unchanged.")
         return maintenance.invoke(cfg, "role", "--usual")
     if kind == "membership":
         if not cfg["workstreams"]:
@@ -880,9 +999,11 @@ def _step(args, path, original, kind, onboarding):
                        "Compare the counts with your Jira project. A number after ~ is an estimate.")
         return maintenance.invoke(cfg, "workstreams", "check")
     entry = verified_env = None
-    if kind in ("product", "workstream"):
-        updated, preview, added = _portfolio(text, cfg, kind)
-    elif kind in ("role", "audience"):
+    if kind == "workstream":
+        return _save_workstream(path, original, args, cfg)
+    if kind == "product":
+        return _save_product(path, original, args, cfg)
+    if kind in ("role", "audience"):
         updated, preview = _role(text, cfg, kind == "audience")
     elif kind == "points":
         result = _points(text, cfg)
@@ -907,6 +1028,7 @@ def _step(args, path, original, kind, onboarding):
         text = text.replace("\r\n", "\n")
         updated = setup._discover_models(text, True, guided=True, path=path)
         if updated == text:
+            setup._explain("Local AI settings unchanged.")
             return
         from core import vault
         vault.check_edit(yaml.safe_load(text), yaml.safe_load(updated))
@@ -915,17 +1037,14 @@ def _step(args, path, original, kind, onboarding):
         print("Model settings saved.")
         return
     elif kind == "verify":
-        from core import knowledge_sources
-        setup._explain("Choose one source to review. You will confirm before pm-tools copies its contents.")
-        source = maintenance.choose("Which source do you want to check for local search?",
-                                    [(maintenance.source_name(s), s) for s in knowledge_sources.configured(cfg)])
+        sources = [(maintenance.source_name(s), s) for s in knowledge_sources.configured(cfg)]
+        source = sources[0][1] if len(sources) == 1 else maintenance.choose(
+            "Which source do you want to check for local search?", sources)
         resources.check(path, cfg["_revision"])
         return maintenance.finish_check(maintenance.verify(cfg, source))
     else:
         return maintenance.action(cfg, kind, [], {})
     decision = {
-        "product": "Save this product for reports?",
-        "workstream": "Save this rule for Today and reports?",
         "role": "Save this default style?",
         "audience": "Save this default audience for reports?",
         "points": "Use this field for estimates across all configured Jira projects?",
@@ -933,28 +1052,21 @@ def _step(args, path, original, kind, onboarding):
         "register": "Save this Confluence connection and register?",
     }[kind]
     if _save(path, original, updated, args, preview, verified_env=verified_env, entry=entry, decision=decision):
-        if kind in ("product", "workstream"):
-            setup._explain(f"Settings saved. Added {kind} {added['name']} ({added['abbrev']}).")
-        else:
-            setup._explain("Settings saved.", preview[-1] if kind in ("role", "audience", "register") else preview[0])
-        revision = hashlib.sha256(updated.encode()).hexdigest()
         if kind in ("page", "register"):
-            maintenance.after_save(cfg, revision, "confluence")
-        elif kind == "product" and not cfg["workstreams"] and credentials.private():
-            return updated.encode()
-        elif kind == "workstream" and credentials.private():
-            return updated.encode()
+            setup._explain("Location saved. No scan started.", preview[-1] if kind == "register" else preview[0])
+            maintenance.after_save(cfg, hashlib.sha256(updated.encode()).hexdigest(), "confluence")
+        else:
+            setup._explain("Settings saved.", preview[-1] if kind in ("role", "audience") else preview[0])
 
 
 def _today(cfg):
     from commands import maintenance
     setup._explain("Today reads current work for all configured workstreams.",
-                   "It can also show configured Confluence registers and a summary of your private inbox.",
-                   "An issue can match several workstreams or none. Check unexpected counts in Jira.",
+                   "It can include Confluence registers and a summary of your private inbox.",
                    "Opening Today replaces your saved daily list. Jira issues and inbox notes stay unchanged.")
     if maintenance.consent("Read Jira and replace the daily list now?"):
         return _report(cfg, "today", "--plain")
-    setup._explain("Today was skipped. Your saved workstreams are ready for the next visit.")
+    setup._explain("Today was skipped. Your saved workstreams are ready for the next visit. Choose Open Today in setup.")
 
 
 def _perspective(path, original, args):
@@ -1002,6 +1114,8 @@ def run(args, dest):
             raise
         if stop.args == ("leave",):
             setup._explain("Setup closed. Your saved settings are still available.")
+        elif stop.args == ("back",):
+            setup._explain("Setup closed. Earlier saves are safe.")
         elif not stop.args:
             setup._explain("Cancelled this step. No further changes made.",
                            "Earlier saves are safe. Reopen setup to continue.")

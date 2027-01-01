@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
+import wcwidth
+
 import pm
 from commands import guided
 from core import config, migrations
@@ -17,7 +19,7 @@ class Terminal(StringIO):
 
 
 class FirstSession(CliTestCase):
-    login = ["https://example.atlassian.net/browse/APS-10", "y", "pm@example.com", "APP_TOKEN", "", "y"]
+    login = ["https://example.atlassian.net/browse/APS-10", "y", "pm@example.com", "APP_TOKEN", "y"]
 
     def setUp(self):
         super().setUp()
@@ -44,7 +46,7 @@ class FirstSession(CliTestCase):
         self.assertNotIn("private-fixture", self.output.getvalue())
         self.assertEqual(ask.call_count, len(answers))
 
-    def test_first_time_prompts_and_return_after_stopping_at_workstream_name(self):
+    def test_first_time_prompts_and_return_after_stopping_before_component_selection(self):
         self.path.parent.mkdir()
         inbox = self.path.with_name("inbox.json")
         inbox.write_bytes(b'{"notes": []}')
@@ -60,7 +62,7 @@ class FirstSession(CliTestCase):
                 self.output.truncate()
                 answers = ["https://example.atlassian.net/wiki/spaces/DOC/pages/123/PrivateTitle",
                            "https://example.atlassian.net/wiki/x/PrivateShare",
-                           *self.login, "", "1", "Billing", "bill", "y", "2", ""]
+                           *self.login, "2", "Billing", "c", "bill", "y", "1", "q"]
                 with patch("builtins.input", side_effect=answers) as ask:
                     pm._main(["setup", "--guided"])
                 self.assertEqual(ask.call_count, len(answers))
@@ -77,7 +79,7 @@ class FirstSession(CliTestCase):
                 self.assertIn("Never paste a token at this visible prompt", output)
                 self.assertIn("You do not need to type them", output)
                 self.assertLess(output.index("Sign-in worked"), output.index("Save this Jira connection"))
-                self.assertLess(output.index("Project saved"), output.index("Optional backlog assessment"))
+                self.assertLess(output.index("Project saved"), output.index("Assess the whole project"))
                 self.assertNotIn("Recheck or stop", output)
                 self.assertNotIn("Local search", output.split("Project saved")[0])
                 self.assertIn("Added product Billing (BILL)", output)
@@ -87,7 +89,7 @@ class FirstSession(CliTestCase):
 
                 self.output.seek(0)
                 self.output.truncate()
-                with patch("builtins.input", side_effect=["2", "Refunds", "ref", "Billing", "1", "y", ""]):
+                with patch("builtins.input", side_effect=["1", "Billing", "1", "y", ""]):
                     pm._main(["setup", "--guided"])
                 login.assert_called_once()
                 components.assert_called_once()
@@ -109,7 +111,7 @@ class FirstSession(CliTestCase):
     def test_decline_retry_then_group_through_today(self):
         import requests
         with patch("core.dispositions.resolve", side_effect=requests.ConnectionError()) as read:
-            self.guide(*self.login, "y", "", "2", "Routing", "rt", "1", "y", "y")
+            self.guide(*self.login, "a", "y", "", "1", "1", "e", "Routing", "rt", "y", "y")
         read.assert_called_once()
         self.assertIn("Actions saved", self.output.getvalue())
         self.assertEqual(len(config.load_config(self.path)["workstreams"]), 1)
@@ -124,7 +126,7 @@ class FirstSession(CliTestCase):
             return original(*args, **kwargs)
 
         with patch("commands.today.run_today", side_effect=retry) as read:
-            self.guide(*self.login, "", "2", "Routing", "rt", "1", "y", "y", "", "today", "y")
+            self.guide(*self.login, "1", "1", "e", "Routing", "rt", "y", "y", "", "today", "y")
         self.assertEqual(read.call_count, 2)
         self.assertEqual(len(config.load_config(self.path)["workstreams"]), 1)
         self.assertIn("Actions saved", self.output.getvalue())
@@ -138,7 +140,7 @@ class FirstSession(CliTestCase):
             return original(*args, **kwargs)
 
         with patch("core.dispositions.resolve", side_effect=retry) as read:
-            self.guide(*self.login, "y", "y", "q")
+            self.guide(*self.login, "a", "y", "y", "q")
         self.assertEqual(read.call_count, 2)
         self.assertIn("Detailed report", self.output.getvalue())
         self.assertNotIn("replaces today's assessment", self.output.getvalue())
@@ -147,21 +149,23 @@ class FirstSession(CliTestCase):
 
     def test_one_command_through_today(self):
         with patch("core.local_models.probe") as probe:
-            self.guide(*self.login, "y", "1", "Juniper", "jun", "y",
-                       "2", "Routing", "rt", "2", "1", "y", "y")
+            self.guide(*self.login, "a", "y", "2", "Juniper", "y",
+                       "1", "2", "1", "e", "Routing", "rt", "y", "y")
         probe.assert_not_called()
-        result = self.output.getvalue()
+        result = wcwidth.strip_sequences(self.output.getvalue())
         self.assertLess(result.index("Backlog assessment"), result.index("Matching open issues"))
+        self.assertIn("2. Add a product for reporting", result.partition("Report saved.")[2].partition("Juniper")[0])
+        self.assertIn("1. Add a workstream for Today", result.partition("Added product")[2].partition("Choose issues in Jira")[0])
         self.assertEqual(config.load_config(self.path)["workstreams"][0]["product"], "JUN")
         self.assertTrue(self.path.with_name("today.json").exists())
 
     def test_independent_steps_through_today(self):
         with patch("core.local_models.probe") as probe:
-            self.guide(*self.login, "", "")
+            self.guide(*self.login, "")
             self.assertNotIn("Backlog assessment", self.output.getvalue())
             pm._main(["--config", str(self.path), "assess"])
-            self.guide("1", "Juniper", "jun", "y", "")
-            self.guide("2", "Routing", "rt", "2", "1", "y", "")
+            self.guide("2", "Juniper", "y", "")
+            self.guide("1", "2", "1", "e", "Routing", "rt", "y", "")
             self.assertFalse(self.path.with_name("today.json").exists())
             pm._main(["--config", str(self.path), "today"])
             probe.assert_not_called()
@@ -190,12 +194,12 @@ class FirstSession(CliTestCase):
             self.guide(self.login[0], "c", *self.login[:-1])
         project.assert_not_called()
         with patch("core.sources.fetch_myself", return_value={"accountId": "u", "active": False}):
-            self.guide(*self.login[:-2], "")
+            self.guide(*self.login[:-1], "")
         self.assertIn("Sign-in failed", self.output.getvalue())
         self.assertFalse(self.path.exists())
 
     def test_crlf_profile_can_approve_local_model(self):
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         self.path.write_bytes(self.path.read_bytes().replace(b"\n", b"\r\n"))
         provider = dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["local"])
         with patch("core.local_models.probe", return_value=[provider]):
@@ -203,24 +207,24 @@ class FirstSession(CliTestCase):
         self.assertEqual(config.load_config(self.path)["model"]["name"], "local")
 
     def test_resume_after_product_without_repeating_login(self):
-        self.guide(*self.login, "", "")
-        self.guide("1", "Juniper", "jun", "y", "")
+        self.guide(*self.login, "")
+        self.guide("2", "Juniper", "y", "")
         with self.assertRaisesRegex(SystemExit, "Earlier approved"):
             self.guide(KeyboardInterrupt)
         with patch("core.sources.fetch_myself") as login:
-            self.guide("2", "Routing", "rt", "2", "1", "y", "")
+            self.guide("1", "2", "1", "e", "Routing", "rt", "y", "")
             login.assert_not_called()
         self.assertEqual(len(config.load_config(self.path)["products"]), 1)
         self.guide("5")
         self.assertFalse(self.path.with_name("today.json").exists())
 
     def test_no_components_and_unknown_label(self):
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         original = self.path.read_bytes()
         with patch("core.sources.fetch_project_components", return_value=[]):
-            self.guide("2", "Routing", "rt", "1", "missing", "")
+            self.guide("1", "1", "missing", "")
             self.assertEqual(self.path.read_bytes(), original)
-            self.guide("2", "Routing", "rt", "1", "missing", "1", "partner-visible", "y", "")
+            self.guide("1", "1", "missing", "1", "partner-visible", "y", "")
             self.assertIn("No open issues matched", self.output.getvalue())
             self.assertIn("Use labels for all workstreams", self.output.getvalue())
         self.assertEqual(config.load_config(self.path)["membership"]["by"], "label")
@@ -232,7 +236,7 @@ class FirstSession(CliTestCase):
         self.assertIn("Matching open issues:", self.output.getvalue())
 
     def test_membership_check_explains_why_a_product_alone_is_not_enough(self):
-        self.guide(*self.login, "", "1", "Billing", "bill", "y", "")
+        self.guide(*self.login, "2", "Billing", "c", "bill", "y", "")
         with patch("commands.workstreams.run") as check:
             self.guide("5", "")
         check.assert_not_called()
@@ -240,10 +244,10 @@ class FirstSession(CliTestCase):
         self.assertIn("Setup closed", self.output.getvalue())
 
     def test_decline_empty_component_keeps_earlier_settings(self):
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         previous = self.path.read_bytes()
         with patch("core.sources.fetch_jira_keys", return_value=[]):
-            self.guide("2", "Returns", "ret", "1", "")
+            self.guide("1", "1", "e", "Returns", "ret", "")
         output = " ".join(self.output.getvalue().split())
         self.assertIn("Matching open issues: 0", output)
         self.assertIn("Save only if you expect this workstream to be empty", output)
@@ -251,14 +255,14 @@ class FirstSession(CliTestCase):
         self.assertFalse(self.path.with_name("today.json").exists())
 
     def test_configured_field_value_retry_preserves_workstream(self):
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         with self.path.open("a", encoding="utf-8") as profile:
             profile.write("membership: {by: field, field: Team}\n")
         def matching(jira, query, *args, **kwargs):
             return ["APS-10"] if "Juniper" in query else []
 
         with patch("core.sources.fetch_jira_keys", side_effect=matching):
-            self.guide("2", "Routing", "rt", "Typo", "1", "Juniper", "y", "")
+            self.guide("1", "Typo", "1", "Juniper", "e", "Routing", "rt", "y", "")
         entry = config.load_config(self.path)["workstreams"][0]
         self.assertEqual(entry["field_values"], ["Juniper"])
         self.assertEqual(entry["name"], "Routing")
@@ -280,11 +284,11 @@ class FirstSession(CliTestCase):
                       side_effect=[requests.ConnectionError(), ["Secure Data Exchange"]]):
             self.guide("not-a-link", "https://example.atlassian.net/boards/1", self.login[0], "y",
                        "typo", self.login[2], "UNKNOWN_TEST_KEY", "APP_TOKEN", "1", "1", "APP_TOKEN",
-                       "", "y", "", "")
+                       "y", "")
             pm._main(["--config", str(self.path), "assess"])
-            self.guide("unknown", "1", "Juniper", "7", "jun", "y", "")
-            self.guide("1", "Second", "jun", "sec", "y", "")
-            self.guide("2", "Routing", "rt", "99", "2", "1", "99", "1", "y", "")
+            self.guide("unknown", "2", "Juniper", "c", "7", "jun", "y", "")
+            self.guide("2", "Second", "c", "jun", "sec", "y", "")
+            self.guide("1", "99", "2", "1", "99", "1", "e", "Routing", "rt", "y", "")
             self.assertEqual(calls, [self.login[2]] * 3)
             pm._main(["--config", str(self.path), "today"])
         cfg = config.load_config(self.path)
@@ -298,13 +302,13 @@ class FirstSession(CliTestCase):
 
     def test_switch_back_from_unmatched_label_and_resume_after_cancellation(self):
         with patch("core.sources.fetch_project_components", return_value=["Secure Data Exchange"]):
-            self.guide(*self.login, "", "")
-            self.guide("2", "Routing", "rt", "2", "no-match", "2", "1", "y", "")
+            self.guide(*self.login, "")
+            self.guide("1", "2", "no-match", "2", "1", "e", "Routing", "rt", "y", "")
         cfg = config.load_config(self.path)
         self.assertTrue(cfg["workstreams"][0]["components"])
         self.assertNotIn("labels", cfg["workstreams"][0])
         before = self.path.read_bytes()
-        self.guide("2", "Second", "RT", "other", "")
+        self.guide("1", "1", "e", "Second", "RT", "other", "")
         self.guide("6", "4", "")
         self.assertEqual(self.path.read_bytes(), before)
 
@@ -313,7 +317,7 @@ class FirstSession(CliTestCase):
         site = "https://example.atlassian.net"
         page = {"id": "12", "space": {"key": "DOC"}}
         with patch("commands.setup._ask", side_effect=[
-                *self.login, "", "", "4", "https://other.atlassian.net/wiki/spaces/DOC/pages/11",
+                *self.login, "", "4", "https://other.atlassian.net/wiki/spaces/DOC/pages/11",
                 site + "/wiki/spaces/DOC/pages/11", "y", "2", site + "/wiki/spaces/DOC/pages/12",
                 "9", "2", "Approvals", "1", "y", ""]), \
                 patch.object(sources, "fetch_myself", return_value={"accountId": "u"}), \
@@ -330,16 +334,18 @@ class FirstSession(CliTestCase):
         self.assertIn("Access confirmed for item 12 in space DOC", output)
         self.assertIn("No visible entries", output)
         self.assertIn("Track decisions in Approvals", output)
+        self.assertLess(output.index("pages below this link and their comments"),
+                        output.index("Save this Confluence connection and register?"))
         self.assertEqual([c.args[1] for c in read.call_args_list], ["11", "12"])
         self.assertEqual(config.load_config(self.path)["registers"][0]["name"], "Approvals")
 
     def test_folder_decline_reports_one_clear_outcome_and_does_not_scan(self):
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         folder = Path(self.dir, "Billing plans")
         folder.mkdir()
         original = self.path.read_bytes()
         with patch("commands.maintenance.verify") as verify:
-            self.guide("6", "2", "1", str(folder), "", "", "")
+            self.guide("6", "2", str(folder), "")
         verify.assert_not_called()
         self.assertEqual(self.path.read_bytes(), original)
         output = self.output.getvalue()
@@ -348,7 +354,7 @@ class FirstSession(CliTestCase):
         self.assertIn("Nothing was written", output)
 
     def test_optional_server_rescan_and_field_cancellation(self):
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         before = self.path.read_bytes()
         provider = dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["local"])
         with patch("core.local_models.probe", side_effect=[[], [provider]]) as probe, \
@@ -378,8 +384,8 @@ class FirstSession(CliTestCase):
         self.assertFalse(self.path.exists())
 
     def test_changed_during_membership_approval(self):
-        self.guide(*self.login, "", "")
-        answers = iter(["1", "Juniper", "jun", "y"])
+        self.guide(*self.login, "")
+        answers = iter(["2", "Juniper", "y"])
 
         def choose(prompt):
             if "Save changes" in prompt:
@@ -398,11 +404,11 @@ class FirstSession(CliTestCase):
         before = self.path.read_bytes()
         self.guide(self.login[0], "n")
         self.assertEqual(before, self.path.read_bytes())
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         self.assertEqual(config.load_config(self.path)["workstreams"], [])
 
     def test_missing_model_key_cannot_break_a_working_profile(self):
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         before = self.path.read_bytes()
         found = [dict(name="Ollama", endpoint="http://127.0.0.1:11434/v1", models=["qwen3.5:4b"])]
         with patch("core.local_models.probe", return_value=found):
@@ -417,7 +423,7 @@ class FirstSession(CliTestCase):
         store.set_password.side_effect = lambda key, account, value: secrets.update({key: value})
         store.get_password.side_effect = lambda key, account: secrets.get(key)
         with patch("core.vault.backend", return_value=store), patch("webbrowser.open") as browser, patch("getpass.getpass", return_value="private-fixture") as paste, \
-                patch("commands.setup._ask", side_effect=[*self.login[:3], "", "", "y"]), \
+                patch("commands.setup._ask", side_effect=[*self.login[:3], "", "y"]), \
                 patch("core.sources.fetch_project", return_value={"key": "APS"}), \
                 patch("core.sources.fetch_myself", return_value={"accountId": "test"}):
             pm._main(["setup", "--section", "jira"])
@@ -433,7 +439,7 @@ class FirstSession(CliTestCase):
 
     def test_optional_cancel_and_timeout_preserves_credentials(self):
         import requests
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         self.guide("6", "")
         pm._main(["--config", str(self.path), "assess"])
         self.assertIn("Backlog assessment", self.output.getvalue())
@@ -447,8 +453,8 @@ class FirstSession(CliTestCase):
         self.assertEqual(before, self.path.read_bytes())
 
     def test_estimates_need_an_approved_mapping(self):
-        self.guide(*self.login, "", "")
-        self.guide("2", "Routing", "rt", "1", "y", "")
+        self.guide(*self.login, "")
+        self.guide("1", "1", "e", "Routing", "rt", "y", "")
         pm._main(["--config", str(self.path), "lint"])
         pm._main(["--config", str(self.path), "ready", "--plan"])
         pm._main(["--config", str(self.path), "report", "--facts"])
@@ -469,9 +475,9 @@ class FirstSession(CliTestCase):
         self.assertIn("Point totals unverified", self.output.getvalue())
         self.assertNotIn("No story-point estimate", self.output.getvalue())
         before = self.path.read_bytes()
-        self.guide("6", "6", "1", "")
+        self.guide("6", "6", "")
         self.assertEqual(self.path.read_bytes(), before)
-        self.guide("6", "6", "1", "y")
+        self.guide("6", "6", "y")
         self.assertEqual(config.load_config(self.path)["jira"]["story_points_field"], "customfield_10016")
         self.output.seek(0)
         self.output.truncate()
@@ -482,8 +488,8 @@ class FirstSession(CliTestCase):
 
     def test_developer_opens_assigned_work_directly(self):
         from tests import fake_jira
-        self.guide(*self.login, "", "")
-        self.guide("2", "Routing", "rt", "1", "y", "")
+        self.guide(*self.login, "")
+        self.guide("1", "1", "e", "Routing", "rt", "y", "")
         issue = next(i for i in fake_jira._Handler.backlog if i["key"] == "APS-10")
         with patch.dict(issue, assignee="Test PM"), patch("commands.setup._ask", side_effect=AssertionError):
             pm._main(["--config", str(self.path), "me"])
@@ -491,7 +497,7 @@ class FirstSession(CliTestCase):
         self.assertNotIn("APS-11", self.output.getvalue())
 
     def test_optional_tools_are_separate(self):
-        self.guide(*self.login, "", "")
+        self.guide(*self.login, "")
         self.guide("6", "4", "2", "y")
         self.assertEqual(config.load_config(self.path)["role"], "analyst")
         found = [dict(name="Lemonade", endpoint="http://127.0.0.1:13305/v1", api_key="",
@@ -505,5 +511,216 @@ class FirstSession(CliTestCase):
             self.assertTrue(config.load_config(self.path)["knowledge"]["allow_embeddings"])
             pull.assert_not_called()
         with patch("core.knowledge.refresh") as refresh:
-            self.guide("6", "3", "1", "")
+            self.guide("6", "3", "")
             refresh.assert_not_called()
+
+    def test_first_today_in_nine_replies_without_an_assessment_or_guessed_scope(self):
+        answers = [*self.login, "1", "1", "y", "y"]
+        self.assertEqual(len(answers), 9)
+        with patch("commands.assess.run") as assessment, patch("core.knowledge.refresh") as scan:
+            self.guide(*answers)
+        assessment.assert_not_called()
+        scan.assert_not_called()
+        cfg = config.load_config(self.path)
+        self.assertTrue(cfg["learn_commands"])
+        group, = cfg["workstreams"]
+        self.assertEqual(group["components"], ["Secure Data Exchange"])
+        self.assertEqual(group["name"], "Secure Data Exchange")
+        self.assertEqual(group["abbrev"], "SDE")
+        self.assertTrue(self.path.with_name("today.json").exists())
+        text = " ".join(self.output.getvalue().split())
+        self.assertIn("For a daily list, start with 1", text)
+        self.assertNotIn("Would you like to learn", text)
+        self.assertNotIn("Optional backlog assessment", text)
+        self.assertIn("STATUS TODAY", text)
+
+    def test_wrong_count_corrected_without_losing_custom_names_or_approving_today(self):
+        self.guide(*self.login, "")
+        with patch("core.sources.fetch_project_components", return_value=["Old", "New"]), \
+                patch("commands.doctor._membership_jql", return_value="project = APS"), \
+                patch("core.sources.fetch_jira_keys", side_effect=[[], ["APS-1"]]) as count, \
+                patch("commands.today.run_today") as read:
+            self.guide("today", "1", "e", "My group", "mg", "c", "2", "y", "")
+        self.assertEqual(count.call_count, 2)
+        read.assert_not_called()
+        group, = config.load_config(self.path)["workstreams"]
+        self.assertEqual((group["components"], group["name"], group["abbrev"]), (["New"], "My group", "MG"))
+        self.assertIn("No open issues matched", self.output.getvalue())
+        self.assertIn("Matching open issues: 1", self.output.getvalue())
+
+    def test_filter_paging_retains_original_component_numbers_and_avoids_duplicate_codes(self):
+        self.guide(*self.login, "")
+        names = [f"Service Alpha {i}" for i in range(1, 13)]
+        with patch("core.sources.fetch_project_components", return_value=names), \
+                patch("core.sources.fetch_jira_keys", return_value=[]):
+            self.guide("1", "m", "/Alpha 12", "1", "12", "y", "")
+            self.guide("1", "/Alpha 12", "12", "y", "")
+        first, second = config.load_config(self.path)["workstreams"]
+        self.assertEqual(first["components"], [names[-1]])
+        self.assertEqual(first["components"], second["components"])
+        for key in ("name", "abbrev"):
+            self.assertNotEqual(first[key], second[key])
+        self.assertIn("keep their original numbers", self.output.getvalue())
+
+    def test_reparse_flag_checked_before_review_and_correctable_without_content_access(self):
+        from core import file_sources
+        from types import SimpleNamespace
+        import stat
+        self.guide(*self.login, "")
+        blocked = Path(self.dir, "Special location")
+        approved = Path(self.dir, "Billing")
+        approved.mkdir()
+        original = Path.lstat
+
+        def metadata(path, *args, **kwargs):
+            if path == blocked:
+                return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x431)
+            return original(path, *args, **kwargs)
+
+        with patch("pathlib.Path.lstat", metadata), patch("core.knowledge.refresh") as scan, \
+                patch.object(file_sources, "_read") as read, \
+                patch("core.windows_files.attributes", return_value=0):
+            self.guide("6", "2", str(blocked), str(approved), "y", "")
+        read.assert_not_called()
+        scan.assert_not_called()
+        root, = config.load_config(self.path)["file_roots"]
+        self.assertEqual(root["name"], "Billing")
+        self.assertEqual(root["path"], str(approved))
+        text = " ".join(self.output.getvalue().split())
+        self.assertLess(text.index("special location"), text.index("File types"))
+        self.assertNotIn("Cannot read or save settings", text)
+        self.assertIn("Verification deferred", text)
+
+    def test_changed_folder_after_review_does_not_save(self):
+        from core import file_sources
+        self.guide(*self.login, "")
+        before = self.path.read_bytes()
+        folder = Path(self.dir, "Local")
+        folder.mkdir()
+        check = file_sources._check
+        changed = False
+
+        def answer(prompt):
+            nonlocal changed
+            if "Save changes" in prompt:
+                changed = True
+            return next(replies)
+
+        def metadata(path):
+            if path == folder and changed:
+                raise file_sources.Unavailable("unpinned")
+            return check(path)
+
+        replies = iter(["6", "2", str(folder), "y"])
+        with patch("core.file_sources._check", side_effect=metadata), patch("commands.setup._ask", side_effect=answer), \
+                patch("commands.maintenance.verify") as verify, self.assertRaisesRegex(SystemExit, "Folder not saved"):
+            pm._main(["setup", "--guided"])
+        verify.assert_not_called()
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_invalid_limits_are_corrected_in_place_with_effects_visible(self):
+        self.guide(*self.login, "")
+        folder = Path(self.dir, "Billing")
+        folder.mkdir()
+        self.guide("6", "2", str(folder), "c", "5", "1000000", "10000", "1000", "32", "y", "")
+        root, = config.load_config(self.path)["file_roots"]
+        self.assertEqual((root["max_files"], root["max_mb"]), (10000, 32))
+        text = " ".join(self.output.getvalue().split())
+        self.assertIn("Skip files over 32 MiB", text)
+        self.assertIn("more than 10,000 files", text)
+        self.assertIn("50,000 entries", text)
+
+    def test_folder_back_keeps_setup_open_from_both_entry_points(self):
+        self.guide(*self.login, "")
+        before = self.path.read_bytes()
+        for command, start in ((["setup", "--guided"], []), ([], ["/setup", "1"])):
+            for width in (60, 80):
+                with self.subTest(command=command, width=width), \
+                        patch.dict(os.environ, PM_CONFIG=str(self.path), COLUMNS=str(width), NO_COLOR="1"):
+                    self.output.seek(0)
+                    self.output.truncate()
+                    answers = [*start, "m", "6", "2", "", "b", ""]
+                    with patch("builtins.input", side_effect=answers) as prompt:
+                        pm._main(command)
+                    self.assertEqual(prompt.call_count, len(answers))
+                    text = self.output.getvalue()
+                    self.assertEqual(text.count("Optional setup."), 2)
+                    self.assertIn("Back to optional setup", text)
+                    self.assertIn("Setup closed", text)
+                    self.assertNotIn("\x1b", text)
+                    self.assertEqual(before, self.path.read_bytes())
+
+    def test_schedule_review_and_no_model_do_not_change_the_profile(self):
+        self.guide(*self.login, "")
+        before = self.path.read_bytes()
+        with patch("commands.schedule._register_windows") as register, \
+                patch("core.local_models.probe", return_value=[]):
+            self.guide("6", "5", "")
+            with patch("builtins.input", side_effect=["6", "5", "y", "1", "", ""]):
+                pm._main(["setup", "--guided"])
+            self.guide("6", "1", "")
+        register.assert_not_called()
+        text = " ".join(self.output.getvalue().split())
+        self.assertIn("Manual checks only", text)
+        self.assertIn("Create the knowledge schedule?", text)
+        self.assertIn("Schedule unchanged", text)
+        self.assertNotIn("GPU and memory", text)
+        self.assertIn("factual reports and word search", text)
+        self.assertIn("Local AI settings unchanged", text)
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_back_before_selecting_a_component_can_correct_the_product(self):
+        self.guide(*self.login, "2", "Billing", "y", "")
+        with patch("core.sources.fetch_project_components", return_value=["Refunds"]):
+            self.guide("1", "Billing", "b", "No product", "Refunds", "y", "")
+        group, = config.load_config(self.path)["workstreams"]
+        self.assertNotIn("product", group)
+        self.assertEqual(group["name"], "Refunds")
+
+    def test_correct_folder_options_without_losing_the_other_selections(self):
+        self.guide(*self.login, "")
+        folder = Path(self.dir, "Approved files")
+        folder.mkdir()
+        with patch("commands.maintenance.verify") as scan:
+            self.guide("6", "2", str(folder), "c", "3", "2", "c", "4", "invalid", "pdf,docx", "*.bak",
+                       "c", "5", "2500", "18", "y")
+        scan.assert_called_once()
+        root, = config.load_config(self.path)["file_roots"]
+        self.assertEqual(root["project"], "APS")
+        self.assertEqual(root["formats"], ["pdf", "docx"])
+        self.assertEqual(root["exclude"], ["*.bak"])
+        self.assertEqual((root["max_files"], root["max_mb"]), (2500, 18))
+
+    def test_folder_check_explains_limited_coverage_when_one_file_is_too_large(self):
+        self.guide(*self.login, "")
+        folder = Path(self.dir, "Plans")
+        folder.mkdir()
+        with (folder / "large.txt").open("wb") as document:
+            document.truncate(9 * 1024 ** 2)
+        with patch.dict(os.environ, COLUMNS="60", NO_COLOR="1"):
+            self.guide("m", "6", "2", str(folder), "y", "y")
+        result = self.output.getvalue().split("KNOWLEDGE SYNC")[-1]
+        self.assertIn("Skipped | 1 file, 0 folders", result)
+        self.assertIn("Files over the size limit | 1", result)
+        self.assertIn("Coverage still limited", result)
+        self.assertNotIn("Collection verified", result)
+        for line in result.splitlines():
+            if not line.strip().startswith("pm "):
+                self.assertLessEqual(len(line), 60, line)
+
+    def test_folder_check_reports_real_counts_and_respects_plain_width(self):
+        self.guide(*self.login, "")
+        folder = Path(self.dir, "Plans")
+        folder.mkdir()
+        (folder / "plan.txt").write_text("Example plan", encoding="utf8")
+        with patch.dict(os.environ, COLUMNS="60", NO_COLOR="1"):
+            self.guide("6", "2", str(folder), "y", "y")
+        result = self.output.getvalue().split("KNOWLEDGE SYNC")[-1]
+        self.assertIn("FOLDER | Plans", result)
+        self.assertIn("1 saved, 1 indexed", result)
+        self.assertIn("Collection verified", result)
+        self.assertNotIn("+00:00", result)
+        self.assertNotIn("\x1b", result)
+        for line in result.splitlines():
+            if not line.strip().startswith("pm "):
+                self.assertLessEqual(len(line), 60, line)

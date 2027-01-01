@@ -244,11 +244,11 @@ class Continuity(Journey):
         with patch.dict(os.environ, APP_TOKEN="disposable"), patch("commands.guided.project_url", loopback):
             self.assertIn("What would you like to accomplish?", self.visit("", words=""))
             first = self.visit("1", "https://example.atlassian.net/browse/APS-10",
-                               "y", "pm@example.com", "APP_TOKEN", "", "y", "", "")
+                               "y", "pm@example.com", "APP_TOKEN", "y", "")
             self.assertNotIn("disposable", first)
             self.assertNotIn("Backlog assessment", first)
             self.assertIn("Backlog assessment", self.visit("assess"))
-            self.visit("setup", "2", "Routing", "rt", "1", "y", "")
+            self.visit("setup", "1", "1", "e", "Routing", "rt", "y", "")
             self.assertIn("Planning scope", self.visit("planning"))
 
     def test_repair_before_work_keeps_requested_scope(self):

@@ -203,7 +203,7 @@ def _setting(cfg, choice, connected):
         return invoke(cfg, "setup", "--review")
     if choice == "page":
         choice = choose("What would you like to connect?", [
-            ("A Confluence page", "page"), ("A decision or risk register", "register")])
+            ("A Confluence page or folder", "page"), ("A decision or risk register", "register")])
     if choice in ("product", "workstream"):
         for row in cfg.get(choice + "s") or []:
             print(maintenance.cli._safe(f"{row['abbrev']}  {row.get('name', '')}  {row.get('product') or ''}"))

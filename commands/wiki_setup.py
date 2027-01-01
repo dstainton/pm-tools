@@ -103,7 +103,7 @@ def _select(cfg):
     for i, row in enumerate((cfg.get("confluence") or {}).get("scopes") or []):
         options.append((f"Collection scope {i+1} in {row.get('space_key') or row.get('space') or 'default space'}",
                         ("scopes", i)))
-    return maintenance.choose("Choose the binding to inspect or repair", options)
+    return maintenance.choose("Choose a page, folder or register to check", options)
 
 
 def manage(cfg):
@@ -113,7 +113,7 @@ def manage(cfg):
     text = original.decode("utf-8")
     raw = yaml.safe_load(text)
     block = raw.get("confluence") or {}
-    mode = maintenance.choose("Confluence", [("Check, replace or stop a binding", "edit"),
+    mode = maintenance.choose("Confluence", [("Check, replace or stop using a saved location", "edit"),
                                              ("Add a page or folder to the team, a product or a workstream", "add"),
                                              ("Add a decision, risk or architecture register", "registers"),
                                              ("Add an independent collection tree", "scopes")])
@@ -144,14 +144,14 @@ def manage(cfg):
     remove = False
     if current:
         print(maintenance.cli._safe(preview[-1]))
-        choice = maintenance.choose("This binding", [("Verify current collection", "verify"),
-                                                      ("Replace using a link", "replace"), ("Stop binding", "remove")])
+        choice = maintenance.choose("This Confluence location", [("Verify current collection", "verify"),
+                                                      ("Replace using a link", "replace"), ("Stop using this location", "remove")])
         if choice == "verify":
             return maintenance.finish_check(maintenance.verify(cfg, "confluence"))
         remove = choice == "remove"
     updates = {k: None for k in keys if k in row}
     if remove:
-        preview.append("Stop this binding. Overlapping scopes may still collect its content. "
+        preview.append("Stop this location. Overlapping scopes may still collect its content. "
                        "Retained copies and saved selections are separate.")
         if kind in ("products", "workstreams"):
             updates["confluence_page"] = False
@@ -198,7 +198,7 @@ def manage(cfg):
     proposed = yaml.safe_load(text)
     before, after = discovery_inventory._scopes(raw), discovery_inventory._scopes(proposed)
     if remove and any(s["type"] == "space" and s not in before for s in after):
-        sys.exit("Stopping this binding would start collecting a whole space. Select explicit collection trees first.")
+        sys.exit("Stopping this location would start collecting a whole space. Select explicit collection trees first.")
     preview.append(f"Inventory roots {len(before)} to {len(after)}. Explicit scopes take precedence.")
     _commit(cfg, path, original, text, preview)
 

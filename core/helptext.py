@@ -173,7 +173,7 @@ CATALOGUE = {
         "common": ("discover_fields",),
     },
     "setup": {
-        "summary": "Fill in the settings file, one question at a time.",
+        "summary": "Connect Jira, choose issues for Today or review a saved setup.",
         "examples": ("pm setup --guided", "pm setup --perspective analyst", "pm setup --section model",
                      "pm setup --section confluence --workstream RT",
                      "pm setup --section registers"),

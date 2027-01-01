@@ -429,7 +429,11 @@ def apply_folder_actions(text, kind, abbrev, actions, page_title):
     return text, notes, preview
 
 
-def _confirm_write(args, preview, *, decision=None):
+class ChangeReview(Exception):
+    """Edit the proposed settings in memory and show a new preview."""
+
+
+def _confirm_write(args, preview, *, decision=None, edit=None):
     """True when the preview should be written. A pipe needs --yes."""
     if not preview:
         print("Nothing to write.")
@@ -444,10 +448,19 @@ def _confirm_write(args, preview, *, decision=None):
         return False
     if decision:
         _explain(decision)
-    reply = _ask("[Y] Save changes  [Enter] Discard this change\n" if decision else
-                 "Save changes? Press [Y] for yes or [Enter] for no. ")
-    if reply.lower() in ("y", "yes"):
-        return True
+    edits = {"c": edit} if isinstance(edit, str) else (edit or {})
+    actions = "".join(f"[{key.upper()}] {label}  " for key, label in edits.items())
+    prompt = ("[Y] Save changes  " + actions +
+              "[Enter] Discard\n" if decision else "Save changes? Press [Y] for yes or [Enter] for no. ")
+    while True:
+        reply = _ask(prompt).casefold()
+        if reply in ("y", "yes"):
+            return True
+        if reply in edits:
+            raise ChangeReview(reply)
+        if reply in ("", "q", "n", "no") or not decision:
+            break
+        _explain("Choose one of the keys shown. Nothing saved yet.")
     print("Cancelled. Nothing was written.")
     if decision:
         _explain("Earlier settings are unchanged. You can try this step again later.")
@@ -727,13 +740,18 @@ def _catalog(text, path=None):
     return list(endpoints.values()), settings["recommendations"]
 
 
-def _print_scan(found, hw, recommendations, current):
+def _print_scan(found, hw, recommendations, current, *, compact=False):
     def memory(value):
         return f"{value:.1f} GiB" if value is not None else "unknown"
 
-    print(f"{hw['system']} {hw['arch']} | RAM {memory(hw['ram'])} | available {memory(hw['free'])}")
-    print("GPU and memory", ", ".join(hw["gpus"]) or "unknown")
-    print("AMD NPU", hw["npu"] or "unknown")
+    if not compact:
+        _explain(f"{hw['system']} {hw['arch']} | RAM {memory(hw['ram'])} | available {memory(hw['free'])}",
+                 "GPU and memory " + (", ".join(hw["gpus"]) or "unknown"),
+                 "AMD NPU " + (hw["npu"] or "unknown"))
+    if compact and not found:
+        _explain("No accessible local server found. You can still use factual reports and word search.",
+                 "Start an approved server if you want to try again.")
+        return
     if current.get("name"):
         print("Current chat model", current["name"], "(keep it if it works)")
     if not found:
@@ -758,9 +776,10 @@ def _print_scan(found, hw, recommendations, current):
             print("    Chat", name, label)
         for name in provider.get("embeddings", []):
             print("    Embedding", name)
-    print(f"For a new installation, consider {hw['preferred']} if supported.")
-    print("Keep an approved working model first. On tight memory choose a small model or stay factual.")
-    print("Use only approved local models. Check for remote routing in the server.")
+    if not compact:
+        _explain(f"For a new installation, consider {hw['preferred']} if supported.",
+                 "Keep an approved working model first. On tight memory choose a small model or stay factual.")
+    _explain("Use only approved local models. Check for remote routing in the server.")
 
 
 def _number(raw, options):
@@ -883,26 +902,35 @@ def _discover_models(text, interactive, guided=False, path=None):
     print("Checking local servers and hardware. No model will run.", flush=True)
     found = local_models.probe(endpoints)
     hw = local_models.hardware(found)
-    _print_scan(found, hw, recommendations, current)
+    _print_scan(found, hw, recommendations, current, compact=guided)
     if not interactive:
         print("Did not install a local server. Run pm setup --section model in a terminal to choose.")
         return text
-    _explain("[Enter] keeps current settings. Without a model, you can use factual reports and word search.")
-    if guided:
-        _explain("For writing help, choose a chat server. It can receive work details to draft text.",
-                 "For search by meaning, choose E. You will approve access to documents separately.",
-                 "Choose I only if you are allowed to install software. You can review before installing.")
+    if not guided:
+        _explain("[Enter] keeps current settings. Without a model, you can use factual reports and word search.")
     while True:
-        retry = "R to scan again, " if guided else ""
-        raw = _ask(f"Chat server number, E for search, {retry}I to install, or OFF to turn off both AI features. ").lower()
-        if guided and raw == "r":
-            found = local_models.probe(endpoints)
-            hw = local_models.hardware(found)
-            _print_scan(found, hw, recommendations, current)
-            continue
-        if guided and raw and not found and raw not in ("off", "i"):
-            print("Start an approved server and choose [R]. [Enter] goes back. Settings unchanged.")
-            continue
+        if guided:
+            if found:
+                _explain("Choose a chat server for drafts. It can receive work details.",
+                         "For search by meaning, choose [E]. You approve access to documents separately.")
+            _explain("[Enter] Keep current settings    [R] Check again",
+                     "[D] Details    [I] Review installation if allowed",
+                     "Type OFF to review turning off both AI features.")
+            raw = _ask("Chat server number or choice " if found else "Your choice ").lower()
+            if raw == "d":
+                _print_scan(found, hw, recommendations, current)
+                continue
+            if raw == "r":
+                _explain("Checking local servers again. No model will run.")
+                found = local_models.probe(endpoints)
+                hw = local_models.hardware(found)
+                _print_scan(found, hw, recommendations, current, compact=True)
+                continue
+            if raw and not found and raw not in ("off", "i"):
+                _explain("Start an approved server and choose [R]. Settings unchanged.")
+                continue
+        else:
+            raw = _ask("Chat server number, E for search, I to install, or OFF to turn off both AI features. ").lower()
         break
     if raw == "off":
         _explain("Turn off drafting and search by meaning. Remove the chat key from these settings.",

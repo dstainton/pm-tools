@@ -109,7 +109,7 @@ class Menu(Journey):
                         direct = self.visit(words=pin + ["schedule"])
                         self.assertIn("No scheduled commands", direct)
                         self.assertNotIn("pm schedule", direct)
-                        shown, calls = self.trace("1", "06:30", "y", words=pin + ["task", "schedule"])
+                        shown, calls = self.trace("y", "1", "06:30", "y", words=pin + ["task", "schedule"])
                         self.assertNotIn("\x1b", shown)
                         self.assertEqual(calls, [["schedule"], ["schedule", "add", "knowledge",
                                                                "--at", "06:30", "--every-hours", "4"]])
@@ -141,7 +141,7 @@ class Menu(Journey):
             for learn in (True, False):
                 self.settings(learn_commands=learn)
                 output = recovery.Terminal()
-                with redirect_stdout(output), redirect_stderr(output), patch("builtins.input", side_effect=([] if learn else ["1"]) + ["1", "", "y"]), \
+                with redirect_stdout(output), redirect_stderr(output), patch("builtins.input", side_effect=(["y"] if learn else ["1"]) + ["1", "", "y"]), \
                         self.assertRaises(SystemExit) as failure:
                     pm._main(["task", "schedule"])
                 self.assertEqual(failure.exception.code, 1)
@@ -213,7 +213,7 @@ class Protected(recovery.SignInFixture):
         os.environ.pop("PM_CONFIG")
         site = "https://example.atlassian.net"
         with patch("commands.credentials.hidden", return_value="secret-accepted"):
-            self.session(site + "/projects/APP", "y", "pm@example.org", "", "2", "y",
+            self.session(site + "/projects/APP", "y", "pm@example.org", "", "c", "y",
                          command="setup --guided --connect-only")
         self.path = self.path.parent / ".pm-tools" / "config.yaml"
         os.environ["PM_CONFIG"] = str(self.path)
@@ -245,7 +245,7 @@ class Protected(recovery.SignInFixture):
     def test_failed_store_readback_keeps_the_working_credential(self):
         self.profile("secret-saved")
         with patch.object(self.store, "get_password", return_value=None), self.assertRaises(SystemExit):
-            self.session("1", "4", "y", "y", command="signin")
+            self.session("4", "y", "y", command="signin")
         self.assertEqual(self.path.read_bytes(), self.before)
         self.assertFalse(self.store.entries)
 
@@ -355,7 +355,7 @@ class Protected(recovery.SignInFixture):
 
     def test_migrate_and_bind(self):
         self.profile("secret-saved")
-        self.session("1", "4", "y", "y", command="signin")
+        self.session("4", "y", "y", command="signin")
         safe = self.path.read_bytes()
         self.assertNotIn(b"secret-saved", safe)
         self.assertEqual(config.load_config(self.path)["jira"]["api_token"], "secret-saved")
@@ -365,20 +365,20 @@ class Protected(recovery.SignInFixture):
         with self.assertRaises(config.MissingCredential):
             config.parse_config(safe, self.path.with_name("other.yaml"))
         with patch("commands.credentials.hidden", return_value="secret-accepted"):
-            self.session("1", "3", "y", "y", command="signin")
+            self.session("3", "y", "y", command="signin")
         self.assertEqual(list(self.store.entries.values()), ["secret-accepted"])
         self.assertEqual(config.load_config(self.path)["jira"]["api_token"], "secret-accepted")
 
     def test_cancel_failed_check_locked_and_missing_store(self):
         self.profile("secret-saved")
-        self.session("1", "4", "y", "", command="signin")
+        self.session("4", "y", "", command="signin")
         self.login.side_effect = recovery.failure(401)
-        self.session("1", "4", "y", "", command="signin")
+        self.session("4", "y", "", command="signin")
         self.assertFalse(self.store.entries)
         self.login.side_effect = None
         for fault in (PermissionError("secret-rejected"), ImportError("secret-rejected")):
             with patch.object(vault, "backend", side_effect=fault), self.assertRaises(SystemExit) as error:
-                self.session("1", "4", "y", "y", command="signin")
+                self.session("4", "y", "y", command="signin")
             self.assertNotIn("secret-rejected", str(error.exception))
             self.assertEqual(self.before, self.path.read_bytes())
 
@@ -425,7 +425,7 @@ class Review(Journey):
         self.assertEqual(before, home.read_bytes())
         with patch.dict(os.environ, APP_TOKEN="private-fixture"), \
                 patch("commands.guided.project_url", return_value=(self.jira.url, "APS")):
-            self.visit("setup", "project", "y", "pm@example.com", "APP_TOKEN", "y", "", "", words="")
+            self.visit("setup", "project", "y", "pm@example.com", "APP_TOKEN", "y", "", words="")
         after = yaml.safe_load(home.read_bytes())
         self.assertEqual(after.pop("jira")["project"], "APS")
         self.assertNotIn("local_only", after)
@@ -452,7 +452,7 @@ class Review(Journey):
         self.assertIn("output", yaml.safe_load(home.read_bytes()))
         with patch.dict(os.environ, APP_TOKEN="private-fixture"), \
                 patch("commands.guided.project_url", return_value=(self.jira.url, "APS")):
-            self.visit("setup", "project", "y", "pm@example.com", "APP_TOKEN", "", "y", "", "", words="")
+            self.visit("setup", "project", "y", "pm@example.com", "APP_TOKEN", "y", "", words="")
         settings = yaml.safe_load(home.read_bytes())
         self.assertEqual(settings["perspective"], "developer")
         self.assertEqual(settings["jira"]["project"], "APS")
@@ -465,9 +465,9 @@ class Review(Journey):
         self.assertLess(guide.index("learn commands"), guide.index("Review the connection"))
         with patch.dict(os.environ, APP_TOKEN="private-fixture"), \
                 patch("commands.guided.project_url", return_value=(self.jira.url, "APS")):
-            screen = self.visit("Connect a project or change scope and sources", "project", "y",
-                                "pm@example.com", "APP_TOKEN", "2", "y", "", "", words="")
-        self.assertLess(screen.index("learn pm-tools commands"), screen.index("Review these changes"))
+            screen = self.visit("Connect Jira or change scope and sources", "project", "y",
+                                "pm@example.com", "APP_TOKEN", "c", "y", "", words="")
+        self.assertLess(screen.index("Show the commands"), screen.index("Save this Jira connection"))
         self.assertIn("Project saved", screen)
         self.assertNotIn("Cancelled", screen)
         self.assertNotIn("Running this pm-tools command for you", self.visit("settings", "/storage", "12", words=""))
@@ -629,12 +629,12 @@ class Review(Journey):
                 with patch.object(store, "get_password", wraps=store.get_password,
                                   side_effect=OSError if state == "locked" else None) as fetch:
                     self.assertIn("No scheduled", self.visit(words="schedule"))
-                    self.assertIn("Refresh interval", self.visit("", words="task schedule"))
+                    self.assertIn("Refresh interval", self.visit("y", "", words="task schedule"))
                     self.assertIn("Jira scope", self.visit("", words="setup --guided"))
                     self.visit("", words="setup --change role")
                     self.visit("", words="setup --change workstream")
                     fetch.assert_not_called()
-                    screen = self.visit("timer", "", words="doctor --guided")
+                    screen = self.visit("timer", "y", "", words="doctor --guided")
                     self.assertIn("Refresh interval", screen)
                     self.assertIn("Teams sign-in unavailable", screen)
                     self.assertIn("SharePoint sign-in unavailable", screen)
@@ -663,7 +663,7 @@ class Review(Journey):
         with patch.object(vault, "backend", return_value=Store()):
             vault.put(self.file, ("model", "api_key"), ai, ai["api_key"], "private-r2")
             self.visit("Local AI", "4", "y", words="signin")
-        self.assertIn("Settings saved", self.visit("2", "New", "NEW", "1", "1", "y", "", words="setup --guided"))
+        self.assertIn("Settings saved", self.visit("1", "1", "1", "e", "New", "NEW", "y", "", words="setup --guided"))
         self.assertIn("Settings saved", self.visit("2", "y", words="setup --change role"))
         self.visit(words="preferences --learning off")
         shown = self.visit("q", words="setup --review")

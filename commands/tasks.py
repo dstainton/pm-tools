@@ -655,7 +655,7 @@ def _run(explicit, args, search):
     connected = preferences.has_project(cfg)
     if interactive and not args.intent:
         if not cfg.get("perspective") and not override and not role.active:
-            print("General shows tasks for several roles. Choose a role in settings to put your work first.")
+            print("General shows tasks for several roles.")
         elif not role.cover or override:
             print("Your role is " + working.NAMES[role.effective] + ".")
     if interactive and role.cover and not override:

@@ -313,7 +313,10 @@ class Navigation(Journey):
             for answers, action in [(["1", "1"], "folder"), (["1", "2"], "stop-folder"), (["2"], "folder")]:
                 with patch("builtins.input", side_effect=answers), redirect_stdout(StringIO()) as out:
                     maintenance.folders(dict(file_roots=roots))
-                for label in ("Purpose: unspecified", Path(self.dir).as_uri(), "Coverage: SDX", "Status: not collected", "Add a folder"):
+                if answers[0] == "1":
+                    for detail in ("Purpose: unspecified", Path(self.dir).as_uri(), "Coverage: SDX"):
+                        self.assertIn(detail, out.getvalue())
+                for label in ("Status: not collected", "Add a folder"):
                     self.assertIn(label, out.getvalue())
                 self.assertEqual(call.call_args.args[2], action)
 
@@ -371,7 +374,7 @@ class Navigation(Journey):
         root.mkdir()
         original = root / "review.txt"
         original.write_bytes(b"Plans")
-        self.visit("6", "1", str(root), "Plans", "", "y", "n", words="task settings")
+        self.visit("6", str(root), "c", "2", "Plans", "", "y", "n", words="task settings")
         out = self.visit("6", "1", "2", "y", words="task settings")
         for value in ("Purpose: unspecified", root.as_uri(), "Remove this folder", "Collection stopped"):
             self.assertIn(value, out)

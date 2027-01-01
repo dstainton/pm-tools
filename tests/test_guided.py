@@ -170,7 +170,7 @@ class GuidedTests(unittest.TestCase):
 
     def test_folder_link_uses_the_selected_product_and_only_saves_after_approval(self):
         self.seed()
-        self.refine("1", "Billing", "BIL", "y")
+        self.refine("2", "Billing", "y")
         before = self.path.read_bytes()
         link = "https://site.atlassian.net/wiki/spaces/DOC/folder/123/Billing+Plans?view=tree"
         page = {"space": {"key": "DOC"}, "id": "123", "type": "folder", "title": "Billing plans"}
@@ -237,10 +237,10 @@ class GuidedTests(unittest.TestCase):
 
     def test_progressive_setup_preserves_settings_and_token_reference(self):
         self.seed()
-        self.refine("1", "Billing", "bill", "y")
+        self.refine("2", "Billing", "c", "bill", "y")
         with patch("core.sources.fetch_project_components", return_value=["App", "Payments"]) as fetch, \
                 patch("core.sources.fetch_jira_keys", return_value=["ABC-1"]):
-            self.refine("2", "Invoicing", "inv", "2", "2", "y")
+            self.refine("1", "2", "2", "e", "Invoicing", "inv", "y")
         self.assertEqual(fetch.call_args.args[1], "ABC")
         url = "https://site.atlassian.net/wiki/spaces/TEAM/pages/123/Plan"
         page = {"space": {"key": "TEAM"}, "id": "123"}
@@ -277,11 +277,11 @@ class GuidedTests(unittest.TestCase):
 
     def test_cancel_duplicate_or_wrong_site_cannot_overwrite(self):
         self.seed()
-        self.refine("1", "Billing", "bill", "y")
+        self.refine("2", "Billing", "c", "bill", "y")
         before = self.path.read_bytes()
-        self.refine("1", "Other", "new", "n")
+        self.refine("2", "Other", "c", "new", "n")
         with self.assertRaises(SystemExit):
-            self.refine("1", "Other", "bill")
+            self.refine("2", "Other", "c", "bill")
         with patch("core.sources.fetch_confluence_page") as fetch, self.assertRaises(SystemExit):
             self.refine("3", "https://other.atlassian.net/wiki/spaces/TEAM/pages/123")
         fetch.assert_not_called()
@@ -297,7 +297,7 @@ class GuidedTests(unittest.TestCase):
         read.assert_called_once()
         self.assertEqual(before, self.path.read_bytes())
         with patch("commands.guided._read", side_effect=[before, b"changed"]), self.assertRaises(SystemExit):
-            self.refine("1", "Billing", "bill", "y")
+            self.refine("2", "Billing", "c", "bill", "y")
         self.assertEqual(before, self.path.read_bytes())
 
 

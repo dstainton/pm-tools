@@ -161,7 +161,7 @@ class Outcomes(Journey):
         original = self.file.read_bytes()
         output = io.StringIO()
         with redirect_stdout(output), redirect_stderr(output), \
-                patch("builtins.input", return_value="https://example.sharepoint.com/sites/Team"), \
+                patch("builtins.input", side_effect=["https://example.sharepoint.com/sites/Team", ""]), \
                 self.assertRaises(SystemExit):
             pm._main(["knowledge", "add-folder"])
         self.assertIn("browser link", output.getvalue())
@@ -173,7 +173,7 @@ class Outcomes(Journey):
         folder = Path(tmp.name, "Juniper")
         folder.mkdir()
         (folder / "risk.txt").write_text("routing risk")
-        result = self.visit(str(folder), "", "", "y", "y", words="knowledge add-folder")
+        result = self.visit(str(folder), "y", "y", words="knowledge add-folder")
         self.assertIn("local copies", result)
         self.assertIn("SharePoint or OneDrive", result)
         self.assertIn("Include subfolders", result)

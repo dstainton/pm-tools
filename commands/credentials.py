@@ -369,9 +369,10 @@ def run(path, revision, location=None):
                 if isinstance(value, str) and value and not value.startswith("<YOUR_"):
                     choices.append((label, location))
             if not choices:
-                print("No saved sign-ins. Choose Connect a project to set up Jira.")
+                setup._explain("No saved sign-ins. In pm, choose Connect Jira or change scope and sources.")
                 return False
-            location = maintenance.choose("Which sign-in needs attention?", choices)
+            location = choices[0][1] if len(choices) == 1 else maintenance.choose(
+                "Which sign-in needs attention?", choices)
         initial = None
         if isinstance(location, dict):
             initial, location = location["action"], location["location"]

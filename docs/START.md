@@ -4,30 +4,32 @@
 
 Type `pm` in a private terminal. To try a task before connecting, choose **Capture a thought**. Use **Return to saved work** to find the note in the same account and folder.
 
-If a task is missing, choose **Find another task**. Type a slash and a word such as `/setup` and press [Enter]. Choose the number beside the task. Within a long list, press [M] and [Enter] for the next page. Each number applies only to the page you can see.
+If a task is missing, choose **Find another task**. Type a slash and a word such as `/setup` and press [Enter]. Choose the number beside the task. Within a long list, press [M] and [Enter] for the next page. Use the number shown beside the task. In setup, filtering keeps the original numbers. Press [B] to clear a filter or go back.
 
 ## Connect Jira
 
-Choose **Connect a project or change scope and sources**. You can also start or resume with `pm setup` or `pm setup --guided` in PowerShell or another private terminal. To answer [Y], type `Y` and press Enter. Pressing Enter alone takes the choice shown beside [Enter].
+Choose **Connect Jira or change scope and sources**. You can also start or resume with `pm setup` or `pm setup --guided` in PowerShell or another private terminal. To answer [Y], type `Y` and press Enter. Pressing Enter alone takes the choice shown beside [Enter].
 
 1. **Find the project.** Open a Jira issue and copy the address at the top of your browser. For example, `https://example.atlassian.net/browse/APP-42` selects project **APP**. A link containing `/wiki/` belongs to Confluence. You can add it later.
 2. **Check the destination.** Compare the site and project code on screen with Jira. Choose [C] to correct a mistake. Continue only if you recognize the site. It will receive your email and API token to check access.
 3. **Sign in.** Enter the email you use for Jira. An API token is a private code pm-tools uses to sign in as you. Press [Enter] for the link to create a token and the hidden prompt. Paste your approved token there and press Enter. An empty-looking line is normal. If your organization has already set up a variable, type only its name, such as `JIRA_TOKEN`, at the visible prompt. Keep your password private. Wait for confirmation that you can access the project.
-4. **Choose whether to learn commands.** Press [Enter] to see the commands pm-tools runs for you, or choose **No, keep them hidden**. You never have to type those commands. An earlier choice carries over. Change it under **Manage settings and connections**, then **Show the commands pm-tools runs for me**.
+4. **Check how you learn commands.** The preview shows whether pm-tools will display the commands it runs. You do not need to type them. Command examples start on. Choose [C] to hide them at the first review or change them later under **Manage settings and connections**, then **Show the commands pm-tools runs for me**. Setup keeps an earlier choice.
 5. **Review the connection.** Check the project and sign-in method. [Y] saves the settings on this device. A pasted token goes into the operating system’s credential store. For a variable, only the name is saved. Look for **Project saved**. You can stop here and return later. Your inbox stays in place.
 
 To check storage locations even before connecting, open **Manage settings and connections**, type `/storage` and choose **See where settings and work are stored**.
 
 ## Decide what to review
 
-**For a project overview**, approve the optional backlog assessment. It reads open Jira issues and saves a report containing issue details in the folder shown. Check the folder is private. Each issue appears once in the review order. One overdue issue with no assignee can count towards two flags. A field marked **not checked** tells you what pm-tools could not assess. You can skip this report and still set up Today.
+**For a daily list**, choose **Add a workstream for Today**. A workstream is a group of issues you want to follow. [Enter] at the setup menu finishes and keeps your earlier saves.
 
-**For a daily list**, choose **Add a workstream**. A product is an optional way to group workstreams in reports. For example, the product **Billing** could include the workstreams **Invoices** and **Refunds**.
+1. If you have products, choose the one that groups this work in reports or **No product**. You can use Today without creating any products.
+2. Open an issue you expect to see. Find **Components** in the Jira details and select the same value in setup. If your team uses **Labels**, check the label on an issue first. Switching to labels sets the rule for all workstreams.
+3. Check the project, matching rule and number of open issues. A matching parent can bring in child issues. Use [C] to correct the rule. Check the suggested name and short code, for example `Refunds` and `REF`. Use [E] to edit them. [Y] saves the rule and [Enter] discards it.
+4. Choose whether to open **Today**. This reads Jira and replaces the saved daily list on this device. Jira issues and inbox notes stay unchanged.
 
-1. Give the workstream a name you recognize, such as `Refunds`, and a short name for reports, such as `REF`. These names are yours to choose. Select **Billing** if you saved that product, or **No product** to keep the work separate.
-2. Open an issue you expect to see. Find **Components** in the Jira details and select the same value in setup. If your team uses **Labels**, check the label on an issue first. Switching to labels sets the rule for all workstreams. If unsure, cancel and check with your team.
-3. Check the project, matching rule and number of open issues. A matching parent can bring in child issues. If the count looks wrong, press [Enter] to discard that rule. Your earlier saves stay in place. If it looks right, save and check the workstream name in the confirmation.
-4. Choose whether to open **Today**. This refreshes the daily list on this device. Jira issues and inbox notes stay unchanged.
+**For a project overview**, choose [A] to assess the whole project. Review the private report location before you agree. Each open issue appears once in the review order. One overdue issue with no assignee can count towards two flags. A field marked **not checked** identifies missing evidence.
+
+**For other setup tasks**, choose [M] when the short menu appears. You can add a product such as Billing, connect documents or choose **More options**. The product name suggests a short code for reports. Use [C] to change the code before saving.
 
 If you already use local search, changing groups may hide older results until the affected sources are verified again. Saving a group starts no scan. Existing schedules will use the new settings.
 
@@ -39,9 +41,9 @@ When you first connect, pm-tools asks permission to use your Jira sign-in. It ch
 
 If an older version confirmed your account and then showed **HTTP 410**, the page may still be available. After updating, reopen `pm setup --guided` and try the same full address. You can keep your saved settings and sign-in. If the check still fails, share the failed step and code with support. Keep your API token private.
 
-After a successful check, confirm the title and space before choosing which group should use the link. You decide separately whether to save the link and whether to copy content for local search.
+After a successful check, confirm the title and space before choosing which group should use the link. You decide separately whether to save the link and whether to copy content for local search. That check covers all configured Confluence locations. It can include pages below the link and their comments.
 
-For **SharePoint or OneDrive**, use **More options** and choose document folders. Open an approved, synced folder in File Explorer or Finder. Copy the folder path, such as `C:\Work\Billing`. A web address will not work here. If the drive is disconnected or files are online only, skip this step. Check subfolders, file types and limits before allowing local copies for search.
+For **SharePoint or OneDrive**, use **More options** and choose document folders. Open an approved, synced folder in File Explorer or Finder. Copy the folder path, such as `C:\Work\Billing`. The path check reads no documents. Some synced folders and their parents cannot be verified as local even if they open normally. Use another approved path or skip this step. Review the scope, file types and limits before saving. [C] changes the settings. A separate approval starts the scan. See [folder safety and limits](FILES.md).
 
 To personalize this profile, choose **Change my working role** in `pm` or **Choose your usual working role** on the next setup visit. Leaving it unset gives you General. [Role choices and return dates](JOURNEYS.md#choose-your-working-role) explain how to cover a colleague.
 
@@ -53,7 +55,7 @@ Open `pm` in a private terminal outside the checkout. Choose **Find another task
 |---|---|
 | Before saving Jira | Reopen setup and check the link. Unsaved credentials must be entered again. |
 | After saving the project | Run `pm assess`. Check the inventory, gaps and report location. |
-| After adding a product or stopping at Workstream name | Run `pm setup --guided`. Check the saved products and choose **Add a workstream**. Choose your existing product when prompted. |
+| After adding a product or stopping before saving a workstream | Run `pm setup --guided`. Check the saved products and choose **Add a workstream for Today**. Choose your existing product when prompted. |
 | After saving a workstream | Run `pm workstreams check`. Review any surprising counts before relying on them. |
 | After the first daily view | Run `pm` tomorrow. Use `pm today` when ready for a new list. |
 
@@ -66,7 +68,7 @@ If you already use a custom grouping field, guided setup can take an exact field
 ## Check story points
 
 If your team uses estimates, choose **More options** in `pm setup --guided`, then **Connect Jira story points**.
-Confirm the numeric field name and ID with your Jira administrator. The choice applies to all configured projects.
+Find the estimate on a Jira issue and compare its field name with the proposed field. If two fields have the same name, check the identifiers with your administrator. The choice applies to all configured projects.
 Approve the preview only if they use the same field. If unsure, leave it blank.
 When estimates are required, unverified stories cannot pass that check. You can still review other gaps.
 In delivery tables, **Unverified** means a field could not be checked. In metrics JSON, `estimate_unverified: true` marks partial values.
@@ -76,7 +78,7 @@ After a change, run `pm lint --refresh` with a workstream to check the latest va
 
 Try the corrected link, email, short name, or menu number when prompted. If a label has no open matches, check the spelling or choose a component when offered. Setup keeps the workstream name and product while you try again. At a menu, check the prompt. [Enter] takes the displayed default or leaves a step without a default. Leaving a step discards its unsaved answers.
 
-If no local AI server answers, start an approved server and choose **[R]** to scan again. To keep working without AI, return to setup. An approved download can remain installed if you cancel saving the selection.
+If no local AI server answers, start an approved server and choose **[R]** to scan again. Press [D] for hardware details or [Enter] to keep working without changing AI settings. An approved download can remain installed if you cancel saving the selection.
 
 ## Restore sign-in
 

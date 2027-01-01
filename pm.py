@@ -1166,7 +1166,7 @@ def _configured(args, chosen, journey, expected):
             print(role.reminder(cfg))
     # Knowledge verifies source permissions without the operational fetch/model caches.
     if cfg.get("local_only") and not cfg.get("jira") and not local:
-        sys.exit("This task needs a project. Open pm and choose Connect a project.")
+        sys.exit("This task needs a project. Open pm and choose\n  Connect Jira or change scope and sources")
     if command == "knowledge":
         with progress.running():
             return knowledge.run(cfg, args)
