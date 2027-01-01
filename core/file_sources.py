@@ -1,4 +1,5 @@
 """Explicitly authorized file roots, each with an independent verification boundary."""
+from contextlib import contextmanager
 import fnmatch
 import hashlib
 import json
@@ -17,6 +18,10 @@ FORMATS = ("docx", "pptx", "xlsx", "pdf", "md", "txt", "html", "htm", "csv")
 MAX_FILES = 10000
 MAX_MB = 32
 MAX_ENTRIES = 50000
+# Compressed or media-heavy documents can have a small searchable text layer.
+# Larger inputs require an OS-enforced parser memory limit.
+FORMAT_MB = {"pptx": 256, "pdf": 256, "docx": 128, "xlsx": 128}
+MIB = 1024 ** 2
 DEFAULT_EXCLUDES = [".*", "~$*", "*.tmp", "node_modules", "__pycache__"]
 
 
@@ -80,9 +85,19 @@ def managed(root):
     return root.get("collection") == "managed"
 
 
+def format_limit(fmt):
+    value = FORMAT_MB.get(fmt, MAX_MB)
+    return value if sys.platform.startswith("linux") or sys.platform == "win32" else min(value, MAX_MB)
+
+
 def byte_limit(root, path):
     value = root["max_mb"]
-    return (8 if managed(root) and value == "auto" else value) * 1024 ** 2
+    if not managed(root):
+        return value * MIB
+    fmt = path.suffix[1:].lower()
+    if value == "auto":
+        value = FORMAT_MB.get(fmt, 8)
+    return min(value, format_limit(fmt)) * MIB
 
 
 def _valid_limit(root, key, maximum):
@@ -97,7 +112,7 @@ def validate(cfg, root):
     if ("${ENV:" in json.dumps(root) or not re.fullmatch(r"[\w .-]{1,64}", root["name"])
             or not root["formats"] or not set(root["formats"]).issubset(FORMATS)
             or not _valid_limit(root, "max_files", None if managed(root) else MAX_FILES)
-            or not _valid_limit(root, "max_mb", MAX_MB)):
+            or not _valid_limit(root, "max_mb", max(FORMAT_MB.values()) if managed(root) else MAX_MB)):
         raise FileProblem("Choose a specific absolute folder, supported formats and safe limits.")
     validate_location(cfg, folder)
     stream = root.get("workstream")
@@ -187,12 +202,14 @@ def _matches(fd, path, stamp):
         import msvcrt
         from core.windows_files import check_handle
         check_handle(msvcrt.get_osfhandle(fd), path, _WITHHOLD, stamp[2])
-    return ((not _unsafe(handle) or _trial_local(path, current)) and handle.st_ino and os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
+    return ((not _unsafe(handle) or _trial_local(path, current)) and handle.st_ino
+            and os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
             and handle.st_size == stamp[2] and handle.st_nlink <= 1
             and _stamp(current) == stamp)
 
 
-def _read(path, stamp, limit):
+@contextmanager
+def _opened(path, stamp, limit):
     info = _check(path)
     if not stat.S_ISREG(info.st_mode) or _stamp(info) != stamp or info.st_size > limit:
         raise InventoryChanged("File changed. Run pm knowledge sync --source files --restart.")
@@ -216,10 +233,44 @@ def _read(path, stamp, limit):
     with os.fdopen(fd, "rb") as handle:
         if not _matches(fd, path, stamp):
             raise InventoryChanged("File changed during read. Restart this scan.")
+        yield handle
+        if not _matches(fd, path, stamp):
+            raise InventoryChanged("File changed during read. Restart this scan.")
+
+
+def _read(path, stamp, limit):
+    with _opened(path, stamp, limit) as handle:
         data = handle.read(limit + 1)
-        if len(data) != info.st_size or not _matches(fd, path, stamp):
+        if len(data) != stamp[2]:
             raise InventoryChanged("File changed during read. Restart this scan.")
         return data
+
+
+def _hash(handle, size):
+    handle.seek(0)
+    digest = hashlib.sha256()
+    while size:
+        block = handle.read(min(MIB, size))
+        if not block:
+            raise InventoryChanged
+        digest.update(block)
+        size -= len(block)
+    if handle.read(1):
+        raise InventoryChanged
+    handle.seek(0)
+    return digest.hexdigest()
+
+
+@contextmanager
+def _payload(root, path, stamp):
+    limit = byte_limit(root, path)
+    if managed(root) and stamp[2] > 8 * MIB:
+        with _opened(path, stamp, limit) as handle:
+            digest = _hash(handle, stamp[2])
+            yield digest, {"stdin": handle}
+    else:
+        data = _read(path, stamp, limit)
+        yield hashlib.sha256(data).hexdigest(), {"input": data}
 
 
 def verify(cfg, source, key, metadata):
@@ -227,8 +278,8 @@ def verify(cfg, source, key, metadata):
     path = folder / key
     if folder not in path.parents or ".." in path.parts:
         return False
-    data = _read(path, metadata["stamp"], byte_limit(roots(cfg)[source], path))
-    return hashlib.sha256(data).hexdigest() == metadata["sha256"]
+    with _payload(roots(cfg)[source], path, metadata["stamp"]) as (digest, _):
+        return digest == metadata["sha256"]
 
 
 def diagnose(cfg, source):
@@ -390,19 +441,25 @@ class Feed:
         path = self.folder / key
         if self.folder not in path.parents or ".." in path.parts:
             raise PermissionError
-        data = _read(path, stamp, byte_limit(self.root, path))
-        digest = hashlib.sha256(data).hexdigest()
-        raw = self.previous("file", key) if self.previous else None
-        reused = bool(raw and raw["sha256"] == digest)
-        if not reused:
-            try:
-                child = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("file_extract.py")),
-                                        path.suffix.lower()[1:]], input=data, stdout=subprocess.PIPE,
-                                       stderr=subprocess.DEVNULL, timeout=15, check=True)
-                raw = dict(json.loads(child.stdout), sha256=digest)
-            except (subprocess.SubprocessError, ValueError):
-                self.skip("unreadable, encrypted or parser limit")
-                return None
+        with _payload(self.root, path, stamp) as (digest, stream):
+            raw = self.previous("file", key) if self.previous else None
+            reused = bool(raw and raw["sha256"] == digest)
+            if not reused:
+                command = [sys.executable, "-I", str(Path(__file__).with_name("file_extract.py")),
+                           path.suffix.lower()[1:]]
+                if managed(self.root):
+                    command.append("--managed")
+                if "stdin" in stream:
+                    command.append("--seekable")
+                try:
+                    child = subprocess.run(command, **stream, stdout=subprocess.PIPE,
+                                           stderr=subprocess.DEVNULL, timeout=15, check=True)
+                    raw = dict(json.loads(child.stdout), sha256=digest)
+                except (subprocess.SubprocessError, ValueError):
+                    self.skip("unreadable, encrypted or parser limit")
+                    return None
+                if "stdin" in stream and _hash(stream["stdin"], stamp[2]) != digest:
+                    raise InventoryChanged
         text = "\n".join(f"{where} | {value}" for where, value in raw["blocks"])
         modified = datetime.fromtimestamp(stamp[3] / 1e9, timezone.utc).isoformat()
         meta = dict(body_empty=False, sha256=digest, stamp=stamp, updated_at=modified,

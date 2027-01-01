@@ -170,3 +170,65 @@ class CloudFiles(unittest.TestCase):
                 else:
                     with self.assertRaises(PermissionError):
                         cloud.resident(1, None, 0x80400, 0x9000001a, 20)
+
+
+class DocumentLimits(unittest.TestCase):
+    def setUp(self):
+        self.lib = lib = test_file_sources.Library()
+        lib.setUp()
+        self.addCleanup(lib.doCleanups)
+        self.root = lib.cfg["file_roots"][0]
+        self.root.update(collection="managed", max_files="auto", max_mb="auto")
+
+    def test_media_is_not_inflated_and_retrieval_streams_the_verified_file(self):
+        from scripts.measure_documents import document
+        lib = self.lib
+        path = lib.folder / "deck.pptx"
+        document(path, min(33, file_sources.format_limit("pptx")) * file_sources.MIB)
+        with patch.object(file_sources, "_read", side_effect=AssertionError):
+            self.assertEqual(lib.sync()["indexed"], 1)
+            self.assertTrue(lib.find("Orchid"))
+            with patch.object(file_sources.subprocess, "run", side_effect=AssertionError):
+                self.assertEqual(lib.sync()["unchanged"], 1)
+        self.root.update(max_mb=8)
+        self.assertFalse(lib.find("Orchid"))
+        self.assertEqual(lib.sync()["files"]["size"], 1)
+
+    def test_oversized_xml_and_media_relationship_do_not_publish_partial_text(self):
+        import zipfile
+        lib = self.lib
+        with zipfile.ZipFile(lib.folder / "unsafe.docx", "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("word/document.xml", b"<w>Orchid" + bytes(13 * file_sources.MIB))
+        test_file_sources.package(lib.folder / "unsafe.pptx", {
+            "ppt/presentation.xml": '<p xmlns="s" xmlns:r="r"><sldIdLst><sldId r:id="r"/></sldIdLst></p>',
+            "ppt/_rels/presentation.xml.rels": '<R><r Id="r" Type="slide" Target="media/image.jpg"/></R>',
+            "ppt/media/image.jpg": '<s xmlns="s"><p><t>Orchid</t></p></s>'})
+        self.assertEqual(lib.sync()["files"]["unreadable"], 2)
+        self.assertFalse(lib.find("Orchid"))
+
+    def test_limits_apply_before_open_and_are_format_specific(self):
+        lib = self.lib
+        for fmt in file_sources.FORMATS:
+            path = lib.folder / ("doc." + fmt)
+            expected = file_sources.format_limit(fmt) if fmt in file_sources.FORMAT_MB else 8
+            self.assertEqual(file_sources.byte_limit(self.root, path), expected * file_sources.MIB)
+            with path.open("wb") as handle:
+                handle.truncate(expected * file_sources.MIB + 1)
+        with patch.object(file_sources, "_opened", side_effect=AssertionError):
+            self.assertEqual(lib.sync()["files"]["size"], len(file_sources.FORMATS))
+
+    def test_timeout_discards_the_document_and_keeps_its_neighbours(self):
+        lib = self.lib
+        for name in ("a.txt", "b.txt"):
+            (lib.folder / name).write_text("Orchid")
+        run = file_sources.subprocess.run
+
+        def timeout(command, **kwargs):
+            if timeout.first:
+                timeout.first = False
+                raise file_sources.subprocess.TimeoutExpired(command, 15)
+            return run(command, **kwargs)
+        timeout.first = True
+        with patch.object(file_sources.subprocess, "run", timeout):
+            self.assertEqual(lib.sync()["indexed"], 1)
+        self.assertEqual(len(lib.find("Orchid")), 1)
