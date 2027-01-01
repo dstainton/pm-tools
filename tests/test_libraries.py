@@ -115,3 +115,58 @@ class Managed(unittest.TestCase):
         self.assertEqual(result["indexed"], 1)
         self.assertEqual(result["files"]["skipped_files"], 1)
         self.assertTrue(self.lib.find("Kitchen"))
+
+
+class CloudFiles(unittest.TestCase):
+    def test_no_attribute_only_exception(self):
+        from core import onedrive as cloud
+        from pathlib import Path
+        trial = Path("OneDrive", "pm-residency-test")
+        local = trial / cloud.LOCAL
+        self.assertFalse(cloud.permitted(local))
+        with patch.object(cloud, "_cloud") as api:
+            with self.assertRaises(PermissionError):
+                cloud.check(local, 0x80400, 0x9000001a)
+            api.assert_not_called()
+        with patch.object(cloud, "_trial") as scope:
+            scope.get.return_value = (trial.parent, trial)
+            self.assertTrue(cloud.permitted(local))
+            self.assertFalse(cloud.permitted(trial / cloud.ONLINE))
+            self.assertFalse(cloud.permitted(trial / "other.txt"))
+            self.assertFalse(cloud.permitted(trial.parent / cloud.LOCAL))
+            with patch.object(cloud, "_root_id", side_effect=(123, 456)), \
+                    patch.object(cloud, "_cloud", return_value=lambda *args: 9):
+                with self.assertRaises(PermissionError):
+                    cloud.check(local, 0x80400, 0x9000001a)
+
+    def test_unsafe_tags_flags_and_unknown_states_are_rejected(self):
+        from core import onedrive as cloud
+        tag = 0x9000001a
+        cloud._eligible(0x80400, tag, 9)
+        cloud._eligible(0x431, tag, 2)
+        for flags in (0x1000, 0x40000, 0x400000, 0x100000):
+            with self.assertRaises(PermissionError):
+                cloud._eligible(0x80400 | flags, tag, 9)
+        for other in (0, 0xa0000003, 0xa000000c, 0x90000018):
+            with self.assertRaises(PermissionError):
+                cloud._eligible(0x80400, other, 9)
+        for state in (0, 1, 8, 25, 41, 0xffffffff):
+            with self.assertRaises(PermissionError):
+                cloud._eligible(0x80400, tag, state)
+
+    def test_complete_on_disk_interval_required_on_handle(self):
+        import ctypes
+        from core import onedrive as cloud
+        for start, size, status, allowed in [(0, 20, 0, True), (0, 19, 0, False),
+                                            (1, 20, 0, False), (0, 20, 1, False)]:
+            def query(handle, kind, offset, length, buffer, capacity, returned):
+                self.assertEqual((kind, offset, length), (1, 0, 20))
+                buffer[0], buffer[1] = start, size
+                ctypes.cast(returned, cloud.w.LPDWORD)[0] = capacity
+                return status
+            with patch.object(cloud, "check"), patch.object(cloud, "_cloud", return_value=query):
+                if allowed:
+                    cloud.resident(1, None, 0x80400, 0x9000001a, 20)
+                else:
+                    with self.assertRaises(PermissionError):
+                        cloud.resident(1, None, 0x80400, 0x9000001a, 20)

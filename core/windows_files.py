@@ -18,7 +18,7 @@ def _handle(handle):
     return handle
 
 
-def attributes(path):
+def entry(path):
     """Inspect an exact directory entry before any separate content open."""
     if any(c in path.name for c in "*?:") or path.name.endswith((" ", ".")):
         raise PermissionError
@@ -29,12 +29,27 @@ def attributes(path):
     try:
         if path.name.casefold() not in {info.cFileName.casefold(), info.cAlternateFileName.casefold()}:
             raise PermissionError
-        return info.dwFileAttributes
+        return info.dwFileAttributes, info.dwReserved0
     finally:
         close(handle)
 
 
-def open_local(path, withheld):
+def attributes(path):
+    return entry(path)[0]
+
+
+def check_handle(handle, path, withheld, length):
+    info = (w.DWORD * 2)()
+    get = _function("GetFileInformationByHandleEx", w.BOOL, w.HANDLE, ctypes.c_int,
+                    w.LPVOID, w.DWORD)
+    if not get(handle, 9, ctypes.byref(info), ctypes.sizeof(info)):
+        raise PermissionError
+    if info[1] or info[0] & (withheld | stat.FILE_ATTRIBUTE_DIRECTORY):
+        from core.onedrive import resident
+        resident(handle, path, info[0], info[1], length)
+
+
+def open_local(path, withheld, length=0):
     """Deny delete/write sharing while validating and reading a regular file."""
     import msvcrt
     create = _function("CreateFileW", w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID,
@@ -43,13 +58,7 @@ def open_local(path, withheld):
     # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, OPEN_REPARSE_POINT | OPEN_NO_RECALL
     handle = _handle(create(str(path), 0x80000000, 1, None, 3, 0x00200000 | 0x00100000, None))
     try:
-        # FileAttributeTagInfo contains two DWORDs, attributes and reparse tag.
-        info = (w.DWORD * 2)()
-        get = _function("GetFileInformationByHandleEx", w.BOOL, w.HANDLE, ctypes.c_int,
-                        w.LPVOID, w.DWORD)
-        if (not get(handle, 9, ctypes.byref(info), ctypes.sizeof(info)) or info[1]
-                or info[0] & (withheld | stat.FILE_ATTRIBUTE_DIRECTORY)):
-            raise PermissionError
+        check_handle(handle, path, withheld, length)
         return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
     except BaseException:
         close(handle)

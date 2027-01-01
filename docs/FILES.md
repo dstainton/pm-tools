@@ -54,3 +54,11 @@ Use a separately authorized test account and isolated settings with synthetic do
 3. Search for the online-only word. Require no returned content, no local availability change and no content transfer through sync or lookup. Check provider logs as well as attributes. Stop if a file downloads. An empty search alone cannot establish this.
 4. Withdraw test access to a previously verified file. Check that its old reference yields no text. Sync and check the denial or skip. Restore authorized access and verify again.
 5. Disconnect the test UNC share during collection. Check that the affected source is withheld and the connection failure visible. Reconnect, edit the test document and sync again. Confirm complete coverage, the new text and rejection of the old revision. Record any provider caching that prevents reproducing disconnection.
+
+### Isolated OneDrive residency trial for maintainers
+
+Routine collection still skips cloud reparse points. The following trial is restricted to an isolated Windows test account with permission to use synthetic files. It cannot enable a provider in your settings. Stop if the client starts a content transfer.
+
+1. Under the OneDrive account root, create a new `pm-residency-test` folder containing only `pm-local.txt` with the word Orchid and `pm-online.txt` with a different word. Wait for sync. Keep the first file on this device and make the second online-only. Close previews. Start recording provider transfers and availability.
+2. From the checkout, run `python scripts/check_onedrive.py --synthetic-folder "C:\Test\OneDrive\pm-residency-test"` with your test path. It checks registration, cloud tags, sync status, file identity and the bytes reported on disk before reading the local control. It never asks Windows to download or pin anything. It checks the online control without opening its content.
+3. Require the local word, refusal of the online control, unchanged availability and zero document downloads in provider logs. Repeat after making the local control online-only and after withdrawing access. Both runs must refuse the read. Record the provider, Windows build and client version. A successful script result alone cannot verify the absence of downloads. Leave routine use restricted until independently validated.

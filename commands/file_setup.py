@@ -26,6 +26,9 @@ def _check_path(cfg, folder):
     except file_sources.Unavailable as error:
         if error.reason in ("recall or offline", "unpinned"):
             return "Windows reports that the folder or a parent may need to download content."
+        if error.reason.startswith("cloud placeholder"):
+            return ("Windows identifies a cloud location. pm-tools cannot verify that all required data is "
+                    "on this device. No download was requested. Choose an approved ordinary local copy.")
         return ("This folder or a parent is a link or special location. "
                 "pm-tools cannot verify that it is safe to read locally, even if it opens in File Explorer.")
     except file_sources.FileProblem as error:

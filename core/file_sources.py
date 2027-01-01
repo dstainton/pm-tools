@@ -144,15 +144,32 @@ def _flags(flags, tag=0, link=False):
     return "ordinary metadata"
 
 
+def _trial_local(path, info):
+    if os.name != "nt" or stat.S_ISLNK(info.st_mode):
+        return False
+    from core import onedrive
+    if not onedrive.permitted(path):
+        return False
+    try:
+        onedrive.check(path, getattr(info, "st_file_attributes", 0), getattr(info, "st_reparse_tag", 0))
+        return True
+    except OSError:
+        return False
+
+
 def _check(path):
     for part in (*reversed(path.parents), path):
         if os.name == "nt" and part.name:
             from core.windows_files import attributes
             flags = attributes(part)
             if flags & _WITHHOLD:
-                raise Unavailable(_flags(flags))
+                from core import onedrive, windows_files
+                current, tag = windows_files.entry(part)
+                if current != flags or not onedrive.permitted(part):
+                    raise Unavailable(_flags(flags, tag))
+                onedrive.check(part, flags, tag)
         info = part.lstat()
-        if _unsafe(info):
+        if _unsafe(info) and not _trial_local(part, info):
             raise Unavailable(availability(info))
     return info
 
@@ -166,7 +183,11 @@ def _matches(fd, path, stamp):
     # Check identity on the open handle and compare the full path stamp as well.
     handle = os.fstat(fd)
     current = _check(path)
-    return (not _unsafe(handle) and handle.st_ino and os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
+    if os.name == "nt":
+        import msvcrt
+        from core.windows_files import check_handle
+        check_handle(msvcrt.get_osfhandle(fd), path, _WITHHOLD, stamp[2])
+    return ((not _unsafe(handle) or _trial_local(path, current)) and handle.st_ino and os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
             and handle.st_size == stamp[2] and handle.st_nlink <= 1
             and _stamp(current) == stamp)
 
@@ -189,7 +210,7 @@ def _read(path, stamp, limit):
             os.close(directory)
     elif os.name == "nt":
         from core.windows_files import open_local
-        fd = open_local(path, _WITHHOLD)
+        fd = open_local(path, _WITHHOLD, stamp[2])
     else:
         fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as handle:
@@ -303,12 +324,13 @@ class Feed:
                 # RECALL_ON_OPEN can be reported only during enumeration.
                 # Check that metadata before a separate path lookup.
                 first = entry.stat(follow_symlinks=False)
-                if _unsafe(first):
+                if _unsafe(first) and not _trial_local(path, first):
                     self.omitted(stat.S_ISDIR(first.st_mode), uncertain=True)
                     self.skip(availability(first) + ", uncertain local availability")
                     continue
                 info = _check(path) if os.name == "nt" else path.lstat()
-                if _unsafe(info) or info.st_dev != device or (stat.S_ISDIR(info.st_mode) and os.path.ismount(path)):
+                if ((_unsafe(info) and not _trial_local(path, info)) or info.st_dev != device
+                        or (stat.S_ISDIR(info.st_mode) and os.path.ismount(path))):
                     self.omitted(stat.S_ISDIR(info.st_mode), uncertain=True)
                     self.skip("link, mount, reparse point or uncertain local availability")
                 elif stat.S_ISDIR(info.st_mode):
@@ -343,7 +365,8 @@ class Feed:
                 entry = next((e for e in entries if e.name == part), None)
                 if entry is None:
                     raise DocumentMissing
-                if _unsafe(entry.stat(follow_symlinks=False)):
+                first = entry.stat(follow_symlinks=False)
+                if _unsafe(first) and not _trial_local(path, first):
                     raise PermissionError
             info = _check(path)
             if info.st_dev != device or os.path.ismount(path):
