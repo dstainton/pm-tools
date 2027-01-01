@@ -102,6 +102,8 @@ def connect(cfg):
                 PRIMARY KEY(doc_id,project,product,stream));
         """)
         from core import live_checks
+        from core import library
+        library.create(db)
         live_checks.create(db)
         yield db
     finally:
@@ -253,6 +255,9 @@ def purge(db, sources=None):
         db.execute("BEGIN IMMEDIATE")
         db.executemany('DELETE FROM live_waits WHERE source=?', [(s,) for s in sources])
         db.executemany('DELETE FROM live_checks WHERE source=?', [(s,) for s in sources])
+        from core import library
+        for source in sources:
+            library.clear(db, source)
         removed = sum(_remove(db, s) for s in sources)
         db.executemany("DELETE FROM scans WHERE source=?", [(s,) for s in sources])
     return removed
@@ -304,6 +309,11 @@ def status(db, cfg, sources=None, *, live_summary=True, inventory=False, details
             for s, scan in scans.items()}
     for source, state in result.items():
         from core import live_checks
+        scan = scans[source]
+        if (scan.get("managed") and scan.get("prior") and scan.get("watermark")
+                and state["status"] in ("partial", "interrupted") and not state.get("failed")):
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(scan["watermark"])).total_seconds()
+            state["prior_available"] = 0 <= age <= MAX_AGE
         wait = live_checks.wait_until(db, cfg, source)
         if wait:
             state["live_wait"] = wait
@@ -510,6 +520,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         if (not restart and decision in ("intervene", "restart")
                 and (state.get("restart_required") or (state.get("inventory_changed") and not scheduled))):
             return status(db, cfg, [source])[source]
+        if scheduled and state.get("managed") and state.get("inventory_changed") and not state.get("restarted"):
+            restart = True
         resumed = not restart and not state.get("finished") and state["status"] in (
             "partial", "unavailable", "interrupted")
         if not resumed:
@@ -518,6 +530,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             full = state.get("last_full", state.get("started") if state.get("finished") else None)
             previous_scan = state
             state = _new_scan(previous_scan, now(), prior)
+            if source in files and file_sources.managed(files[source]):
+                state.update(managed=True, prior_indexed=previous_scan["indexed"] if prior else 0)
             if source in SOURCES:
                 knowledge_counts.begin(db, source, previous_scan, state)
             state.update(before_live=live_checks.sequence(db), mode="full" if restart else mode, last_full=full)
@@ -570,6 +584,9 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         prior_read = previous if state["prior"] else None
         if source in files:
             file_sources.check_space(cfg)
+            if state.get("managed"):
+                from core import library
+                return library.collect(db, cfg, source, state, signature, pages, prior_read, progress)
             feed = file_sources.Feed(cfg, source, progress, prior_read)
         else:
             feed = knowledge_sources.Feed(cfg, source, progress, prior_read, reading=reading)
@@ -800,7 +817,7 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     with db:
         db.execute("BEGIN")
         coverage = status(db, cfg, sources)
-        allowed = [s for s in sources if coverage[s]["status"] == "complete"]
+        allowed = [s for s in sources if coverage[s]["status"] == "complete" or coverage[s].get("prior_available")]
         where.append("e.source IN (" + ",".join("?" for s in allowed) + ")")
         sql = f"""SELECT e.source,e.reference,e.retrieved,e.metadata,e.scopes,{fields}
                   FROM evidence e {join}
@@ -822,7 +839,8 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
                 row["metadata_match"] = row["passage"]
             row["passage"] = ""
         row["passage"] = row["passage"] or ""
-        row["verified_since"] = coverage[row["source"]]["started"]
+        report = coverage[row["source"]]
+        row["verified_since"] = report["watermark" if report.get("prior_available") else "started"]
     for row in rows:
         name = row["source"]
         if name in files:
@@ -830,11 +848,16 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
                 if not file_sources.verify(cfg, name, row["source_key"], row["metadata"]):
                     raise ValueError
             except (OSError, ValueError, KeyError):
+                if coverage[name].get("prior_available"):
+                    row["_withheld"] = True
+                    coverage[name]["revision_withheld"] = True
+                    continue
                 coverage[name] = dict(status="unavailable", reason="File access or revision changed. Retry sync.")
                 with db:
                     scan = _scan(db, cfg, name)
                     if scan.get("started") == row["verified_since"] and scan["status"] == "complete":
                         scan.update(coverage[name], cursor=None)
                         _save(db, name, boundary(cfg, name), scan)
-    rows = [r for r in rows if coverage[r["source"]]["status"] == "complete"]
+    rows = [r for r in rows if not r.get("_withheld") and
+            (coverage[r["source"]]["status"] == "complete" or coverage[r["source"]].get("prior_available"))]
     return dict(coverage=coverage, results=rows[:limit], more=len(rows) > limit)
