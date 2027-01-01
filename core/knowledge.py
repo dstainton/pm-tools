@@ -102,8 +102,6 @@ def connect(cfg):
                 PRIMARY KEY(doc_id,project,product,stream));
         """)
         from core import live_checks
-        from core import library
-        library.create(db)
         live_checks.create(db)
         yield db
     finally:

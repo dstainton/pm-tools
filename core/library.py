@@ -8,18 +8,21 @@ BATCH = 1000
 DIRECTORIES = 64
 
 
-def create(db):
-    db.executescript("""
-        CREATE TABLE IF NOT EXISTS folder_queue(
-            source TEXT, path TEXT, PRIMARY KEY(source,path)) WITHOUT ROWID;
-        CREATE TABLE IF NOT EXISTS folder_stage(
-            source TEXT, path TEXT, stamp TEXT, pass INTEGER, result TEXT, item TEXT, doc TEXT,
-            PRIMARY KEY(source,path)) WITHOUT ROWID;
-        CREATE INDEX IF NOT EXISTS folder_work ON folder_stage(source,result,path);
-    """)
+def _create(db):
+    # Keep setup in the first inventory transaction. executescript would
+    # commit the writer's transaction before creating the tables.
+    db.execute("""CREATE TABLE IF NOT EXISTS folder_queue(
+        source TEXT, path TEXT, PRIMARY KEY(source,path)) WITHOUT ROWID""")
+    db.execute("""CREATE TABLE IF NOT EXISTS folder_stage(
+        source TEXT, path TEXT, stamp TEXT, pass INTEGER, result TEXT, item TEXT, doc TEXT,
+        PRIMARY KEY(source,path)) WITHOUT ROWID""")
+    db.execute("CREATE INDEX IF NOT EXISTS folder_work ON folder_stage(source,result,path)")
 
 
 def clear(db, source):
+    # A profile that has never scanned a managed folder has no staging data.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='folder_stage'").fetchone():
+        return
     db.execute("DELETE FROM folder_queue WHERE source=?", (source,))
     db.execute("DELETE FROM folder_stage WHERE source=?", (source,))
 
@@ -179,6 +182,7 @@ def collect(db, cfg, source, state, signature, pages, previous, progress):
                     or current["status"] != "interrupted"):
                 raise k.Fault("changed")
             if not cursor:
+                _create(db)
                 clear(db, source)
                 _start(db, feed, state, 1)
             elif not reading:

@@ -8,6 +8,27 @@ from tests import test_file_sources
 
 
 class Resources(unittest.TestCase):
+    def test_opening_an_existing_index_preserves_bytes_until_a_folder_scan(self):
+        from pathlib import Path
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {"state": {"local_path": tmp}}
+            path = Path(tmp, "knowledge.sqlite")
+            with knowledge.connect(cfg) as db, db:
+                # The previous release had no folder staging tables.
+                db.execute("DROP TABLE IF EXISTS folder_queue")
+                db.execute("DROP TABLE IF EXISTS folder_stage")
+            before = path.read_bytes()
+            with knowledge.connect(cfg) as db:
+                knowledge.status(db, cfg, ["jira"])
+            self.assertEqual(before, path.read_bytes())
+            with knowledge.connect(cfg) as db:
+                self.assertEqual(knowledge.purge(db), 0)
+                self.assertFalse(db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name IN ('folder_stage','folder_queue')"
+                ).fetchone())
+
     def test_low_space_pauses_before_content_and_continues(self):
         lib = test_file_sources.Library()
         lib.setUp()
@@ -41,6 +62,15 @@ class Managed(unittest.TestCase):
         self.second = lib.folder / "b.txt"
         self.first.write_text("Orchid")
         self.second.write_text("Kitchen")
+
+    def test_interrupted_first_inventory_rolls_back_staging_schema(self):
+        with patch("core.library._list", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.lib.sync()
+        self.assertFalse(self.lib.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name IN ('folder_stage','folder_queue')"
+        ).fetchone())
+        self.assertEqual(self.lib.sync()["indexed"], 2)
 
     def test_stage_is_private_and_prior_is_rechecked(self):
         lib = self.lib
