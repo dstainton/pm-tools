@@ -96,6 +96,8 @@ def _problems(source, state, decision):
             yield f"Problem | {issue} during the {stage} check."
             if source.startswith("files:") and cause == "denied":
                 yield "Check local availability and folder permissions."
+        elif source.startswith("files:") and cause == "storage":
+            yield "Check free space on the drive holding the private index before continuing."
         elif source.startswith("files:") and cause == "record":
             if state.get("inventory_changed") or state.get("restarted"):
                 yield "Problem | Folder contents changed. Wait for a stable copy."
@@ -126,7 +128,10 @@ def _problems(source, state, decision):
     elif state.get("inventory_changed"):
         yield "Folder contents changed. A scheduled refresh can restart this inventory once."
     elif state["status"] == "partial":
-        yield "Page limit reached. The next eligible run can resume from the saved page."
+        if state.get("managed"):
+            yield "Progress saved. Continue before " + _utc(state.get("expires")) + "."
+        else:
+            yield "Page limit reached. The next eligible run can resume from the saved page."
     elif decision == "continue":
         yield "The next eligible run can resume this scan."
     if state.get("decline"):
@@ -138,7 +143,8 @@ def _problems(source, state, decision):
     files = state.get("files") or {}
     if files.get("descendants_unknown"):
         yield "Contents of skipped folders unknown."
-    if files and (files.get("skipped_files") or files.get("skipped_directories") or not state.get("indexed")):
+    if files and (files.get("skipped_files") or files.get("skipped_directories")
+                  or state["status"] == "complete" and not state.get("indexed")):
         yield "Limited folder coverage. Check originals before drawing conclusions."
     if state.get("held"):
         from core import live_recovery
@@ -149,7 +155,8 @@ def _problems(source, state, decision):
             yield "Live check results | " + ", ".join(counts)
         if state.get("direct_required"):
             yield f"Individual checks required | {state['direct_required']}"
-    yield from state.get("limitations", [])
+    if not state.get("managed"):
+        yield from state.get("limitations", [])
 
 
 def _recovery(source, state, decision, configured):
@@ -166,13 +173,17 @@ def _recovery(source, state, decision, configured):
         yield "Review the approved folder name and location in guided Doctor.", "doctor --guided"
         return
     if folder and (cause in ("denied", "missing", "connection", "unknown") or state.get("restart_required")
-                   or state["status"] == "restricted" or state.get("files") and health.limitation(state)):
+                   or state["status"] == "restricted"
+                   or state["status"] == "complete" and state.get("files") and health.limitation(state)):
         yield (f"Check that {name} is available offline and readable. Inspect folder metadata.",
                f"knowledge diagnose --folder '{name}'")
     if not folder and cause in ("connection", "timeout", "login", "denied", "missing", "server"):
         yield "Check network access, sign-ins, and service connections.", "doctor"
     if state.get("held"):
         yield "Review outstanding live checks in guided Doctor.", "doctor --guided"
+        return
+    if folder and cause == "storage" and decision == "continue":
+        yield f"After checking storage, continue the scan for {name}.", f"knowledge sync --folder '{name}' --continue"
         return
     transient = not folder and cause in ("connection", "timeout") and decision == "continue"
     if (knowledge.scheduled_review(state, decision) or decision in ("restart", "settings")
@@ -188,6 +199,48 @@ def _recovery(source, state, decision, configured):
         yield f"If approved, collect and index {name} locally.", f"knowledge sync {scope}"
     elif health.limitation(state) and not folder:
         yield "Review gaps and outstanding checks in guided Doctor.", "doctor --guided"
+
+
+def _folder_counts(state, details):
+    files = state.get("files") or {}
+    managed = state.get("managed")
+    if state.get("prior_available"):
+        yield f"Last verified index | {state['prior_indexed']:,} files"
+        yield "Search rechecks each match. Pending changes stay hidden."
+    if managed and "discovered" in state:
+        yield f"Files | {state['discovered']:,} eligible, {state['scanned']:,} checked"
+        if "rechecked" in state:
+            yield f"Rechecking folder contents | {state['rechecked']:,} eligible files found so far"
+        changes = state.get("file_changes", {})
+        if state.get("finished") or changes:
+            label = "Changes" if state.get("finished") else "Waiting for verification"
+            yield (f"{label} | {changes.get('new', 0):,} new, {changes.get('updated', 0):,} updated, "
+                   f"{changes.get('unchanged', 0):,} unchanged")
+        if state.get("removed"):
+            yield f"Removed from this index | {state['removed']:,}"
+    if not details and (not managed or state.get("finished")):
+        counts = [f"{state[key]:,} {label}" for key, label in (
+            ("committed", "saved"), ("indexed", "indexed"), ("unchanged", "unchanged"))
+            if type(state.get(key)) is int and (not managed or key != "unchanged")]
+        if counts:
+            yield "Files in this scan | " + ", ".join(counts)
+    if files and (not details or managed):
+        skipped = files.get("skipped_files", 0)
+        folders = files.get("skipped_directories", 0)
+        if managed and not state.get("finished"):
+            skipped += state.get("excluded", 0)
+        yield (f"Skipped | {skipped:,} {'file' if skipped == 1 else 'files'}, "
+               f"{folders:,} {'folder' if folders == 1 else 'folders'}")
+        labels = [("size", "Files over the size limit")]
+        if managed:
+            labels.extend([("unsupported", "Unsupported file types"), ("intentional", "Excluded by settings"),
+                           ("uncertain", "Local availability unverified"), ("unreadable", "Could not extract text")])
+        for key, title in labels:
+            count = state.get("excluded", 0) if key == "unreadable" else files.get(key, 0)
+            if count:
+                yield f"{title} | {count:,}"
+        if managed and state.get("skips", {}).get("special or linked file"):
+            yield f"Special or linked files | {state['skips']['special or linked file']:,}"
 
 
 def show(cfg, args, data):
@@ -215,7 +268,10 @@ def show(cfg, args, data):
     if not coverage:
         lines.append("  No sources to show for this selection.")
     elif complete < len(coverage):
-        lines.extend(["", "  LIMITATIONS", "    Coverage incomplete. Unverified sources are withheld."])
+        message = ("Coverage incomplete. Only verified results can appear."
+                   if any(s.get("prior_available") for s in coverage.values())
+                   else "Coverage incomplete. Unverified sources are withheld.")
+        lines.extend(["", "  LIMITATIONS", "    " + message])
     steps = []
     for source, state in coverage.items():
         decision = knowledge.recovery(state)
@@ -232,20 +288,8 @@ def show(cfg, args, data):
         if source in knowledge.SOURCES and state.get("started"):
             lines.extend("  " + line if line else "" for line in knowledge_inventory.inventory(
                 source, state, width - 2 if width else None, details, _duration, _utc))
-        if source.startswith("files:") and state.get("started") and not details:
-            counts = [f"{state[key]:,} {label}" for key, label in (
-                ("committed", "saved"), ("indexed", "indexed"), ("unchanged", "unchanged"))
-                if type(state.get(key)) is int]
-            if counts:
-                lines.append("  Files in this scan | " + ", ".join(counts))
-            files = state.get("files") or {}
-            if files:
-                skipped = files.get("skipped_files", 0)
-                folders = files.get("skipped_directories", 0)
-                lines.append(f"  Skipped | {skipped:,} {'file' if skipped == 1 else 'files'}, "
-                             f"{folders:,} {'folder' if folders == 1 else 'folders'}")
-                if files.get("size"):
-                    lines.append(f"  Files over the size limit | {files['size']:,}")
+        if source.startswith("files:") and state.get("started"):
+            lines.extend("  " + line for line in _folder_counts(state, details))
         if details:
             if state.get("started"):
                 lines.extend(["", "  SCAN DETAILS"])

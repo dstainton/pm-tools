@@ -11,13 +11,32 @@ Check permission for **local copying, retention, indexing and any local embeddin
 
 ## File count and size
 
-Setup does not require an estimate of library size. It checks the following limits during a scan.
+**Recommended for a new folder**  Keep the suggested settings. Save the folder only if you may copy the selected documents. A separate question lets you start a scan now. Saving also puts the folder in scope for future approved automatic checks. You do not need a file count or size estimate.
 
-- A file over the chosen size is skipped. The default is 8 MiB. The adjustable range is 1 to 32 MiB.
-- Exceeding the chosen number of eligible files stops the inventory. The default is 1,000 files. The adjustable range is 1 to 10,000.
-- An inventory also stops if it visits more than 50,000 entries, including skipped names. Choose a narrower approved folder if this happens.
+New folders check all eligible files in batches. A large folder can take hours. The scanner skips files over the following limits and reports them. One MiB is about one million bytes.
 
-These safeguards bound traversal and document processing. Check the actual counts and omissions in `pm knowledge status`. Use `pm knowledge status --details` for timing and scan details.
+| File type | Suggested maximum per file on Windows and Linux |
+|---|---:|
+| PowerPoint and PDF | 256 MiB |
+| Word and Excel | 128 MiB |
+| Text, Markdown, CSV and HTML | 8 MiB |
+
+The larger limits allow documents containing pictures with a smaller text layer. Pictures are not indexed. A document can also exceed the limits on processing time, memory, text, pages or expanded Office data. In that case its text stays out of search. For a large table, use an approved smaller export. On systems without the supported process memory controls, the maximum input stays at 32 MiB.
+
+**Existing folders** keep the file count, size and 50,000-entry traversal limit you approved. To switch, manage that folder, choose **Change location or settings**, keep the path, choose **Change** and then **File count and size limits**. Enter `auto` for both values. Review the new scope and limits before saving. A change to the approved settings requires verification again.
+
+**Optional limits**  Enter a positive file count to stop the entire scan when more files qualify. A numeric size in MiB skips individual larger files. Each type still has a maximum. Text formats allow up to 32 MiB with a custom limit. No setting removes the parser safeguards.
+
+### Check progress or continue
+
+For a folder named Plans, run `pm knowledge status --source files`. **Eligible** counts files that passed the initial checks. **Checked** includes attempts that could not extract text. **New**, **updated** and **unchanged** describe files relative to the previous index for this approval. A changed file timestamp can update a reference even when the text is reused. A rename creates a new reference. Removed means absent from this index. It does not establish deletion from the source.
+
+- `pm knowledge sync --folder Plans` continues through batches by default. Press Ctrl+C to stop. Use `pm knowledge sync --folder Plans --continue` to resume saved progress before the verification deadline. Add `--pages 1` for a single batch. A batch may only list folders.
+- While scanning, new text stays hidden. If an earlier verified index is still current, search can return individual matches after checking access and file contents again. The original 24-hour deadline still applies. A failed access check, changed approval or expiry can make results unavailable. A partial check cannot establish that something is missing.
+- Check **Skipped** and the reasons below it. A skipped subfolder can contain an unknown number of documents. Use `pm knowledge diagnose --folder Plans` to check folder metadata alone. If a drive is disconnected, restore access before continuing.
+- If storage runs low, free space on the drive holding the private index. Then continue. Do not delete the database to recover space unless you intend to discard its contents. For an expired scan, open `pm doctor --guided` and choose **Verify a source**.
+
+See [measurements and safety checks](LARGE-LIBRARIES.md) for tested workloads and limitations.
 
 ## Document formats
 
@@ -33,7 +52,7 @@ These safeguards bound traversal and document processing. Check the actual count
 
 Legacy Office, images, plugins and macros are outside extraction. A completed scan can include skips. Check unreadable documents, unsupported formats and size limits directly. Windows reparse points, including some locally available synchronized items, may be skipped. Never disable access controls to make a file searchable.
 
-If disconnected or denied access, check the approved location, offline availability, and permissions. Use `pm knowledge diagnose --folder Plans` for a metadata check, substituting the configured folder name. [Scheduled refresh](AUTOMATION.md#knowledge-refresh) can start over once if files change during an unfinished scan. For repeated changes, wait for a stable folder. For a reported limit, reduce the collection. Then use **Verify a source** in `pm doctor --guided` to review just the affected folder. Unverified scans remain withheld. A renamed file gets a distinct reference. A missing file says nothing about why it disappeared.
+If disconnected or denied access, check the approved location, offline availability, and permissions. Use `pm knowledge diagnose --folder Plans` for a metadata check, substituting the configured folder name. [Scheduled refresh](AUTOMATION.md#knowledge-refresh) can start over once if files change during an unfinished scan. For repeated changes, wait for a stable folder. For a file count limit, review the approved count or narrow the folder. Then use **Verify a source** in `pm doctor --guided` to review just the affected folder. Unverified scans remain withheld. A renamed file gets a distinct reference. A missing file says nothing about why it disappeared.
 
 **Stop collection** in [guided Doctor](MAINTENANCE.md) by choosing **Add or change a folder**, its name and **Stop collecting**. Confirm the preview. Doctor can separately remove the local evidence for that one source. Pause scheduling while changing access. Use `pm knowledge purge --source files --yes` to clear **all** retained file evidence and its indexes. Sync again for remaining approved folders. Remove private selections separately. Review copies in logs and backups under local policy. No file evidence is eligible for a shared report. For [saved investigations](EVERYDAY.md#return-to-an-investigation), keep questions, inspection results, and private meeting output separate from distribution.
 

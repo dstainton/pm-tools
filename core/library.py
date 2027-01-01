@@ -4,7 +4,7 @@ from time import monotonic
 
 from core import file_sources as files, knowledge as k, live_checks
 
-BATCH = 100
+BATCH = 1000
 DIRECTORIES = 64
 
 
@@ -33,9 +33,11 @@ def _root(feed):
 
 def _start(db, feed, state, number):
     feed.reset_counts()
+    feed.notes.clear()
     root = _root(feed)
     if state["cursor"] and state["cursor"]["root"] != root:
         raise files.InventoryChanged
+    state.setdefault("discovered", 0)
     state.update(cursor=dict(root=root, sweep=number, listing=True, found=0),
                  stage="inventory", skips={}, files=feed.coverage)
     db.execute("INSERT INTO folder_queue VALUES(?, '')", (feed.source,))
@@ -66,10 +68,17 @@ def _list(db, cfg, feed, state):
                 item=CASE WHEN stamp=excluded.stamp THEN item END""",
                        (source, key, k.encode(stamp), cursor["sweep"]))
         db.execute("DELETE FROM folder_queue WHERE source=? AND path=?", (source, row[0]))
-        if feed.visited >= 2000:
+        if feed.visited >= 5000:
             break
-    state.update(files=feed.coverage, skips=feed.notes, discovered=cursor["found"])
+    state.update(files=feed.coverage, skips=feed.notes)
+    if cursor["sweep"] == 1 or not cursor["listing"]:
+        state["discovered"] = cursor["found"]
+        state.pop("rechecked", None)
+    else:
+        state["rechecked"] = cursor["found"]
     if not cursor["listing"]:
+        if db.execute("SELECT count(*) FROM folder_stage WHERE source=?", (source,)).fetchone()[0] != cursor["found"]:
+            raise files.InventoryChanged
         state["stage"] = "documents"
         _totals(db, source, state)
 
@@ -108,7 +117,7 @@ def _read(db, cfg, feed, state, deadline):
             else:
                 result = "updated" if old else "new"
                 payload = k.encode(item)
-                size += len(payload)
+                size += len(payload.encode("utf-8"))
         changes.append((result, payload, identity, source, key))
     files.check_space(cfg, size * 4)
     return changes, False
@@ -135,6 +144,7 @@ def _finish(db, cfg, feed, state, signature):
     k._counts(db, state)
     if state["committed"] != sum(counts.values()):
         raise k.Fault("storage")
+    state["unchanged"] = counts.get("unchanged", 0)
     state["removed"] = k._remove(db, source, state["generation"])
     state.update(status="complete", finished=k.now(), cursor=None, prior=None,
                  watermark=state["started"], recovered=state.pop("recovering", False))
@@ -161,7 +171,7 @@ def collect(db, cfg, source, state, signature, pages, previous, progress):
             raise files.InventoryChanged
         reading = cursor and not cursor["listing"]
         if reading:
-            changes, moved = _read(db, cfg, feed, state, deadline)
+            changes, moved = _read(db, cfg, feed, state, min(deadline, monotonic() + 5))
         with db:
             db.execute("BEGIN IMMEDIATE")
             current = k._scan(db, cfg, source)
@@ -175,7 +185,16 @@ def collect(db, cfg, source, state, signature, pages, previous, progress):
                 feed.coverage, feed.notes = state["files"], state["skips"]
                 feed.visited = 0
             if not reading:
-                _list(db, cfg, feed, state)
+                try:
+                    _list(db, cfg, feed, state)
+                except (FileNotFoundError, NotADirectoryError):
+                    # A queued subfolder or an entry vanished. Repeat the metadata
+                    # pass and retain checked records whose stamps still match.
+                    number = state["cursor"]["sweep"]
+                    if number >= 5:
+                        raise files.InventoryChanged
+                    db.execute("DELETE FROM folder_queue WHERE source=?", (source,))
+                    _start(db, feed, state, number + 1)
             else:
                 db.executemany("""UPDATE folder_stage SET result=?, item=?, doc=?
                                 WHERE source=? AND path=?""", changes)
@@ -203,8 +222,11 @@ def collect(db, cfg, source, state, signature, pages, previous, progress):
             state["pages"] += 1
             state.update(duration_seconds=k._elapsed(state), cause=None, stalls=0)
             k._save(db, source, signature, state)
-        progress(f"{source}: {state['discovered']} eligible, {state['scanned']} checked, "
-                 f"{state['excluded']} unreadable")
+        if "rechecked" in state:
+            progress(f"{source}: rechecking folder contents, {state['rechecked']} eligible files found")
+        else:
+            progress(f"{source}: {state['discovered']} eligible, {state['scanned']} checked, "
+                     f"{state['excluded']} unreadable")
         if state["status"] == "complete":
             return k.status(db, cfg, [source])[source]
         if monotonic() >= deadline:
@@ -213,7 +235,7 @@ def collect(db, cfg, source, state, signature, pages, previous, progress):
         db.execute("BEGIN IMMEDIATE")
         saved = k._scan(db, cfg, source)
         if saved.get("generation") == state["generation"] and saved["status"] == "interrupted":
-            saved.update(status="partial", cause="partial",
+            saved.update(status="partial", cause=None,
                          reason="Progress saved. Continue the folder scan to finish verification.")
             k._save(db, source, signature, saved)
     return k.status(db, cfg, [source])[source]

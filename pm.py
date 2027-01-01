@@ -762,7 +762,7 @@ def build_parser():
     p_knowledge.add_argument("--folder", help="Collect one configured folder by name")
     p_knowledge.add_argument("--document", help="Read just this relative path within --folder")
     p_knowledge.add_argument("--question", help="Find relevant live extracts for this question")
-    p_knowledge.add_argument("--pages", type=int, default=20, help="Inventory pages for sync. Each recover page allows 10 items and 20 requests")
+    p_knowledge.add_argument("--pages", type=int, help="Limit sync batches. New folders continue by default. Each recover page allows 10 items and 20 requests")
     p_knowledge.add_argument("--adaptive", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
     p_knowledge.add_argument("--restart", action="store_true", help="Restart an unfinished sync")

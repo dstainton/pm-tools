@@ -150,7 +150,7 @@ def http_problem(code):
 
 
 def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full", *,
-            details=False, live_summary=True):
+            details=False, live_summary=True, follow_files=False):
     """Plan each selected source independently. Continuation never starts new work."""
     if not 1 <= pages <= 10000:
         raise InputError("Use --pages from 1 to 10000 per source.")
@@ -193,6 +193,12 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
             else:
                 (start or note)(f"{verb} {source} evidence and indexing locally")
             result = sync(db, cfg, source, pages, restart, note, scheduled=scheduled, mode=choice)
+            while (follow_files and not scheduled and result.get("managed")
+                   and result["status"] == "partial"):
+                saved_pages = result["pages"]
+                result = sync(db, cfg, source, pages, False, note, mode=choice)
+                if result.get("pages", 0) <= saved_pages:
+                    break
             activity = "resumed" if resumed else "refreshed" if result["status"] == "complete" else "attempted"
             detail = ""
             if resumed and mode == "full" and choice == "incremental":
@@ -526,6 +532,11 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             "partial", "unavailable", "interrupted")
         if not resumed:
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
+            if (source in files and state.get("managed") and state.get("finished")
+                    and state["status"] == "stale" and not restart):
+                # Reuse extraction only after a fresh full byte check. The expired
+                # watermark still prevents search during this refresh.
+                prior = state["generation"]
             retry_inventory = restart and state.get("inventory_changed")
             full = state.get("last_full", state.get("started") if state.get("finished") else None)
             previous_scan = state
@@ -818,6 +829,10 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
         db.execute("BEGIN")
         coverage = status(db, cfg, sources)
         allowed = [s for s in sources if coverage[s]["status"] == "complete" or coverage[s].get("prior_available")]
+        for name in allowed:
+            if coverage[name].get("prior_available"):
+                where.append("(e.source<>? OR e.generation=?)")
+                params.extend([name, _scan(db, cfg, name).get("prior")])
         where.append("e.source IN (" + ",".join("?" for s in allowed) + ")")
         sql = f"""SELECT e.source,e.reference,e.retrieved,e.metadata,e.scopes,{fields}
                   FROM evidence e {join}
