@@ -648,6 +648,59 @@ class FirstSession(CliTestCase):
         self.assertNotIn("Maximum files (", text)
         self.assertNotIn("Maximum MiB per file (", text)
 
+    def test_onedrive_review_is_metadata_only_and_does_not_offer_collection(self):
+        self.guide(*self.login, "")
+        folder = Path(self.dir, "OneDrive")
+        folder.mkdir()
+        with patch("core.onedrive._accounts", return_value=[folder]), \
+                patch("core.onedrive.inspect_folder", return_value="private-binding"), \
+                patch("core.file_sources.Feed", side_effect=AssertionError), \
+                patch("commands.maintenance.after_save", side_effect=AssertionError):
+            self.guide("6", "2", str(folder), "y")
+        cfg = config.load_config(self.path)
+        root, = cfg["file_roots"]
+        self.assertEqual(root["collection"], "onedrive-metadata")
+        self.assertEqual(root["onedrive_root"], "private-binding")
+        text = " ".join(self.output.getvalue().split())
+        self.assertIn("Save this OneDrive location for manual checks only?", text)
+        self.assertIn("Collection is disabled", text)
+        self.assertNotIn("private-binding", text)
+        self.assertNotIn("Allow local search to include", text)
+        self.assertNotIn("Future updates to local search can copy data from OneDrive", text)
+        pm._main(["--config", str(self.path), "knowledge", "status", "--source", "files"])
+        self.assertIn("ONEDRIVE | MANUAL CHECKS ONLY", self.output.getvalue())
+        with self.assertRaises(SystemExit):
+            pm._main(["--config", str(self.path), "knowledge", "sync", "--folder", "OneDrive"])
+        self.assertIn("OneDrive collection is disabled", self.output.getvalue())
+
+        def listing(path):
+            self.assertEqual(path, folder)
+            yield "Private name", 0x500020, 0
+
+        with patch("core.onedrive._accounts", return_value=[folder]), \
+                patch("core.onedrive.inspect_folder", return_value="private-binding"), \
+                patch("core.windows_files.entries", side_effect=listing), \
+                patch("core.file_sources.Feed", side_effect=AssertionError):
+            self.guide("6", "2", "1", "1")
+        self.assertIn("Online-only files skipped | 1", self.output.getvalue())
+        self.assertNotIn("Private name", self.output.getvalue())
+        self.guide("6", "2", "1", "3", "y")
+        self.assertFalse(config.load_config(self.path)["file_roots"])
+        self.assertTrue(folder.is_dir())
+
+    def test_onedrive_rechecks_approval_and_decline_keeps_profile(self):
+        self.guide(*self.login, "")
+        folder = Path(self.dir, "OneDrive")
+        folder.mkdir()
+        before = self.path.read_bytes()
+        with patch("core.onedrive._accounts", return_value=[folder]), \
+                patch("core.onedrive.inspect_folder", side_effect=["initial", "initial", "changed"]):
+            self.guide("6", "2", str(folder), "")
+            self.assertEqual(self.path.read_bytes(), before)
+            with self.assertRaisesRegex(SystemExit, "registration changed"):
+                self.guide("6", "2", str(folder), "y")
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_user_can_choose_a_million_files_and_preserve_a_legacy_review(self):
         from commands.file_setup import _preview
         self.guide(*self.login, "")

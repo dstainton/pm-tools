@@ -2,6 +2,20 @@
 
 Direct SharePoint integration reads operational material through Microsoft Graph. This guide covers documents presented by the file system, including authorized local copies of synchronized libraries. Validate the provider before routine use.
 
+## Check OneDrive availability on Windows
+
+**OneDrive collection is disabled.** You can save a registered location to check which files are online-only. Use an approved folder on this computer. Leave the pin settings alone.
+
+1. Run `pm knowledge add-folder` or choose **Add or manage approved document folders** in guided setup. Paste the folder path from File Explorer. Use a folder whose subfolders you may check.
+2. Look for **Save this OneDrive location for manual checks only?** Press **[Y]** to save the path or **[Enter]** to cancel. If you see a request to allow local search instead, cancel and check the account and path. Saving a OneDrive location does not list documents or start a scan.
+3. Select the saved folder in setup and choose **Check file availability now**. You can also open `pm doctor --guided` and choose **Explain skipped documents**. For a folder named Plans, the equivalent command is `pm knowledge diagnose --folder Plans`.
+
+The check counts directory entries without opening documents. **Online-only files skipped** counts files with Windows download indicators. **Pinned files** describes a request to keep a local copy. It cannot prove all bytes are available. Other files have no confirmed classification. The check skips unsafe subfolders and reports when their contents are unknown. Counts exclude names skipped by the folder settings. Folder checks can take time in a large library.
+
+Use `pm knowledge status --source files` to see saved locations under **Manual checks only**. Direct reads, scheduled scans, indexing and search stay disabled for these locations. If the registration changes, review the path again in setup. When access is uncertain, use an approved ordinary local copy outside OneDrive for search. Removing a saved location leaves originals and any older private index on disk.
+
+## Search ordinary folders
+
 Check permission for **local copying, retention, indexing and any local embeddings** first. Access in Explorer alone is insufficient. Keep your private settings, inbox, state, exports and backups outside approved roots. Use a protected, encrypted device.
 
 1. In a private terminal, type `pm` and choose **Manage settings and connections**, then **Manage folders pm-tools can search**. You can also use `pm knowledge add-folder` to add one. Give a specific absolute path such as `D:\Plans\Pilot` or `\\team\plans\Pilot`. The first check inspects the path and its parents without opening documents. If a synced folder cannot be verified as local, choose a different approved location. Pinning files cannot establish that a link or special Windows location is safe to follow.
@@ -64,7 +78,7 @@ If disconnected or denied access, check the approved location, offline availabil
 
 Microsoft describes [file attributes](https://learn.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants), [reparse tags](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-point-tags) and [placeholder states](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetplaceholderstatefromattributetag). Pinning expresses intent. Data can still be incomplete or unverified. Recall on open may appear only during directory enumeration.
 
-The scanner checks enumeration and path metadata. Ordinary readable local files and synchronized files presented as ordinary files are eligible, including pinned ones. Offline, recall and explicit unpinned flags disqualify an item. So do symbolic links, junctions and **all** other reparse points, including cloud items that appear locally available. An unsafe ancestor can block the whole root. Leave these safeguards in place.
+The scanner checks enumeration and path metadata. Registered Windows OneDrive locations stay outside routine collection even when their files appear ordinary. Other ordinary readable local files remain eligible. Offline, recall and explicit unpinned flags disqualify an item. So do symbolic links, junctions and **all** other reparse points, including cloud items that appear locally available. An unsafe ancestor can block the whole root. Leave these safeguards in place.
 
 Use a separately authorized test account and isolated settings with synthetic documents. Hosted Windows tests do not establish provider compatibility. Repeat for each intended provider and record the Windows and client versions, flags, skips and results.
 
@@ -76,8 +90,11 @@ Use a separately authorized test account and isolated settings with synthetic do
 
 ### Isolated OneDrive residency trial for maintainers
 
-Routine collection still skips cloud reparse points. The following trial is restricted to an isolated Windows test account with permission to use synthetic files. It cannot enable a provider in your settings. Stop if the client starts a content transfer.
+Routine collection still skips cloud reparse points and registered OneDrive folders. The following trial is restricted to an isolated Windows test account with permission to use synthetic files. It cannot enable a provider in your settings. Stop if the client starts a content transfer.
 
 1. Under the OneDrive account root, create a new `pm-residency-test` folder containing only `pm-local.txt` with the word Orchid and `pm-online.txt` with a different word. Wait for sync. Keep the first file on this device and make the second online-only. Close previews. Start recording provider transfers and availability.
-2. From the checkout, run `python scripts/check_onedrive.py --synthetic-folder "C:\Test\OneDrive\pm-residency-test"` with your test path. It checks registration, cloud tags, sync status, file identity and the bytes reported on disk before reading the local control. It never asks Windows to download or pin anything. It checks the online control without opening its content.
-3. Require the local word, refusal of the online control, unchanged availability and zero document downloads in provider logs. Repeat after making the local control online-only and after withdrawing access. Both runs must refuse the read. Record the provider, Windows build and client version. A successful script result alone cannot verify the absence of downloads. Leave routine use restricted until independently validated.
+2. From the checkout, run `python scripts/check_onedrive.py --synthetic-folder "C:\Test\OneDrive\pm-residency-test"` with your test path. It checks registration, any exposed cloud tags, pinning, sync status, file identity and the bytes reported on disk before reading the local control. If both files are online-only it checks both refusals without requesting content. It never asks Windows to download or pin anything. It checks the online control without opening its content.
+3. Require the local word, refusal of the online control, unchanged availability and zero document downloads in provider logs. Repeat after making the local control online-only. A successful script result alone cannot verify the absence of downloads.
+4. For a separately authorized access test, restore the original test state. Run the same command with `--check-withdrawal`. After verification, the script pauses. Only after the authorized operator has withdrawn access to the local control, type `CHECK`. The script checks whether Windows denies access to the verified file without reading text. It changes no permissions. Missing entries, changed revisions and generic refusals leave the result unconfirmed. Restore approved test access and verify again.
+
+Record the provider, Windows build and client version. Keep routine collection disabled until independent checks confirm the transfer and access results. Use synthetic controls throughout. Do not share account details, file names, contents or raw provider logs.

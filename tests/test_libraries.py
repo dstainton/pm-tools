@@ -216,7 +216,8 @@ class CloudFiles(unittest.TestCase):
                 buffer[0], buffer[1] = start, size
                 ctypes.cast(returned, cloud.w.LPDWORD)[0] = capacity
                 return status
-            with patch.object(cloud, "check"), patch.object(cloud, "_cloud", return_value=query):
+            with patch.object(cloud, "check"), patch.object(cloud, "_confirmed"), \
+                    patch.object(cloud, "_cloud", return_value=query):
                 if allowed:
                     cloud.resident(1, None, 0x80400, 0x9000001a, 20)
                 else:

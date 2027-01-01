@@ -759,7 +759,7 @@ def build_parser():
     p_knowledge.add_argument("--page", help="Read a current approved Confluence page by ID")
     p_knowledge.add_argument("--tree", help="Read an approved Confluence page and descendants by ID")
     p_knowledge.add_argument("--register", help="Read an approved register by name")
-    p_knowledge.add_argument("--folder", help="Collect one configured folder by name")
+    p_knowledge.add_argument("--folder", help="Choose a saved folder by name. For Windows OneDrive use diagnose to count availability only.")
     p_knowledge.add_argument("--document", help="Read just this relative path within --folder")
     p_knowledge.add_argument("--question", help="Find relevant live extracts for this question")
     p_knowledge.add_argument("--pages", type=int, help="Limit sync batches. New folders continue by default. Each recover page allows 10 items and 20 requests")

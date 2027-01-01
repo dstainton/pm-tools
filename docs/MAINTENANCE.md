@@ -38,7 +38,9 @@ For an interrupted live read, [recheck affected items together](REFRESH.md#recov
 
 In **Manage settings and connections**, type `/storage` and select **See where settings and work are stored**. You can do this before Jira setup. The same command, `pm maintenance settings`, also runs from **Show active settings** in Doctor. It displays the path, selection reason, projects, folders and embedding consent without printing credentials. A missing or invalid explicit file stops the command. Check the location and permissions or correct the override. An explicit command-line file takes priority over `PM_CONFIG`. With neither override, normal reads check the working folder, home, then the installation. Setup and init default to home and can create a new file with `--path`. Update targets an explicit file or home. Use `pm --config FILE doctor --guided` to keep work on a specific existing file. The installation template is protected.
 
-Use **Add or change a folder** to select the location and name, optionally set scope or advanced settings, and approve the preview. Blank scope permits general organizational search, subject to authorization. See [file safeguards](FILES.md). No content is sent to remote sources by collection.
+For a [registered Windows OneDrive folder](FILES.md#check-onedrive-availability-on-windows), choose **Explain skipped documents** to count files by availability. These locations support manual checks only. No collection or schedule changes are needed.
+
+For ordinary folders, use **Add or change a folder** to select the location and name, optionally set scope or advanced settings, and approve the preview. Blank scope permits general organizational search, subject to authorization. See [file safeguards](FILES.md). No content is sent to remote sources by collection.
 
 - Stopping collection changes the settings. Review overlapping roots and schedules. Content can remain on disk.
 - **Delete retained evidence** separately removes one source's local evidence, indexes, derived vectors and scan. A later authorized refresh can collect it again. The operation does not securely erase storage media or backups.
