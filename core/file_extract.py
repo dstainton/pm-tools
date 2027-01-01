@@ -177,10 +177,42 @@ def extract(fmt, data):
     return dict(blocks=blocks, document=metadata)
 
 
+def _windows_limit():
+    """Assign this short-lived worker to its own memory-limited Windows job."""
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Basic(c.Structure):
+        _fields_ = [("times", c.c_int64 * 2), ("flags", w.DWORD),
+                    ("working_set", c.c_size_t * 2), ("processes", w.DWORD),
+                    ("affinity", c.c_size_t), ("priority", w.DWORD), ("scheduling", w.DWORD)]
+
+    class Extended(c.Structure):
+        _fields_ = [("basic", Basic), ("io", c.c_uint64 * 6), ("memory", c.c_size_t),
+                    ("other", c.c_size_t * 3)]
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateJobObjectW
+    create.argtypes, create.restype = [w.LPVOID, w.LPCWSTR], w.HANDLE
+    set_limits = kernel.SetInformationJobObject
+    set_limits.argtypes = [w.HANDLE, c.c_int, w.LPVOID, w.DWORD]
+    assign = kernel.AssignProcessToJobObject
+    assign.argtypes = [w.HANDLE, w.HANDLE]
+    limits = Extended()
+    limits.basic.flags = 0x100 | 0x2  # PROCESS_MEMORY | PROCESS_TIME
+    limits.basic.times[0] = 10 * 10_000_000
+    limits.memory = 512 * 1024 ** 2
+    job = create(None, None)  # The process retains this handle until exit.
+    if not job or not set_limits(job, 9, c.byref(limits), c.sizeof(limits)) or not assign(job, w.HANDLE(-1)):
+        raise c.WinError(c.get_last_error())
+
+
 if __name__ == "__main__":
     if sys.platform.startswith("linux"):
         import resource
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 ** 2,) * 2)
         resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
+    elif sys.platform == "win32":
+        _windows_limit()
     result = extract(sys.argv[1], sys.stdin.buffer.read())
     sys.stdout.write(json.dumps(result))

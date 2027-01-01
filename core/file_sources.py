@@ -5,6 +5,7 @@ import json
 import os
 import re
 import stat
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -21,6 +22,21 @@ DEFAULT_EXCLUDES = [".*", "~$*", "*.tmp", "node_modules", "__pycache__"]
 
 class FileProblem(ValueError):
     """The approved settings or a resource limit need attention."""
+
+
+class StoragePressure(OSError):
+    """The private index volume cannot safely accept another batch."""
+
+
+def check_space(cfg, required=0):
+    # Keep headroom for the SQLite journal and the rest of the user's profile.
+    # This is a pause threshold. SQLite errors still roll the batch back.
+    try:
+        free = shutil.disk_usage(paths.local_dir(cfg)).free
+    except OSError as exc:
+        raise StoragePressure from exc
+    if free < 256 * 1024 ** 2 + required:
+        raise StoragePressure
 
 
 class DocumentMissing(PermissionError):

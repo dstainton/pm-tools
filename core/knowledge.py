@@ -569,6 +569,7 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         inventory_start = now()
         prior_read = previous if state["prior"] else None
         if source in files:
+            file_sources.check_space(cfg)
             feed = file_sources.Feed(cfg, source, progress, prior_read)
         else:
             feed = knowledge_sources.Feed(cfg, source, progress, prior_read, reading=reading)
@@ -613,6 +614,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             stage = "inventory"
             if not _unchanged(cfg):
                 raise Fault("changed")
+            if source in files:
+                file_sources.check_space(cfg)
             batch, following, excluded = feed.page(cursor)
             pending = len(batch)
             progress(f"{source}: indexing {len(batch)} retrieved observations, {excluded} excluded")
@@ -686,7 +689,11 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             except OverflowError:
                 deadline = datetime.max.replace(tzinfo=timezone.utc)
             failure["retry_at"] = deadline.isoformat()
-        if isinstance(exc, file_sources.InventoryChanged):
+        if isinstance(exc, file_sources.StoragePressure):
+            failure["cause"] = "storage"
+            outcome = "unavailable"
+            reason = "Check free space for the local index. Free space on that drive and continue the scan."
+        elif isinstance(exc, file_sources.InventoryChanged):
             outcome = "unavailable"
             if state.get("restarted"):
                 failure["restart_required"] = True
