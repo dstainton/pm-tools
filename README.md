@@ -71,7 +71,7 @@ Choose **Manage settings and connections** to set your role, cover a colleague o
 
 ## Find answers and use AI
 
-Choose **Refresh sources** for a live check of an issue or page. Get separate approval before keeping searchable local copies of Jira, Confluence or [documents](docs/FILES.md). [Investigate a decision](docs/INVESTIGATE.md) and follow the citations. A proposal alone cannot prove approval.
+Choose **Refresh sources** for a live check of an issue or page. Get separate approval before keeping searchable local copies of Jira, Confluence or [documents](docs/FILES.md). New folders are checked in batches. [Check progress or resume a folder](docs/FILES.md#check-progress-or-continue). [Investigate a decision](docs/INVESTIGATE.md) and follow the citations. A proposal alone cannot prove approval.
 
 Search works by matching words and links. You can separately authorize local AI to find related passages or help draft text. Check server routing and retention first. Review dates, gaps and sensitive details before sharing. Sending a draft requires a separate decision.
 

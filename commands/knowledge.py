@@ -68,6 +68,7 @@ def _report(db, states, details):
 
 def _run(db, cfg, args):
     action = args.action
+    pages = 20 if getattr(args, "pages", None) is None else args.pages
     saved = None
     targets = _targets(args)
     if getattr(args, "continue_only", False) and (
@@ -81,7 +82,7 @@ def _run(db, cfg, args):
                      args.context, args.as_of, args.assist, args.offset, args.retrieval != "auto", args.adaptive))):
             raise InputError("Use knowledge recover with --source jira, --source confluence or --folder NAME.")
         source = "files:" + args.folder if args.folder else args.source
-        result = live_recovery.run(db, cfg, source, progress.note, args.pages)
+        result = live_recovery.run(db, cfg, source, progress.note, pages)
         checks = getattr(args, "selection", None)
         if checks:
             for row in checks:
@@ -117,7 +118,7 @@ def _run(db, cfg, args):
         if kind in ("product", "workstream"):
             value = _scope(cfg.get(kind + "s"), value)
         return live.read(db, cfg, kind, value, root="files:" + folder if folder else None,
-                         question=question, note=progress.note, pages=args.pages)
+                         question=question, note=progress.note, pages=pages)
     if action == "forget":
         if not args.yes:
             raise InputError("Use pm knowledge forget NAME --yes to remove a saved private selection.")
@@ -204,8 +205,9 @@ def _run(db, cfg, args):
             except (OSError, ValueError, SystemExit):
                 warning = "Scheduled start unconfirmed. Check private storage in guided Doctor."
         progress.start("Refreshing authorized evidence")
-        coverage = knowledge.refresh(db, cfg, selected, args.pages, args.restart,
+        coverage = knowledge.refresh(db, cfg, selected, pages, args.restart,
                                      action == "refresh", progress.note, progress.start, mode=_mode(args),
+                                     follow_files=action == "sync" and args.pages is None,
                                      details=details, live_summary=getattr(args, "json", False))
         result = _report(db, coverage, details)
         result["mode"] = _mode(args)
@@ -405,7 +407,10 @@ def _print(data):
                 from core import terminal
                 cause = state.get("cause") or state["status"]
                 detail = "" if cause == "unknown" and state.get("http_status") else f" Cause {cause}."
-                print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}.{detail}"))
+                if state.get("prior_available"):
+                    print("  Showing rechecked matches from the last verified folder index.")
+                else:
+                    print(_safe(f"  Withheld. Stage {state.get('stage', 'collection')}.{detail}"))
                 for line in knowledge_status.failed_read(state):
                     print(terminal.display("  " + line, terminal.capabilities().width))
         if state.get("files"):
@@ -435,7 +440,9 @@ def _print(data):
         if state.get("reason"):
             print("  " + state["reason"])
     if not coverage or any(s["status"] != "complete" for s in coverage.values()):
-        if any(s.get("restart_required") for s in coverage.values()):
+        if any(s.get("prior_available") for s in coverage.values()):
+            print("Coverage incomplete. During a folder scan, only rechecked matches from its last verified index can appear.")
+        elif any(s.get("restart_required") for s in coverage.values()):
             print("Coverage incomplete. Unverified sources withheld. Follow the restart instructions above.")
         else:
             print("Coverage incomplete. Unverified sources withheld. Check settings before verifying this scope.")

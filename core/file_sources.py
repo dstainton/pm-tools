@@ -1,10 +1,12 @@
 """Explicitly authorized file roots, each with an independent verification boundary."""
+from contextlib import contextmanager
 import fnmatch
 import hashlib
 import json
 import os
 import re
 import stat
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -16,11 +18,30 @@ FORMATS = ("docx", "pptx", "xlsx", "pdf", "md", "txt", "html", "htm", "csv")
 MAX_FILES = 10000
 MAX_MB = 32
 MAX_ENTRIES = 50000
+# Compressed or media-heavy documents can have a small searchable text layer.
+# Larger inputs require an OS-enforced parser memory limit.
+FORMAT_MB = {"pptx": 256, "pdf": 256, "docx": 128, "xlsx": 128}
+MIB = 1024 ** 2
 DEFAULT_EXCLUDES = [".*", "~$*", "*.tmp", "node_modules", "__pycache__"]
 
 
 class FileProblem(ValueError):
     """The approved settings or a resource limit need attention."""
+
+
+class StoragePressure(OSError):
+    """The private index volume cannot safely accept another batch."""
+
+
+def check_space(cfg, required=0):
+    # Keep headroom for the SQLite journal and the rest of the user's profile.
+    # This is a pause threshold. SQLite errors still roll the batch back.
+    try:
+        free = shutil.disk_usage(paths.local_dir(cfg)).free
+    except OSError as exc:
+        raise StoragePressure from exc
+    if free < 256 * 1024 ** 2 + required:
+        raise StoragePressure
 
 
 class DocumentMissing(PermissionError):
@@ -60,11 +81,38 @@ def validate_location(cfg, folder):
             raise FileProblem("Keep approved folders separate from private settings and state.")
 
 
+def managed(root):
+    return root.get("collection") == "managed"
+
+
+def format_limit(fmt):
+    value = FORMAT_MB.get(fmt, MAX_MB)
+    return value if sys.platform.startswith("linux") or sys.platform == "win32" else min(value, MAX_MB)
+
+
+def byte_limit(root, path):
+    value = root["max_mb"]
+    if not managed(root):
+        return value * MIB
+    fmt = path.suffix[1:].lower()
+    if value == "auto":
+        value = FORMAT_MB.get(fmt, 8)
+    return min(value, format_limit(fmt)) * MIB
+
+
+def _valid_limit(root, key, maximum):
+    value = root.get(key)
+    if managed(root) and value == "auto":
+        return True
+    return type(value) is int and value > 0 and (maximum is None or value <= maximum)
+
+
 def validate(cfg, root):
     folder = Path(root["path"])
     if ("${ENV:" in json.dumps(root) or not re.fullmatch(r"[\w .-]{1,64}", root["name"])
             or not root["formats"] or not set(root["formats"]).issubset(FORMATS)
-            or not 1 <= root["max_files"] <= MAX_FILES or not 1 <= root["max_mb"] <= MAX_MB):
+            or not _valid_limit(root, "max_files", None if managed(root) else MAX_FILES)
+            or not _valid_limit(root, "max_mb", max(FORMAT_MB.values()) if managed(root) else MAX_MB)):
         raise FileProblem("Choose a specific absolute folder, supported formats and safe limits.")
     validate_location(cfg, folder)
     stream = root.get("workstream")
@@ -111,15 +159,32 @@ def _flags(flags, tag=0, link=False):
     return "ordinary metadata"
 
 
+def _trial_local(path, info):
+    if os.name != "nt" or stat.S_ISLNK(info.st_mode):
+        return False
+    from core import onedrive
+    if not onedrive.permitted(path):
+        return False
+    try:
+        onedrive.check(path, getattr(info, "st_file_attributes", 0), getattr(info, "st_reparse_tag", 0))
+        return True
+    except OSError:
+        return False
+
+
 def _check(path):
     for part in (*reversed(path.parents), path):
         if os.name == "nt" and part.name:
             from core.windows_files import attributes
             flags = attributes(part)
             if flags & _WITHHOLD:
-                raise Unavailable(_flags(flags))
+                from core import onedrive, windows_files
+                current, tag = windows_files.entry(part)
+                if current != flags or not onedrive.permitted(part):
+                    raise Unavailable(_flags(flags, tag))
+                onedrive.check(part, flags, tag)
         info = part.lstat()
-        if _unsafe(info):
+        if _unsafe(info) and not _trial_local(part, info):
             raise Unavailable(availability(info))
     return info
 
@@ -133,12 +198,18 @@ def _matches(fd, path, stamp):
     # Check identity on the open handle and compare the full path stamp as well.
     handle = os.fstat(fd)
     current = _check(path)
-    return (not _unsafe(handle) and handle.st_ino and os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
+    if os.name == "nt":
+        import msvcrt
+        from core.windows_files import check_handle
+        check_handle(msvcrt.get_osfhandle(fd), path, _WITHHOLD, stamp[2])
+    return ((not _unsafe(handle) or _trial_local(path, current)) and handle.st_ino
+            and os.path.samestat(handle, current) and stat.S_ISREG(handle.st_mode)
             and handle.st_size == stamp[2] and handle.st_nlink <= 1
             and _stamp(current) == stamp)
 
 
-def _read(path, stamp, limit):
+@contextmanager
+def _opened(path, stamp, limit):
     info = _check(path)
     if not stat.S_ISREG(info.st_mode) or _stamp(info) != stamp or info.st_size > limit:
         raise InventoryChanged("File changed. Run pm knowledge sync --source files --restart.")
@@ -156,16 +227,50 @@ def _read(path, stamp, limit):
             os.close(directory)
     elif os.name == "nt":
         from core.windows_files import open_local
-        fd = open_local(path, _WITHHOLD)
+        fd = open_local(path, _WITHHOLD, stamp[2])
     else:
         fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as handle:
         if not _matches(fd, path, stamp):
             raise InventoryChanged("File changed during read. Restart this scan.")
+        yield handle
+        if not _matches(fd, path, stamp):
+            raise InventoryChanged("File changed during read. Restart this scan.")
+
+
+def _read(path, stamp, limit):
+    with _opened(path, stamp, limit) as handle:
         data = handle.read(limit + 1)
-        if len(data) != info.st_size or not _matches(fd, path, stamp):
+        if len(data) != stamp[2]:
             raise InventoryChanged("File changed during read. Restart this scan.")
         return data
+
+
+def _hash(handle, size):
+    handle.seek(0)
+    digest = hashlib.sha256()
+    while size:
+        block = handle.read(min(MIB, size))
+        if not block:
+            raise InventoryChanged
+        digest.update(block)
+        size -= len(block)
+    if handle.read(1):
+        raise InventoryChanged
+    handle.seek(0)
+    return digest.hexdigest()
+
+
+@contextmanager
+def _payload(root, path, stamp):
+    limit = byte_limit(root, path)
+    if managed(root) and stamp[2] > 8 * MIB:
+        with _opened(path, stamp, limit) as handle:
+            digest = _hash(handle, stamp[2])
+            yield digest, {"stdin": handle}
+    else:
+        data = _read(path, stamp, limit)
+        yield hashlib.sha256(data).hexdigest(), {"input": data}
 
 
 def verify(cfg, source, key, metadata):
@@ -173,8 +278,8 @@ def verify(cfg, source, key, metadata):
     path = folder / key
     if folder not in path.parents or ".." in path.parts:
         return False
-    data = _read(path, metadata["stamp"], roots(cfg)[source]["max_mb"] * 1024 ** 2)
-    return hashlib.sha256(data).hexdigest() == metadata["sha256"]
+    with _payload(roots(cfg)[source], path, metadata["stamp"]) as (digest, _):
+        return digest == metadata["sha256"]
 
 
 def diagnose(cfg, source):
@@ -182,10 +287,11 @@ def diagnose(cfg, source):
     if source not in roots(cfg):
         raise FileProblem("Choose an approved folder.")
     try:
-        feed = Feed(cfg, source, lambda message: None, None)
+        feed = Feed(cfg, source, lambda message: None, None, defer=True)
+        count = sum(1 for _ in feed.walk())
         if feed.coverage["intentional"]:
             feed.notes["intentional exclusions (including format choices)"] = feed.coverage["intentional"]
-        return dict(status="checked", eligible=len(feed.files), counts=feed.coverage, exclusions=feed.notes,
+        return dict(status="checked", eligible=count, counts=feed.coverage, exclusions=feed.notes,
                     guidance="Metadata only. Eligible files still require safe local reads. No content opened. "
                              "Skipped folders have unknown contents. For uncertain files, ask for an approved "
                              "ordinary local copy and check again.")
@@ -200,7 +306,7 @@ def diagnose(cfg, source):
 
 
 class Feed:
-    def __init__(self, cfg, source, note, previous, only=None):
+    def __init__(self, cfg, source, note, previous, only=None, *, defer=False):
         self.only = only
         self.source = source
         self.root = roots(cfg)[source]
@@ -211,66 +317,88 @@ class Feed:
         self.limitations = []
         self.notes = {}
         self.note("Checking authorized folder and file boundaries")
+        if defer:
+            self.reset_counts()
+            return
         self.files = self.inventory()
         self.signature = knowledge.digest(self.files)
         self.note(f"{len(self.files)} eligible files")
 
-    def inventory(self):
+    def reset_counts(self):
+        self.visited = 0
         self.coverage = dict(directories_checked=0, unsupported=0, intentional=0, size=0, uncertain=0,
                              skipped_files=0, skipped_directories=0, descendants_unknown=False)
-        files = []
+        self.notes = {k: v for k, v in self.notes.items() if k.startswith("unreadable")}
+
+    def inventory(self):
+        self.reset_counts()
         if self.only is not None:
             return self._single()
+        return sorted(self.walk())
+
+    def walk(self):
+        count = 0
         stack = [self.folder]
-        visited = 0
         device = _check(self.folder).st_dev
         while stack:
             folder = stack.pop()
-            if _check(folder).st_dev != device:
-                raise PermissionError
-            self.coverage["directories_checked"] += 1
-            with os.scandir(folder) as entries:
-                for entry in entries:
-                    visited += 1
-                    if visited > MAX_ENTRIES:
-                        raise FileProblem("Directory limit reached. Choose a narrower folder or exclude subfolders.")
-                    path = Path(entry.path)
-                    key = path.relative_to(self.folder).as_posix()
-                    if any(fnmatch.fnmatchcase(s.casefold(), pat.casefold())
-                           for s in (key, path.name) for pat in DEFAULT_EXCLUDES + self.root["exclude"]):
-                        self.coverage["intentional"] += 1
+            for key, stamp in self.directory(folder, device):
+                if stamp is None:
+                    stack.append(self.folder / key)
+                else:
+                    count += 1
+                    self.check_count(count)
+                    yield key, stamp
 
-                        self.omitted(entry.is_dir(follow_symlinks=False))
-                        continue
-                    # RECALL_ON_OPEN can be reported only during enumeration.
-                    # Check that metadata before a separate path lookup.
-                    first = entry.stat(follow_symlinks=False)
-                    if _unsafe(first):
-                        self.omitted(stat.S_ISDIR(first.st_mode), uncertain=True)
-                        self.skip(availability(first) + ", uncertain local availability")
-                        continue
-                    info = _check(path) if os.name == "nt" else path.lstat()
-                    if _unsafe(info) or info.st_dev != device or (stat.S_ISDIR(info.st_mode) and os.path.ismount(path)):
-                        self.omitted(stat.S_ISDIR(info.st_mode), uncertain=True)
-                        self.skip("link, mount, reparse point or uncertain local availability")
-                    elif stat.S_ISDIR(info.st_mode):
-                        stack.append(path)
-                    elif not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
-                        self.omitted(False)
-                        self.skip("special or linked file")
-                    elif path.suffix.lower()[1:] not in self.root["formats"]:
-                        self.omitted(False)
-                        self.coverage["intentional" if path.suffix.lower()[1:] in FORMATS else "unsupported"] += 1
-                        self.skip("format outside selection")
-                    elif info.st_size > self.root["max_mb"] * 1024 ** 2:
-                        self.omitted(False)
-                        self.coverage["size"] += 1
-                        self.skip("size limit")
-                    else:
-                        files.append((key, _stamp(info)))
-                        if len(files) > self.root["max_files"]:
-                            raise FileProblem("File limit reached. Narrow the folder or increase the approved limit.")
-        return sorted(files)
+    def check_count(self, count):
+        limit = self.root["max_files"]
+        if limit != "auto" and count > limit:
+            raise FileProblem("File limit reached. Narrow the folder or increase the approved limit.")
+
+    def directory(self, folder, device):
+        if _check(folder).st_dev != device:
+            raise PermissionError
+        self.coverage["directories_checked"] += 1
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                self.visited += 1
+                if not managed(self.root) and self.visited > MAX_ENTRIES:
+                    raise FileProblem("Directory limit reached. Choose a narrower folder or exclude subfolders.")
+                path = Path(entry.path)
+                key = path.relative_to(self.folder).as_posix()
+                if any(fnmatch.fnmatchcase(s.casefold(), pat.casefold())
+                       for s in (key, path.name) for pat in DEFAULT_EXCLUDES + self.root["exclude"]):
+                    self.coverage["intentional"] += 1
+
+                    self.omitted(entry.is_dir(follow_symlinks=False))
+                    continue
+                # RECALL_ON_OPEN can be reported only during enumeration.
+                # Check that metadata before a separate path lookup.
+                first = entry.stat(follow_symlinks=False)
+                if _unsafe(first) and not _trial_local(path, first):
+                    self.omitted(stat.S_ISDIR(first.st_mode), uncertain=True)
+                    self.skip(availability(first) + ", uncertain local availability")
+                    continue
+                info = _check(path) if os.name == "nt" else path.lstat()
+                if ((_unsafe(info) and not _trial_local(path, info)) or info.st_dev != device
+                        or (stat.S_ISDIR(info.st_mode) and os.path.ismount(path))):
+                    self.omitted(stat.S_ISDIR(info.st_mode), uncertain=True)
+                    self.skip("link, mount, reparse point or uncertain local availability")
+                elif stat.S_ISDIR(info.st_mode):
+                    yield key, None
+                elif not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                    self.omitted(False)
+                    self.skip("special or linked file")
+                elif path.suffix.lower()[1:] not in self.root["formats"]:
+                    self.omitted(False)
+                    self.coverage["intentional" if path.suffix.lower()[1:] in FORMATS else "unsupported"] += 1
+                    self.skip("format outside selection")
+                elif info.st_size > byte_limit(self.root, path):
+                    self.omitted(False)
+                    self.coverage["size"] += 1
+                    self.skip("size limit")
+                else:
+                    yield key, _stamp(info)
 
     def _single(self):
         parts = self.only.replace(chr(92), "/").split("/")
@@ -288,7 +416,8 @@ class Feed:
                 entry = next((e for e in entries if e.name == part), None)
                 if entry is None:
                     raise DocumentMissing
-                if _unsafe(entry.stat(follow_symlinks=False)):
+                first = entry.stat(follow_symlinks=False)
+                if _unsafe(first) and not _trial_local(path, first):
                     raise PermissionError
             info = _check(path)
             if info.st_dev != device or os.path.ismount(path):
@@ -296,7 +425,7 @@ class Feed:
             parent = path
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink > 1
                 or path.suffix.lower()[1:] not in self.root["formats"]
-                or info.st_size > self.root["max_mb"] * 1024 ** 2):
+                or info.st_size > byte_limit(self.root, path)):
             raise PermissionError
         return [(path.relative_to(self.folder).as_posix(), _stamp(info))]
 
@@ -308,34 +437,47 @@ class Feed:
     def skip(self, reason):
         self.notes[reason] = self.notes.get(reason, 0) + 1
 
+    def record(self, key, stamp):
+        path = self.folder / key
+        if self.folder not in path.parents or ".." in path.parts:
+            raise PermissionError
+        with _payload(self.root, path, stamp) as (digest, stream):
+            raw = self.previous("file", key) if self.previous else None
+            reused = bool(raw and raw["sha256"] == digest)
+            if not reused:
+                command = [sys.executable, "-I", str(Path(__file__).with_name("file_extract.py")),
+                           path.suffix.lower()[1:]]
+                if managed(self.root):
+                    command.append("--managed")
+                if "stdin" in stream:
+                    command.append("--seekable")
+                try:
+                    child = subprocess.run(command, **stream, stdout=subprocess.PIPE,
+                                           stderr=subprocess.DEVNULL, timeout=15, check=True)
+                    raw = dict(json.loads(child.stdout), sha256=digest)
+                except (subprocess.SubprocessError, ValueError):
+                    self.skip("unreadable, encrypted or parser limit")
+                    return None
+                if "stdin" in stream and _hash(stream["stdin"], stamp[2]) != digest:
+                    raise InventoryChanged
+        text = "\n".join(f"{where} | {value}" for where, value in raw["blocks"])
+        modified = datetime.fromtimestamp(stamp[3] / 1e9, timezone.utc).isoformat()
+        meta = dict(body_empty=False, sha256=digest, stamp=stamp, updated_at=modified,
+                    document=raw["document"], revision=raw["document"].get("revision") or digest)
+        scope = tuple(self.root.get(k) or "" for k in ("project", "product", "workstream"))
+        return dict(source=self.source, instance=str(self.folder), key=key, kind="file",
+                          url=path.as_uri(), title=path.name, raw=raw, text=text, structure=raw["blocks"],
+                          retrieved=knowledge.now(), metadata=meta, scopes=[scope],
+                          reused="unchanged bytes" if reused else "")
+
     def page(self, cursor):
         offset = cursor or 0
         batch = []
         portion = self.files[offset:offset+10]
         for key, stamp in portion:
-            path = self.folder / key
-            data = _read(path, stamp, self.root["max_mb"] * 1024 ** 2)
-            digest = hashlib.sha256(data).hexdigest()
-            raw = self.previous("file", key) if self.previous else None
-            reused = bool(raw and raw["sha256"] == digest)
-            if not reused:
-                try:
-                    child = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("file_extract.py")),
-                                            path.suffix.lower()[1:]], input=data, stdout=subprocess.PIPE,
-                                           stderr=subprocess.DEVNULL, timeout=15, check=True)
-                    raw = dict(json.loads(child.stdout), sha256=digest)
-                except (subprocess.SubprocessError, ValueError):
-                    self.skip("unreadable, encrypted or parser limit")
-                    continue
-            text = "\n".join(f"{where} | {value}" for where, value in raw["blocks"])
-            modified = datetime.fromtimestamp(stamp[3] / 1e9, timezone.utc).isoformat()
-            meta = dict(body_empty=False, sha256=digest, stamp=stamp, updated_at=modified,
-                        document=raw["document"], revision=raw["document"].get("revision") or digest)
-            scope = tuple(self.root.get(k) or "" for k in ("project", "product", "workstream"))
-            batch.append(dict(source=self.source, instance=str(self.folder), key=key, kind="file",
-                              url=path.as_uri(), title=path.name, raw=raw, text=text, structure=raw["blocks"],
-                              retrieved=knowledge.now(), metadata=meta, scopes=[scope],
-                              reused="unchanged bytes" if reused else ""))
+            item = self.record(key, stamp)
+            if item:
+                batch.append(item)
         end = offset + len(portion)
         if end >= len(self.files):
             self.notes = {k: v for k, v in self.notes.items() if k.startswith("unreadable")}

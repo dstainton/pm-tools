@@ -73,8 +73,8 @@ Allow local search to include Billing?
   Folder  C:\Work\Billing and its subfolders
   Scope   Jira project APP, all workstreams
   Files   PDF and Word (.docx) only
-  Skip files over 8 MiB. Stop if more than 1,000 qualify.
-  Stop if the scan visits over 50,000 entries.
+  Check all eligible files in batches.
+  Skip PDF files over 256 MiB and Word files over 128 MiB.
 
   Saving allows future checks to copy text locally.
   Automatic checks and AI search are off.

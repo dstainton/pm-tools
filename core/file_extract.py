@@ -41,16 +41,28 @@ def _text(node):
     return "".join(t.text or "" for t in node.iterfind(".//{*}t"))
 
 
-def _office(data, fmt, add):
-    archive = zipfile.ZipFile(io.BytesIO(data))
+def _office(stream, fmt, add, managed):
+    archive = zipfile.ZipFile(stream)
     members = archive.infolist()
+    # Media is never decoded. Reject attempts to use it as an XML relationship.
+    media = re.compile(r"^(?:ppt|word|xl)/media/[^/]+$", re.I)
+    parts = [i for i in members if not managed or not media.fullmatch(i.filename)]
     if (len(members) > 3000 or len(set(archive.namelist())) != len(members)
-            or sum(i.file_size for i in members) > 48 * 1024 ** 2
-            or any(i.file_size > 12 * 1024 ** 2 or i.flag_bits & 1 or
-                   i.filename.lower().endswith("vbaproject.bin") for i in members)):
+            or sum(i.file_size for i in parts) > 48 * 1024 ** 2
+            or any(i.file_size > 12 * 1024 ** 2 for i in parts)
+            or any(i.flag_bits & 1 or i.filename.lower().endswith("vbaproject.bin")
+                   or ".." in i.filename.split("/") or i.filename.startswith("/") or chr(92) in i.filename
+                   for i in members)):
         raise ValueError
+    remaining = 48 * 1024 ** 2
 
     def read(name):
+        nonlocal remaining
+        if media.fullmatch(name):
+            raise ValueError
+        remaining -= archive.getinfo(name).file_size
+        if remaining < 0:
+            raise ValueError
         return xml.fromstring(archive.read(name), forbid_dtd=True)
 
     def relations(name):
@@ -132,7 +144,8 @@ def _office(data, fmt, add):
     return metadata
 
 
-def extract(fmt, data):
+def extract(fmt, data, *, managed=False):
+    stream = io.BytesIO(data) if isinstance(data, bytes) else data
     blocks = []
     size = 0
 
@@ -146,10 +159,10 @@ def extract(fmt, data):
 
     metadata = {}
     if fmt in ("docx", "pptx", "xlsx"):
-        metadata = _office(data, fmt, add)
+        metadata = _office(stream, fmt, add, managed)
     elif fmt == "pdf":
         from pypdf import PdfReader
-        pdf = PdfReader(io.BytesIO(data))
+        pdf = PdfReader(stream)
         if pdf.is_encrypted or len(pdf.pages) > 400:
             raise ValueError
         if pdf.metadata:
@@ -157,7 +170,7 @@ def extract(fmt, data):
         for i, page in enumerate(pdf.pages, 1):
             add(f"page {i}", page.extract_text())
     else:
-        text = data.decode("utf-8-sig")
+        text = stream.read().decode("utf-8-sig")
         if fmt in ("html", "htm"):
             reader = HTML(add)
             reader.feed(text)
@@ -177,10 +190,47 @@ def extract(fmt, data):
     return dict(blocks=blocks, document=metadata)
 
 
+def _windows_limit():
+    """Assign this short-lived worker to its own memory-limited Windows job."""
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Basic(c.Structure):
+        _fields_ = [("times", c.c_int64 * 2), ("flags", w.DWORD),
+                    ("working_set", c.c_size_t * 2), ("processes", w.DWORD),
+                    ("affinity", c.c_size_t), ("priority", w.DWORD), ("scheduling", w.DWORD)]
+
+    class Extended(c.Structure):
+        _fields_ = [("basic", Basic), ("io", c.c_uint64 * 6), ("memory", c.c_size_t),
+                    ("other", c.c_size_t * 3)]
+
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateJobObjectW
+    create.argtypes, create.restype = [w.LPVOID, w.LPCWSTR], w.HANDLE
+    set_limits = kernel.SetInformationJobObject
+    set_limits.argtypes = [w.HANDLE, c.c_int, w.LPVOID, w.DWORD]
+    assign = kernel.AssignProcessToJobObject
+    assign.argtypes = [w.HANDLE, w.HANDLE]
+    limits = Extended()
+    limits.basic.flags = 0x100 | 0x2  # PROCESS_MEMORY | PROCESS_TIME
+    limits.basic.times[0] = 10 * 10_000_000
+    limits.memory = 512 * 1024 ** 2
+    job = create(None, None)  # The process retains this handle until exit.
+    if not job or not set_limits(job, 9, c.byref(limits), c.sizeof(limits)) or not assign(job, w.HANDLE(-1)):
+        raise c.WinError(c.get_last_error())
+
+
 if __name__ == "__main__":
     if sys.platform.startswith("linux"):
         import resource
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 ** 2,) * 2)
         resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
-    result = extract(sys.argv[1], sys.stdin.buffer.read())
-    sys.stdout.write(json.dumps(result))
+    elif sys.platform == "win32":
+        _windows_limit()
+    source = sys.stdin.buffer
+    result = extract(sys.argv[1], source if "--seekable" in sys.argv[2:] else source.read(),
+                     managed="--managed" in sys.argv[2:])
+    output = json.dumps(result)
+    if len(output) > 16 * 1024 ** 2:
+        raise ValueError
+    sys.stdout.write(output)

@@ -622,13 +622,47 @@ class FirstSession(CliTestCase):
         self.guide(*self.login, "")
         folder = Path(self.dir, "Billing")
         folder.mkdir()
-        self.guide("6", "2", str(folder), "c", "5", "1000000", "10000", "1000", "32", "y", "")
+        self.guide("6", "2", str(folder), "c", "5", "-1", "10000", "1000", "32", "y", "")
         root, = config.load_config(self.path)["file_roots"]
         self.assertEqual((root["max_files"], root["max_mb"]), (10000, 32))
         text = " ".join(self.output.getvalue().split())
         self.assertIn("Skip files over 32 MiB", text)
         self.assertIn("more than 10,000 files", text)
+        self.assertNotIn("50,000 entries", text)
+        self.assertIn("Choose auto or a positive whole number", text)
+        self.assertIn("Nothing saved.", text)
+
+    def test_large_folder_does_not_require_an_estimate_or_start_without_consent(self):
+        self.guide(*self.login, "")
+        folder = Path(self.dir, "Library")
+        folder.mkdir()
+        with patch("core.knowledge.refresh") as scan:
+            self.guide("6", "2", str(folder), "y", "")
+        scan.assert_not_called()
+        root, = config.load_config(self.path)["file_roots"]
+        self.assertEqual((root["collection"], root["max_files"], root["max_mb"]), ("managed", "auto", "auto"))
+        text = " ".join(self.output.getvalue().split())
+        self.assertIn("Check all eligible files in batches.", text)
+        self.assertIn("Progress is saved in batches", text)
+        self.assertIn("Verification deferred", text)
+        self.assertNotIn("Maximum files (", text)
+        self.assertNotIn("Maximum MiB per file (", text)
+
+    def test_user_can_choose_a_million_files_and_preserve_a_legacy_review(self):
+        from commands.file_setup import _preview
+        self.guide(*self.login, "")
+        folder = Path(self.dir, "Billing")
+        folder.mkdir()
+        self.guide("6", "2", str(folder), "c", "5", "1000000", "32", "y", "")
+        root, = config.load_config(self.path)["file_roots"]
+        self.assertEqual(root["max_files"], 1000000)
+        self.assertIn("1,000,000 files", " ".join(self.output.getvalue().split()))
+        root.pop("collection")
+        root.update(max_files=1000, max_mb=8)
+        text = " ".join(_preview(root))
         self.assertIn("50,000 entries", text)
+        self.assertIn("more than 1,000 files", text)
+        self.assertIn("Skip files over 8 MiB", text)
 
     def test_folder_back_keeps_setup_open_from_both_entry_points(self):
         self.guide(*self.login, "")

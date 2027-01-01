@@ -148,7 +148,7 @@ def http_problem(code):
 
 
 def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode="full", *,
-            details=False, live_summary=True):
+            details=False, live_summary=True, follow_files=False):
     """Plan each selected source independently. Continuation never starts new work."""
     if not 1 <= pages <= 10000:
         raise InputError("Use --pages from 1 to 10000 per source.")
@@ -191,6 +191,12 @@ def refresh(db, cfg, selected, pages, restart, scheduled, note, start=None, mode
             else:
                 (start or note)(f"{verb} {source} evidence and indexing locally")
             result = sync(db, cfg, source, pages, restart, note, scheduled=scheduled, mode=choice)
+            while (follow_files and not scheduled and result.get("managed")
+                   and result["status"] == "partial"):
+                saved_pages = result["pages"]
+                result = sync(db, cfg, source, pages, False, note, mode=choice)
+                if result.get("pages", 0) <= saved_pages:
+                    break
             activity = "resumed" if resumed else "refreshed" if result["status"] == "complete" else "attempted"
             detail = ""
             if resumed and mode == "full" and choice == "incremental":
@@ -253,6 +259,9 @@ def purge(db, sources=None):
         db.execute("BEGIN IMMEDIATE")
         db.executemany('DELETE FROM live_waits WHERE source=?', [(s,) for s in sources])
         db.executemany('DELETE FROM live_checks WHERE source=?', [(s,) for s in sources])
+        from core import library
+        for source in sources:
+            library.clear(db, source)
         removed = sum(_remove(db, s) for s in sources)
         db.executemany("DELETE FROM scans WHERE source=?", [(s,) for s in sources])
     return removed
@@ -304,6 +313,11 @@ def status(db, cfg, sources=None, *, live_summary=True, inventory=False, details
             for s, scan in scans.items()}
     for source, state in result.items():
         from core import live_checks
+        scan = scans[source]
+        if (scan.get("managed") and scan.get("prior") and scan.get("watermark")
+                and state["status"] in ("partial", "interrupted") and not state.get("failed")):
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(scan["watermark"])).total_seconds()
+            state["prior_available"] = 0 <= age <= MAX_AGE
         wait = live_checks.wait_until(db, cfg, source)
         if wait:
             state["live_wait"] = wait
@@ -510,14 +524,23 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         if (not restart and decision in ("intervene", "restart")
                 and (state.get("restart_required") or (state.get("inventory_changed") and not scheduled))):
             return status(db, cfg, [source])[source]
+        if scheduled and state.get("managed") and state.get("inventory_changed") and not state.get("restarted"):
+            restart = True
         resumed = not restart and not state.get("finished") and state["status"] in (
             "partial", "unavailable", "interrupted")
         if not resumed:
             prior = state.get("generation") if state["status"] == "complete" and not restart else None
+            if (source in files and state.get("managed") and state.get("finished")
+                    and state["status"] == "stale" and not restart):
+                # Reuse extraction only after a fresh full byte check. The expired
+                # watermark still prevents search during this refresh.
+                prior = state["generation"]
             retry_inventory = restart and state.get("inventory_changed")
             full = state.get("last_full", state.get("started") if state.get("finished") else None)
             previous_scan = state
             state = _new_scan(previous_scan, now(), prior)
+            if source in files and file_sources.managed(files[source]):
+                state.update(managed=True, prior_indexed=previous_scan["indexed"] if prior else 0)
             if source in SOURCES:
                 knowledge_counts.begin(db, source, previous_scan, state)
             state.update(before_live=live_checks.sequence(db), mode="full" if restart else mode, last_full=full)
@@ -569,6 +592,10 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
         inventory_start = now()
         prior_read = previous if state["prior"] else None
         if source in files:
+            file_sources.check_space(cfg)
+            if state.get("managed"):
+                from core import library
+                return library.collect(db, cfg, source, state, signature, pages, prior_read, progress)
             feed = file_sources.Feed(cfg, source, progress, prior_read)
         else:
             feed = knowledge_sources.Feed(cfg, source, progress, prior_read, reading=reading)
@@ -613,6 +640,8 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             stage = "inventory"
             if not _unchanged(cfg):
                 raise Fault("changed")
+            if source in files:
+                file_sources.check_space(cfg)
             batch, following, excluded = feed.page(cursor)
             pending = len(batch)
             progress(f"{source}: indexing {len(batch)} retrieved observations, {excluded} excluded")
@@ -686,7 +715,11 @@ def sync(db, cfg, source, pages=20, restart=False, note=lambda message: None, *,
             except OverflowError:
                 deadline = datetime.max.replace(tzinfo=timezone.utc)
             failure["retry_at"] = deadline.isoformat()
-        if isinstance(exc, file_sources.InventoryChanged):
+        if isinstance(exc, file_sources.StoragePressure):
+            failure["cause"] = "storage"
+            outcome = "unavailable"
+            reason = "Check free space for the local index. Free space on that drive and continue the scan."
+        elif isinstance(exc, file_sources.InventoryChanged):
             outcome = "unavailable"
             if state.get("restarted"):
                 failure["restart_required"] = True
@@ -793,7 +826,11 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
     with db:
         db.execute("BEGIN")
         coverage = status(db, cfg, sources)
-        allowed = [s for s in sources if coverage[s]["status"] == "complete"]
+        allowed = [s for s in sources if coverage[s]["status"] == "complete" or coverage[s].get("prior_available")]
+        for name in allowed:
+            if coverage[name].get("prior_available"):
+                where.append("(e.source<>? OR e.generation=?)")
+                params.extend([name, _scan(db, cfg, name).get("prior")])
         where.append("e.source IN (" + ",".join("?" for s in allowed) + ")")
         sql = f"""SELECT e.source,e.reference,e.retrieved,e.metadata,e.scopes,{fields}
                   FROM evidence e {join}
@@ -815,7 +852,8 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
                 row["metadata_match"] = row["passage"]
             row["passage"] = ""
         row["passage"] = row["passage"] or ""
-        row["verified_since"] = coverage[row["source"]]["started"]
+        report = coverage[row["source"]]
+        row["verified_since"] = report["watermark" if report.get("prior_available") else "started"]
     for row in rows:
         name = row["source"]
         if name in files:
@@ -823,11 +861,16 @@ def retrieve(db, cfg, query=None, *, reference=None, source=None, project=None,
                 if not file_sources.verify(cfg, name, row["source_key"], row["metadata"]):
                     raise ValueError
             except (OSError, ValueError, KeyError):
+                if coverage[name].get("prior_available"):
+                    row["_withheld"] = True
+                    coverage[name]["revision_withheld"] = True
+                    continue
                 coverage[name] = dict(status="unavailable", reason="File access or revision changed. Retry sync.")
                 with db:
                     scan = _scan(db, cfg, name)
                     if scan.get("started") == row["verified_since"] and scan["status"] == "complete":
                         scan.update(coverage[name], cursor=None)
                         _save(db, name, boundary(cfg, name), scan)
-    rows = [r for r in rows if coverage[r["source"]]["status"] == "complete"]
+    rows = [r for r in rows if not r.get("_withheld") and
+            (coverage[r["source"]]["status"] == "complete" or coverage[r["source"]].get("prior_available"))]
     return dict(coverage=coverage, results=rows[:limit], more=len(rows) > limit)

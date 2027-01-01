@@ -267,6 +267,11 @@ def verify(cfg, source):
                    f"This reads {scope}. It keeps local copies for search and leaves the originals unchanged.")
     if not source.startswith("files:"):
         setup._explain("This run reads up to 20 batches of search results. Large sources may need more runs.")
+    else:
+        from core import file_sources
+        if file_sources.managed(file_sources.roots(cfg).get(source, {})):
+            setup._explain("Large folders can take time. Progress is saved in batches.",
+                           "Press Ctrl+C to stop. Choose this folder again to continue before the deadline.")
     if (cfg.get("knowledge") or {}).get("allow_embeddings"):
         setup._explain("The approved local AI model for meaning-based search may process this content.")
     verb = "Restart" if restart else "Continue" if mode == "--continue" else "Run"

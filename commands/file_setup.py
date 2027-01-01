@@ -26,6 +26,9 @@ def _check_path(cfg, folder):
     except file_sources.Unavailable as error:
         if error.reason in ("recall or offline", "unpinned"):
             return "Windows reports that the folder or a parent may need to download content."
+        if error.reason.startswith("cloud placeholder"):
+            return ("Windows identifies a cloud location. pm-tools cannot verify that all required data is "
+                    "on this device. No download was requested. Choose an approved ordinary local copy.")
         return ("This folder or a parent is a link or special location. "
                 "pm-tools cannot verify that it is safe to read locally, even if it opens in File Explorer.")
     except file_sources.FileProblem as error:
@@ -78,12 +81,39 @@ def _name(cfg, args, default):
         default = _ask(args, "Choose a unique name for search results. Use up to 64 letters, numbers, spaces, dots or hyphens.")
 
 
-def _limit(args, label, current, maximum):
+def _limit(args, label, current, maximum=None):
+    hint = f"1 to {maximum}" if maximum else "a positive whole number"
     while True:
-        value = _ask(args, f"{label} (1 to {maximum})", current)
-        if value.isdecimal() and len(value) <= 5 and 1 <= int(value) <= maximum:
+        value = _ask(args, f"{label} (auto or {hint})", current)
+        if value.casefold() == "auto":
+            return "auto"
+        if value.isdecimal() and len(value) <= 18 and 0 < int(value) <= (maximum or 10**18):
             return int(value)
-        setup._explain(f"Choose a number from 1 to {maximum} or [Q] to cancel. Nothing saved.")
+        setup._explain(f"Choose auto or {hint}. [Q] cancels. Nothing saved.")
+
+
+def _limits(root):
+    count, size = root["max_files"], root["max_mb"]
+    if not file_sources.managed(root):
+        return [f"Skip files over {size} MiB. Stop if more than {count:,} files qualify.",
+                f"Stop above {file_sources.MAX_ENTRIES:,} entries, including skipped names.",
+                "To switch to automatic batches, choose Change, then File count and size limits."]
+    lines = ["Check all eligible files in batches." if count == "auto"
+             else f"Stop if more than {count:,} files qualify."]
+    if size != "auto":
+        lines.append(f"Skip files over {size} MiB. Smaller file type limits still apply.")
+    by_limit = {}
+    for fmt in root["formats"]:
+        value = file_sources.format_limit(fmt)
+        if size == "auto":
+            value = min(value, file_sources.FORMAT_MB.get(fmt, 8))
+        elif size <= value:
+            continue
+        by_limit.setdefault(value, []).append(fmt.upper())
+    if by_limit:
+        lines.append("Skip larger files and report them. Maximum per file")
+        lines.extend(f"  {n} MiB for {', '.join(types)}" for n, types in by_limit.items())
+    return lines
 
 
 def _edit(cfg, args, root, existing):
@@ -119,8 +149,15 @@ def _edit(cfg, args, root, existing):
                         ",".join(root["exclude"]))
         root["exclude"] = [f.strip() for f in excluded.split(",") if f.strip() not in ("", "-")]
     else:
-        root["max_files"] = _limit(args, "Maximum files", root["max_files"], file_sources.MAX_FILES)
-        root["max_mb"] = _limit(args, "Maximum MiB per file", root["max_mb"], file_sources.MAX_MB)
+        setup._explain("Use auto to check every eligible file in batches with size limits by file type.",
+                       "A file count stops the scan if more files qualify. A size limit skips larger files.")
+        count = _limit(args, "Maximum files", root["max_files"])
+        size = _limit(args, "Maximum MiB per file", root["max_mb"],
+                      max(map(file_sources.format_limit, root["formats"])))
+        if (file_sources.managed(root) or count == "auto" or size == "auto"
+                or count > file_sources.MAX_FILES or size > file_sources.MAX_MB):
+            root.update(collection="managed")
+        root.update(max_files=count, max_mb=size)
 
 
 def _preview(root):
@@ -131,8 +168,7 @@ def _preview(root):
              f"Workstream  {root.get('workstream') or 'No restriction'}",
              "File types  " + ", ".join(root["formats"]),
              "Additional names to skip  " + (", ".join(root["exclude"]) or "None"),
-             f"Skip files over {root['max_mb']} MiB. Stop if more than {root['max_files']:,} files qualify.",
-             f"Stop above {file_sources.MAX_ENTRIES:,} entries, including skipped names.",
+             *_limits(root),
              "A scan stores local copies for search. Original documents stay unchanged.",
              "Scheduled checks and approved local AI search may include these files."]
     if root.get("purpose"):
@@ -164,10 +200,12 @@ def configure(cfg, args, index=None, remove=False):
                        r"Copy the full path from File Explorer or Finder. Example  C:\Work\Billing",
                        "For SharePoint or OneDrive, only verified local folders can be used.",
                        "First we check the path without opening any files.",
+                       "Review the suggested settings. You can save now and decide when to scan next.",
                        "[Enter] keeps a value in brackets or leaves an empty path. [B] goes back. [Q] cancels.")
         folder = _location(cfg, args, old.get("path", ""))
         root = dict(old or dict(name=_name(cfg, args, folder.name), product=None, workstream=None,
-                                project="", formats=list(file_sources.FORMATS), exclude=[], max_files=1000, max_mb=8),
+                                project="", formats=list(file_sources.FORMATS), exclude=[], collection="managed",
+                                max_files="auto", max_mb="auto"),
                     path=str(folder))
         if index is None:
             entries.append(root)
