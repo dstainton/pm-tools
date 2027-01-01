@@ -67,7 +67,13 @@ def _report(db, states, details):
 
 
 def _run(db, cfg, args):
+    from core import file_sources
     action = args.action
+    previews = file_sources.roots(cfg, metadata=True)
+    if (action in ("sync", "recover", "refresh") and args.folder
+            and "files:" + args.folder in previews):
+        raise InputError("OneDrive collection is disabled. Use pm knowledge diagnose --folder NAME "
+                         "with the saved folder name to check availability.")
     pages = 20 if getattr(args, "pages", None) is None else args.pages
     saved = None
     targets = _targets(args)
@@ -96,8 +102,8 @@ def _run(db, cfg, args):
         if not args.folder or any((targets, args.source, args.full, args.incremental, args.restart,
                                    args.question, args.value, args.product, args.workstream, args.project)):
             raise InputError("Use knowledge diagnose --folder NAME for a metadata-only check.")
-        from core import file_sources
-        return {"diagnostic": file_sources.diagnose(cfg, "files:" + args.folder)}
+        progress.start("Checking folder availability without opening documents")
+        return {"diagnostic": file_sources.diagnose(cfg, "files:" + args.folder, progress.note)}
     if getattr(args, "adaptive", False) and not (action == "refresh" and args.scheduled):
         raise InputError("Adaptive mode is reserved for approved scheduled refreshes.")
     folder = getattr(args, "folder", None)
@@ -189,12 +195,16 @@ def _run(db, cfg, args):
         states = knowledge.inventory(db, cfg, selected if args.source else all_sources,
                                      details=details, live_summary=getattr(args, "json", False))
         result = _report(db, {s: v for s, v in states.items()
-                              if s in selected or v["status"] != "not collected"}, details)
+                              if s not in previews and (s in selected or v["status"] != "not collected")}, details)
+        if previews and args.source in (None, "files"):
+            result["metadata_only_folders"] = [r["name"] for r in previews.values()]
         job = knowledge.last_refresh(db)
         if job:
             result["refresh"] = job
         return result
     if action in ("sync", "refresh"):
+        if not selected and previews and args.source in (None, "files"):
+            raise InputError("OneDrive locations support manual availability checks only. Collection is disabled.")
         if not selected or any(s not in configured for s in selected):
             raise InputError("Configure a project or documentation source with pm setup --guided")
         warning = None
@@ -358,6 +368,14 @@ def _print(data):
     if "diagnostic" in data:
         report = data["diagnostic"]
         print(_safe(report["guidance"]))
+        if report.get("metadata_only") and "counts" in report:
+            counts = report["counts"]
+            for label, key in (("Folders checked", "directories_checked"), ("Online-only files skipped", "online_only"),
+                               ("Pinned files, contents unverified", "pinned"), ("Other files", "uncertain"),
+                               ("Excluded by name", "intentional"), ("Folders skipped", "skipped_directories")):
+                print(f"  {label} | {counts[key]:,}")
+            if counts["descendants_unknown"]:
+                print("  Files inside skipped folders are unknown.")
         if "eligible" in report:
             print(f"{report['eligible']} eligible. " + ", ".join(
                 f"{count} {key.replace('_', ' ')}" for key, count in report["counts"].items()

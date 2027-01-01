@@ -28,7 +28,11 @@ An inventory still checks the directory tree and hashes eligible files. A single
 
 ### 3. OneDrive
 
-Tests simulated cloud tags, incomplete ranges, offline and recall flags, account boundaries and provider failures. The [isolated Windows trial](FILES.md#isolated-onedrive-residency-trial-for-maintainers) permits only a named test location and a synthetic local control. Routine checks continue to refuse cloud reparse points. A provider's local availability, silent downloads and revocation behaviour require observations on the intended Windows and client versions. An ordinary approved local copy is the supported route while that evidence is missing.
+Tests simulated cloud tags, incomplete ranges, offline and recall flags, account boundaries and provider failures. The [isolated Windows trial](FILES.md#isolated-onedrive-residency-trial-for-maintainers) permits only a named test location and a synthetic local control. [Manual availability checks](FILES.md#check-onedrive-availability-on-windows) report counts without opening documents. Routine checks continue to refuse registered OneDrive locations and cloud reparse points.
+
+On 2027-01-01, a laptop trial using the separate PowerShell 2.0 script on Windows build 26200 with OneDrive 26.228.1122.0003 verified one pinned synthetic file and withheld one online-only file. After the first file became online-only, the collector refused both. Only the root exposed a cloud tag. Both sets of availability checks were stable during each pass. The script checked the local file through the Windows Cloud Files APIs. This observation predates the integrated checks. Transfer activity was unknown and access withdrawal was not tested.
+
+Before enabling collection, repeat the integrated test on Windows with provider transfer monitoring and independent access withdrawal. Require zero document downloads, no text from the withdrawn reference, and successful verification after access is restored. A provider's local availability, silent downloads and revocation behaviour require observations on the intended Windows and client versions. An ordinary approved local copy is the supported route while that evidence is missing.
 
 ### 4. Document readers
 

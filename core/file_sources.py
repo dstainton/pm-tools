@@ -1,5 +1,5 @@
 """Explicitly authorized file roots, each with an independent verification boundary."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import fnmatch
 import hashlib
 import json
@@ -12,7 +12,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from core import knowledge, paths
+from core import knowledge, onedrive, paths
 
 FORMATS = ("docx", "pptx", "xlsx", "pdf", "md", "txt", "html", "htm", "csv")
 MAX_FILES = 10000
@@ -58,19 +58,39 @@ class InventoryChanged(FileProblem):
     """The observed bytes or inventory changed during this scan."""
 
 
-def roots(cfg):
-    return {"files:" + r["name"]: r for r in cfg.get("file_roots") or []}
+def metadata_only(root):
+    return "onedrive_root" in root or root.get("collection") == "onedrive-metadata"
 
 
-def validate_location(cfg, folder):
+def roots(cfg, *, metadata=False):
+    """A saved metadata check is never an authorized evidence source."""
+    return {"files:" + r["name"]: r for r in cfg.get("file_roots") or []
+            if metadata_only(r) == metadata}
+
+
+def validate_location(cfg, folder, *, review=False):
     if (not folder.is_absolute() or ".." in folder.parts or folder.parent == folder
             or folder == Path.home() or "${ENV:" in str(folder)):
         raise FileProblem("Choose a specific absolute folder below the drive or home folder.")
     protected = [paths.local_dir(cfg), paths.shared_dir(cfg), cfg.get("_config_path")]
+    binding = None
+    account = onedrive.registered(folder)
+    if account and review:
+        try:
+            binding = onedrive.inspect_folder(folder, account)
+        except PermissionError as error:
+            if getattr(error, "winerror", None) == 5:
+                raise
+            raise Unavailable("OneDrive registration unverified") from error
+    elif account and not onedrive.permitted(folder):
+        raise Unavailable("OneDrive collection disabled")
     if os.name == "nt":
         # Compare long paths as well as lexical paths, after rejecting reparse ancestors.
-        _check(folder)
+        if not binding:
+            _check(folder)
         expanded = Path(os.path.realpath(folder))
+        if onedrive.registered(expanded) != account:
+            raise PermissionError
         for path in filter(None, protected):
             target = Path(os.path.realpath(path))
             if expanded == target or expanded in target.parents or target in expanded.parents:
@@ -79,6 +99,7 @@ def validate_location(cfg, folder):
         target = Path(path).absolute()
         if folder == target or folder in target.parents or target in folder.parents:
             raise FileProblem("Keep approved folders separate from private settings and state.")
+    return binding
 
 
 def managed(root):
@@ -108,6 +129,8 @@ def _valid_limit(root, key, maximum):
 
 
 def validate(cfg, root):
+    if metadata_only(root):
+        raise FileProblem("OneDrive collection is disabled. Only a metadata check is available.")
     folder = Path(root["path"])
     if ("${ENV:" in json.dumps(root) or not re.fullmatch(r"[\w .-]{1,64}", root["name"])
             or not root["formats"] or not set(root["formats"]).issubset(FORMATS)
@@ -162,7 +185,6 @@ def _flags(flags, tag=0, link=False):
 def _trial_local(path, info):
     if os.name != "nt" or stat.S_ISLNK(info.st_mode):
         return False
-    from core import onedrive
     if not onedrive.permitted(path):
         return False
     try:
@@ -173,12 +195,15 @@ def _trial_local(path, info):
 
 
 def _check(path):
+    onedrive.check_boundary(path)
     for part in (*reversed(path.parents), path):
+        if part == path:
+            onedrive.check_control(path)
         if os.name == "nt" and part.name:
             from core.windows_files import attributes
             flags = attributes(part)
             if flags & _WITHHOLD:
-                from core import onedrive, windows_files
+                from core import windows_files
                 current, tag = windows_files.entry(part)
                 if current != flags or not onedrive.permitted(part):
                     raise Unavailable(_flags(flags, tag))
@@ -274,6 +299,8 @@ def _payload(root, path, stamp):
 
 
 def verify(cfg, source, key, metadata):
+    if source in roots(cfg, metadata=True):
+        return False
     folder = validate(cfg, roots(cfg)[source])
     path = folder / key
     if folder not in path.parents or ".." in path.parts:
@@ -282,8 +309,74 @@ def verify(cfg, source, key, metadata):
         return digest == metadata["sha256"]
 
 
-def diagnose(cfg, source):
+def _metadata_counts(cfg, root, note):
+    """Explicit folder diagnosis only. Never construct a content feed or open a file."""
+    from core import windows_files
+    base = Path(root["path"])
+    binding = root.get("onedrive_root")
+    if not binding or validate_location(cfg, base, review=True) != binding:
+        raise PermissionError
+    account = onedrive.registered(base)
+    counts = dict(directories_checked=0, online_only=0, pinned=0, uncertain=0,
+                  skipped_directories=0, intentional=0, descendants_unknown=False)
+    stack = [base]
+    inspected = 0
+    while stack:
+        folder = stack.pop()
+        if onedrive.inspect_folder(base, account) != binding:
+            raise PermissionError
+        if folder != base:
+            try:
+                onedrive.inspect_folder(folder, account)
+            except OSError:
+                counts["skipped_directories"] += 1
+                continue
+        with closing(windows_files.entries(folder)) as entries:
+            counts["directories_checked"] += 1
+            for name, flags, tag in entries:
+                inspected += 1
+                if inspected % 1000 == 0:
+                    note(f"{inspected:,} entries checked")
+                path = folder / name
+                key = path.relative_to(base).as_posix()
+                if _excluded(root, key, path.name):
+                    counts["intentional"] += 1
+                    if flags & stat.FILE_ATTRIBUTE_DIRECTORY:
+                        counts["skipped_directories"] += 1
+                    continue
+                if flags & stat.FILE_ATTRIBUTE_DIRECTORY:
+                    if flags & onedrive.RECALL or not onedrive.valid_tag(flags, tag):
+                        counts["skipped_directories"] += 1
+                    else:
+                        stack.append(path)
+                elif onedrive.online_only(flags, tag):
+                    counts["online_only"] += 1
+                elif onedrive.pinned_candidate(flags, tag):
+                    counts["pinned"] += 1
+                else:
+                    counts["uncertain"] += 1
+    if validate_location(cfg, base, review=True) != binding:
+        raise PermissionError
+    counts["descendants_unknown"] = bool(counts["skipped_directories"])
+    return dict(status="checked", metadata_only=True, counts=counts,
+                guidance="OneDrive metadata only. No documents opened or indexed. Collection is disabled.")
+
+
+def _excluded(root, key, name):
+    return any(fnmatch.fnmatchcase(s.casefold(), rule.casefold())
+               for s in (key, name) for rule in DEFAULT_EXCLUDES + root["exclude"])
+
+
+def diagnose(cfg, source, note=lambda message: None):
     """Run the collector's admission checks without opening a document."""
+    preview = roots(cfg, metadata=True).get(source)
+    if preview:
+        try:
+            return _metadata_counts(cfg, preview, note)
+        except (OSError, ValueError, KeyError, TypeError):
+            return dict(status="unavailable", metadata_only=True,
+                        guidance="Cannot verify this OneDrive folder. Check access and review the saved path "
+                                 "in setup. Collection remains disabled.")
     if source not in roots(cfg):
         raise FileProblem("Choose an approved folder.")
     try:
@@ -366,8 +459,7 @@ class Feed:
                     raise FileProblem("Directory limit reached. Choose a narrower folder or exclude subfolders.")
                 path = Path(entry.path)
                 key = path.relative_to(self.folder).as_posix()
-                if any(fnmatch.fnmatchcase(s.casefold(), pat.casefold())
-                       for s in (key, path.name) for pat in DEFAULT_EXCLUDES + self.root["exclude"]):
+                if _excluded(self.root, key, path.name):
                     self.coverage["intentional"] += 1
 
                     self.omitted(entry.is_dir(follow_symlinks=False))
@@ -376,6 +468,12 @@ class Feed:
                 # Check that metadata before a separate path lookup.
                 first = entry.stat(follow_symlinks=False)
                 if _unsafe(first) and not _trial_local(path, first):
+                    if onedrive.online_only(getattr(first, "st_file_attributes", 0),
+                                            getattr(first, "st_reparse_tag", 0)):
+                        self.coverage["online_only"] = self.coverage.get("online_only", 0) + 1
+                        self.omitted(False)
+                        self.skip("online-only file")
+                        continue
                     self.omitted(stat.S_ISDIR(first.st_mode), uncertain=True)
                     self.skip(availability(first) + ", uncertain local availability")
                     continue
@@ -408,9 +506,7 @@ class Feed:
             if not part or part in (".", "..") or ":" in part or part.endswith((".", " ")):
                 raise PermissionError
             path = parent / part
-            if any(fnmatch.fnmatchcase(s.casefold(), rule.casefold())
-                   for s in (path.relative_to(self.folder).as_posix(), part)
-                   for rule in DEFAULT_EXCLUDES + self.root["exclude"]):
+            if _excluded(self.root, path.relative_to(self.folder).as_posix(), part):
                 raise PermissionError
             with os.scandir(parent) as entries:
                 entry = next((e for e in entries if e.name == part), None)

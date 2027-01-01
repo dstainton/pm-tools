@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import sys
 
 from commands import file_setup, guided, knowledge as cli, setup
-from core import config, diagnostics, health, knowledge, knowledge_sources, progress, resources
+from core import config, diagnostics, file_sources, health, knowledge, knowledge_sources, progress, resources
 
 
 class Back(Exception):
@@ -365,6 +365,9 @@ def folders(cfg):
     states = health.inspect(cfg)
     choices = []
     for i, root in enumerate(roots):
+        if file_sources.metadata_only(root):
+            choices.append((root["name"] + " | OneDrive | Manual checks only", i))
+            continue
         status = states.get("files:" + root["name"], {})
         choices.append((root["name"] + " | Status: " + status.get("status", "not collected") +
                         f" | {status.get('indexed', 0)} indexed", i))
@@ -375,13 +378,19 @@ def folders(cfg):
         if index is None:
             break
         root = roots[index]
-        coverage = root.get("workstream") or root.get("product") or root.get("project") or "All approved work"
-        setup._explain("Purpose: " + (root.get("purpose") or "unspecified"), "Coverage: " + coverage)
+        if file_sources.metadata_only(root):
+            setup._explain("OneDrive collection is disabled. A manual check counts files without opening them.")
+            options = [("Check file availability now", "diagnose"), ("Change location or settings", False),
+                       ("Forget this OneDrive location", True)]
+        else:
+            coverage = root.get("workstream") or root.get("product") or root.get("project") or "All approved work"
+            setup._explain("Purpose: " + (root.get("purpose") or "unspecified"), "Coverage: " + coverage)
+            options = [("Change location or settings", False), ("Remove this folder and stop collecting", True)]
         print(locations.file(root["path"]))
         try:
-            remove = choose("Manage " + cli._safe(root["name"]),
-                            [("Change location or settings", False),
-                             ("Remove this folder and stop collecting", True)])
+            remove = choose("Manage " + cli._safe(root["name"]), options)
+            if remove == "diagnose":
+                return invoke(cfg, "knowledge", "diagnose", "--folder=" + root["name"])
             break
         except Back as stop:
             if stop.args != ("back",):
@@ -409,7 +418,8 @@ def describe(cfg):
     embeddings = (cfg.get("knowledge") or {}).get("allow_embeddings") is True
     print("Local embeddings " + ("authorized" if embeddings else "off"))
     for root in cfg.get("file_roots") or []:
-        print(cli._safe(root["name"]) + " includes subfolders of " + locations.file(root["path"]))
+        scope = " | OneDrive, manual checks only | " if file_sources.metadata_only(root) else " includes subfolders of "
+        print(cli._safe(root["name"]) + scope + locations.file(root["path"]))
 
 
 def action(cfg, name, items, states):

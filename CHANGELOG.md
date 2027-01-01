@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Windows OneDrive](docs/FILES.md#check-onedrive-availability-on-windows) locations can be saved for manual availability checks. Guided Doctor counts online-only files without opening documents. These locations stay out of scheduled scans, collection and search.
+
 - [Knowledge reports](docs/REFRESH.md#read-the-counts) separate Jira issues, comments and history from Confluence pages, blog posts and direct comments. Status, sync and refresh show saved and indexed totals, changes since verification and progress on resumed scans. Add `--details` for group counts, recent updates and request totals.
 
 - [Knowledge status](docs/REFRESH.md#read-knowledge-status) explains paused checks by source and groups recovery options by cause. Failed Jira and Confluence reads now show the operation and HTTP status when available. Use `pm knowledge status --details` for counts and verification deadlines.

@@ -231,7 +231,7 @@ def _folder_counts(state, details):
             skipped += state.get("excluded", 0)
         yield (f"Skipped | {skipped:,} {'file' if skipped == 1 else 'files'}, "
                f"{folders:,} {'folder' if folders == 1 else 'folders'}")
-        labels = [("size", "Files over the size limit")]
+        labels = [("online_only", "Online-only files skipped"), ("size", "Files over the size limit")]
         if managed:
             labels.extend([("unsupported", "Unsupported file types"), ("intentional", "Excluded by settings"),
                            ("uncertain", "Local availability unverified"), ("unreadable", "Could not extract text")])
@@ -265,7 +265,7 @@ def show(cfg, args, data):
     if args.source:
         lines.append("  Selected source | " + args.source)
     lines.append(f"  Sources | {len(coverage)} shown, {complete} complete, {stale} stale")
-    if not coverage:
+    if not coverage and not data.get("metadata_only_folders"):
         lines.append("  No sources to show for this selection.")
     elif complete < len(coverage):
         message = ("Coverage incomplete. Only verified results can appear."
@@ -295,6 +295,11 @@ def show(cfg, args, data):
                 lines.extend(["", "  SCAN DETAILS"])
             lines.extend("    " + line if line else "" for line in _details(source, state))
         steps.extend(_recovery(source, state, decision, configured))
+    if data.get("metadata_only_folders"):
+        lines.extend(["", "ONEDRIVE | MANUAL CHECKS ONLY",
+                      "  Collection, scheduled scans and search are disabled.",
+                      "  Open guided Doctor and choose Explain skipped documents to check availability."])
+        lines.extend("  " + name for name in data["metadata_only_folders"])
     lines = [terminal.safe_text(line) for line in lines]
     if steps:
         lines.extend(["", "RECOVERY OPTIONS"])
